@@ -11,6 +11,9 @@ import { getPrimaryKeyField } from "./helpers/entity-utils";
 type Values = Record<string, unknown>;
 type PgError = Error & { code?: string; detail?: string };
 
+/** A slice of a list, for callers that can't take a whole table at once. */
+export type Page = { limit: number; offset: number };
+
 // https://www.postgresql.org/docs/current/errcodes-appendix.html
 const CONFLICT_CODES = new Set(["23505", "23503"]); // unique / foreign key violation
 const BAD_INPUT_CODES = new Set(["22001", "22003", "22007", "22008", "22P02", "23502", "23514"]);
@@ -46,15 +49,24 @@ const toFailure = (operation: string, error: unknown) => {
 };
 
 export class CrudService {
-  async findAll(entity: IEntity, filters: Values) {
-    const entries = columnEntries(entity, filters);
-    const where = entries.map(([column], i) => `${quoteIdent(column)} = $${i + 1}`);
-    const sql = `SELECT * FROM ${tableOf(entity)}${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
+  /**
+   * Rows whose columns equal every filter value; a `null` filter matches NULL. With a page, rows are
+   * ordered by primary key so consecutive pages neither overlap nor skip rows.
+   */
+  async findAll(entity: IEntity, filters: Values, page?: Page) {
+    const params: unknown[] = [];
+    const where = columnEntries(entity, filters).map(([column, value]) => {
+      if (value === null) return `${quoteIdent(column)} IS NULL`;
+      params.push(value);
+      return `${quoteIdent(column)} = $${params.length}`;
+    });
+    let sql = `SELECT * FROM ${tableOf(entity)}${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
+    if (page) {
+      params.push(page.limit, page.offset);
+      sql += ` ORDER BY ${quoteIdent(primaryKeyOf(entity))} LIMIT $${params.length - 1} OFFSET $${params.length}`;
+    }
     try {
-      const { rows } = await pool.query(
-        sql,
-        entries.map(([, value]) => value),
-      );
+      const { rows } = await pool.query(sql, params);
       return ServiceResponse.success("Records found", rows);
     } catch (error) {
       return toFailure("findAll", error);
