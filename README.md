@@ -15,6 +15,8 @@ AdminX is an API generator for the Express ecosystem. Describe each entity in Ty
 - documents every endpoint in OpenAPI, browsable in Swagger UI
 - renders a Next.js admin panel with forms and tables for each entity
 
+![The AdminX admin panel listing users](docs/images/admin-panel.png)
+
 > [!NOTE]
 > AdminX is in early development. The entity format and the API may change before 1.0. See the [roadmap](ROADMAP.md) for what's coming.
 
@@ -101,6 +103,8 @@ curl -X POST http://localhost:8080/api/products \
   "statusCode": 201
 }
 ```
+
+![Swagger UI showing the endpoints generated for each entity](docs/images/swagger-ui.png)
 
 Invalid input gets a 400 that names every problem, duplicates of unique values get a 409, and unknown ids get a 404. The [API guide](docs/api.md) has the details.
 
