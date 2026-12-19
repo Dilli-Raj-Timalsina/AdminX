@@ -1,11 +1,24 @@
 import { z } from "zod";
 
-import type { IEntity } from "@/types/entity";
+import type { IDbColumnType, IEntity } from "@/types/entity";
 import { type EntityField, getPrimaryKeyField, hasGeneratedPrimaryKey } from "./entity-utils";
 
 type Shape = Record<string, z.ZodTypeAny>;
 
 const STRING_TYPES = new Set(["char", "varchar", "text"]);
+
+const FORMAT_HINTS: Partial<Record<IDbColumnType, string>> = {
+  date: "A date, such as 2025-01-31.",
+  timestamp: "A date-time, such as 2025-01-31T09:30:00.",
+  timestamptz: "A date-time, such as 2025-01-31T09:30:00Z.",
+  jsonb: "Any JSON value.",
+};
+
+/** How a field is described in the API docs: its label, then its help text and value format. */
+export const describeField = (field: EntityField): string => {
+  const details = [field.inputOptions.helpText, FORMAT_HINTS[field.dbConfig.type]].filter(Boolean);
+  return details.length ? `${field.inputOptions.label}: ${details.join(" ")}` : field.inputOptions.label;
+};
 
 const dateString = () => z.string().refine((value) => !Number.isNaN(Date.parse(value)), { message: "Invalid date" });
 
@@ -79,7 +92,7 @@ const inputSchema = (field: EntityField): z.ZodTypeAny => {
   if (field.dbConfig.nullable) {
     schema = schema.nullable().optional();
   }
-  return schema;
+  return schema.describe(describeField(field));
 };
 
 /** A filter value from the query string, where everything arrives as text. */
@@ -116,7 +129,9 @@ export const generateEntitySchema = (entity: IEntity) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
     const schema = field.dbConfig.type === "jsonb" ? z.unknown() : valueSchema(field);
-    shape[field.dbConfig.columnName] = field.dbConfig.nullable ? schema.nullable() : schema;
+    shape[field.dbConfig.columnName] = (field.dbConfig.nullable ? schema.nullable() : schema).describe(
+      describeField(field),
+    );
   }
   return z.object(shape);
 };
@@ -155,7 +170,7 @@ export const generateFilterSchema = (entity: IEntity) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
     const schema = queryValueSchema(field);
-    if (schema) shape[field.dbConfig.columnName] = schema.optional();
+    if (schema) shape[field.dbConfig.columnName] = schema.optional().describe(describeField(field));
   }
   return z.object(shape).strict();
 };

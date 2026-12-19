@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { ProductEntity, validProduct } from "../../__tests__/fixtures";
-import { generateCreateSchema, generateFilterSchema, generateUpdateSchema } from "../generate-crud-schema";
+import {
+  describeField,
+  generateCreateSchema,
+  generateFilterSchema,
+  generateUpdateSchema,
+} from "../generate-crud-schema";
 
 const UUID = "9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b";
 
@@ -95,5 +100,17 @@ describe("generateFilterSchema", () => {
   it("rejects keys that are not filterable columns", () => {
     expect(issues(schema.safeParse({ "1": "1 OR 1=1" }))).toEqual([": Unrecognized key(s) in object: '1'"]);
     expect(schema.safeParse({ metadata: "{}" }).success).toBe(false);
+  });
+});
+
+describe("describeField", () => {
+  const field = (key: string) => ProductEntity.fields.find((f) => f.key === key)!;
+
+  it("uses the label, then help text and the value format", () => {
+    expect(describeField(field("name"))).toBe("Name");
+    expect(describeField(field("launchedAt"))).toBe("Launched at: A date-time, such as 2025-01-31T09:30:00Z.");
+    expect(
+      describeField({ ...field("sku"), inputOptions: { type: "text", label: "SKU", helpText: "Stock code." } }),
+    ).toBe("SKU: Stock code.");
   });
 });
