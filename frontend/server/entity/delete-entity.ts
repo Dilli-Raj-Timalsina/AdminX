@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidateTag } from "next/cache";
 import axios from "axios";
 import { type ActionResult, toActionError } from "@/lib/action-error";
 
@@ -14,8 +13,6 @@ export const deleteEntity = async (id: string, entity_name: string): Promise<Act
         id: id,
       },
     });
-
-    revalidateTag(entity_name);
 
     return {
       data: res.data,
