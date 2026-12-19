@@ -1,5 +1,4 @@
 import { useState } from "react";
-import axios from "axios";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,16 +21,25 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { editEntity } from "@/server/entity/edit-entity";
 
 type EditDialogProps = {
   entity: IEntity;
   initialData: Record<string, any>;
+  /** Called after a successful save. */
+  onSaved?: () => void;
 };
 
-export function EditDialog({ entity, initialData }: EditDialogProps) {
+export function EditDialog({ entity, initialData, onSaved }: EditDialogProps) {
   const [formData, setFormData] = useState(initialData);
   const [isLoading, setIsLoading] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+
+  const handleOpenChange = (open: boolean) => {
+    // Start from the row's current values every time the dialog opens.
+    if (open) setFormData(initialData);
+    setIsDialogOpen(open);
+  };
 
   const handleChange = (key: string, value: any) => {
     setFormData((prevData) => ({
@@ -41,48 +49,48 @@ export function EditDialog({ entity, initialData }: EditDialogProps) {
   };
 
   const handleSubmit = async () => {
-    try {
-      setIsLoading(true);
-      const res = await axios({
-        method: "PATCH",
-        baseURL: process.env.NEXT_PUBLIC_API_URL,
-        url: `/api/${entity.key}/${formData.id}`,
-        data: formData,
-      });
-      setIsLoading(false);
-      toast.success("Record updated successfully", {
-        position: "bottom-right",
-        duration: 3000,
-        className: "text-blue-500",
-      });
-      setIsDialogOpen(false);
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || "An error occurred!", {
+    setIsLoading(true);
+    // Only editable fields are sent; the id and other read-only columns can't be changed.
+    const changes = Object.fromEntries(
+      entity.fields
+        .filter((field) => !field.inputOptions.readOnly)
+        .map((field) => [field.dbConfig.columnName, formData[field.dbConfig.columnName]])
+    );
+    const res = await editEntity(initialData.id, entity.dbConfig.tableName, changes);
+    setIsLoading(false);
+
+    if (res.error) {
+      toast.error(res.error, {
         position: "bottom-right",
         duration: 5000,
         className: "text-red-500",
       });
-      setIsLoading(false);
+      return;
     }
+    toast.success("Record updated successfully", {
+      position: "bottom-right",
+      duration: 3000,
+      className: "text-blue-500",
+    });
+    setIsDialogOpen(false);
+    onSaved?.();
   };
 
   return (
-    <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+    <Dialog open={isDialogOpen} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="outline" onClick={() => setIsDialogOpen(true)}>
-          Edit
-        </Button>
+        <Button variant="outline">Edit</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
-          <DialogTitle>Edit profile</DialogTitle>
+          <DialogTitle>Edit {entity.display.singularName}</DialogTitle>
           <DialogDescription>
-            Make changes to your profile here. Click save when you're done.
+            Update the fields below, then save your changes.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
           {entity.fields.map((field) => {
-            const fieldValue = formData[field.dbConfig.columnName] || "";
+            const fieldValue = formData[field.dbConfig.columnName] ?? "";
 
             return (
               <div
@@ -100,7 +108,7 @@ export function EditDialog({ entity, initialData }: EditDialogProps) {
                     id={field.dbConfig.columnName}
                     checked={!!fieldValue}
                     onCheckedChange={(checked) => {
-                      handleChange(field.dbConfig.columnName, checked);
+                      handleChange(field.dbConfig.columnName, checked === true);
                     }}
                     disabled={field.inputOptions.readOnly}
                   />
@@ -112,7 +120,7 @@ export function EditDialog({ entity, initialData }: EditDialogProps) {
                     }}
                     disabled={field.inputOptions.readOnly}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="col-span-3">
                       <SelectValue
                         placeholder={field.inputOptions.placeholder}
                       />
@@ -142,12 +150,7 @@ export function EditDialog({ entity, initialData }: EditDialogProps) {
           })}
         </div>
         <DialogFooter>
-          <Button
-            type="button"
-            onClick={handleSubmit}
-            actionButton={true}
-            isLoading={isLoading}
-          >
+          <Button type="button" onClick={handleSubmit} isLoading={isLoading}>
             Save changes
           </Button>
         </DialogFooter>
