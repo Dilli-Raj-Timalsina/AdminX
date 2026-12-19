@@ -1,13 +1,7 @@
-import {
-  OpenAPIRegistry,
-  OpenApiGeneratorV3,
-} from "@asteasolutions/zod-to-openapi";
-import {
-  CrudRegistry,
-  generateCrudPaths,
-} from "@/api/crud/helpers/generate-crud-paths";
+import { CrudRegistry, generateCrudPaths } from "@/api/crud/helpers/generate-crud-paths";
 import { healthCheckRegistry } from "@/api/health-check/health-check-router";
 import { entityList } from "@/common/constants/entity-list";
+import { OpenAPIRegistry, OpenApiGeneratorV3 } from "@asteasolutions/zod-to-openapi";
 
 export function generateOpenAPIDocument() {
   entityList.forEach((entity) => {
@@ -21,11 +15,12 @@ export function generateOpenAPIDocument() {
     openapi: "3.0.0",
     info: {
       version: "1.0.0",
-      title: "Swagger API",
+      title: "AdminX API",
+      description: "CRUD endpoints generated from entity definitions.",
     },
     externalDocs: {
       description: "View the raw OpenAPI Specification in JSON format",
-      url: "/swagger.json",
+      url: "/api-docs/swagger.json",
     },
   });
 }

@@ -1,4 +1,4 @@
-import { IEntity } from "@/types/entity";
+import type { IEntity } from "@/types/entity";
 
 export const UserEntity: IEntity = {
   key: "users",
@@ -26,7 +26,7 @@ export const UserEntity: IEntity = {
       inputOptions: {
         type: "text",
         label: "ID",
-            readOnly: false,
+        readOnly: true,
       },
     },
     {

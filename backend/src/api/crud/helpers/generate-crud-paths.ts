@@ -1,68 +1,86 @@
 import { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+import { StatusCodes, getReasonPhrase } from "http-status-codes";
 import { z } from "zod";
-import { generateCrudModels } from "../crud-model";
-import { IEntity } from "@/types/entity";
+
 import { createApiResponse } from "@/api-docs/open-api-response-builders";
+import type { IEntity } from "@/types/entity";
+import { generateCrudModels } from "../crud-model";
 
 const CrudRegistry = new OpenAPIRegistry();
+
+const errorResponses = (...statusCodes: StatusCodes[]) =>
+  Object.assign({}, ...statusCodes.map((code) => createApiResponse(z.null(), getReasonPhrase(code), code)));
+
+const jsonBody = (schema: z.ZodTypeAny) => ({
+  content: { "application/json": { schema } },
+  required: true,
+});
 
 const generateCrudPaths = (entity: IEntity) => {
   const { dbConfig, display } = entity;
   const path = `/api/${dbConfig.tableName}`;
-  
-  // Generate schemas specific to this entity
-  const {
-    EntitySchema,
-    GetEntitySchema,
-    GetAllEntitySchema,
-    PostEntitySchema,
-    PatchEntitySchema,
-    DeleteEntitySchema
-  } = generateCrudModels(entity);
+  const tags = [display.pluralName];
+  const { EntitySchema, CreateEntitySchema, UpdateEntitySchema, FilterEntitySchema, IdParamsSchema } =
+    generateCrudModels(entity);
 
-  // GET /{entity}
   CrudRegistry.registerPath({
     method: "get",
-    path: path,
-    tags: [display.pluralName],
-    request: { query: GetAllEntitySchema.shape.query },
-    responses: createApiResponse(z.array(EntitySchema), `List of ${display.pluralName}`),
+    path,
+    tags,
+    summary: `List ${display.pluralName}`,
+    request: { query: FilterEntitySchema },
+    responses: {
+      ...createApiResponse(z.array(EntitySchema), `List of ${display.pluralName}`),
+      ...errorResponses(StatusCodes.BAD_REQUEST),
+    },
   });
 
-  // GET /{entity}/{id}
   CrudRegistry.registerPath({
     method: "get",
     path: `${path}/{id}`,
-    tags: [display.pluralName],
-    request: { params: GetEntitySchema.shape.params },
-    responses: createApiResponse(EntitySchema, display.singularName),
+    tags,
+    summary: `Get a ${display.singularName}`,
+    request: { params: IdParamsSchema },
+    responses: {
+      ...createApiResponse(EntitySchema, display.singularName),
+      ...errorResponses(StatusCodes.BAD_REQUEST, StatusCodes.NOT_FOUND),
+    },
   });
 
-  // POST /{entity}
   CrudRegistry.registerPath({
     method: "post",
-    path: path,
-    tags: [display.pluralName],
-    request: PostEntitySchema,
-    responses: createApiResponse(EntitySchema, `Created ${display.singularName}`),
+    path,
+    tags,
+    summary: `Create a ${display.singularName}`,
+    request: { body: jsonBody(CreateEntitySchema) },
+    responses: {
+      ...createApiResponse(EntitySchema, `Created ${display.singularName}`, StatusCodes.CREATED),
+      ...errorResponses(StatusCodes.BAD_REQUEST, StatusCodes.CONFLICT),
+    },
   });
 
-  // PATCH /{entity}/{id}
   CrudRegistry.registerPath({
     method: "patch",
     path: `${path}/{id}`,
-    tags: [display.pluralName],
-    request: PatchEntitySchema,
-    responses: createApiResponse(EntitySchema, `Updated ${display.singularName}`),
+    tags,
+    summary: `Update a ${display.singularName}`,
+    request: { params: IdParamsSchema, body: jsonBody(UpdateEntitySchema) },
+    responses: {
+      ...createApiResponse(EntitySchema, `Updated ${display.singularName}`),
+      ...errorResponses(StatusCodes.BAD_REQUEST, StatusCodes.NOT_FOUND, StatusCodes.CONFLICT),
+    },
   });
 
-  // DELETE /{entity}/{id}
   CrudRegistry.registerPath({
     method: "delete",
     path: `${path}/{id}`,
-    tags: [display.pluralName],
-    request: { params: DeleteEntitySchema.shape.params },
-    responses: createApiResponse(z.null(), `Deleted ${display.singularName}`),
+    tags,
+    summary: `Delete a ${display.singularName}`,
+    request: { params: IdParamsSchema },
+    responses: {
+      ...createApiResponse(z.null(), `Deleted ${display.singularName}`),
+      ...errorResponses(StatusCodes.BAD_REQUEST, StatusCodes.NOT_FOUND),
+    },
   });
 };
 

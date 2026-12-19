@@ -1,62 +1,41 @@
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
-import { commonValidations } from "@/common/utils/common-validations";
-import { generateCrudSchema } from "./helpers/generate-crud-schema";
-import { IEntity } from "@/types/entity";
+
+import type { IEntity } from "@/types/entity";
+import { getPrimaryKeyField } from "./helpers/entity-utils";
+import {
+  generateCreateSchema,
+  generateEntitySchema,
+  generateFilterSchema,
+  generateUpdateSchema,
+} from "./helpers/generate-crud-schema";
 
 extendZodWithOpenApi(z);
 
-export const generateCrudModels = (entity: IEntity) => {
-  const EntitySchema = generateCrudSchema(entity);
-  
-  // GET /{entity}/{id}
-  const GetEntitySchema = z.object({
-    params: z.object({ id: commonValidations.id }),
-  });
-  
-  // GET /{entity}
-  const GetAllEntitySchema = z.object({
-    query: EntitySchema.partial(),
-  });
-  
-  // POST /{entity}
-  const PostEntitySchema = {
-    body: {
-      content: {
-        "application/json": {
-          schema: EntitySchema,
-        },
-      },
-    },
-    required: true,
-  };
-  
-  // PATCH /{entity}/{id}
-  const PatchEntitySchema = {
-    params: z.object({ id: commonValidations.id }),
-    body: {
-      content: {
-        "application/json": {
-          schema: EntitySchema,
-        },
-      },
-      required: true,
-    },
-  };
-  
-  // DELETE /{entity}/{id}
-  const DeleteEntitySchema = z.object({
-    params: z.object({ id: commonValidations.id }),
-  });
-  
-  return {
-    EntitySchema,
-    GetEntitySchema,
-    GetAllEntitySchema,
-    PostEntitySchema,
-    PatchEntitySchema,
-    DeleteEntitySchema
-  };
+/** The `:id` route param, validated against the primary key's column type. */
+const idParamSchema = (entity: IEntity): z.ZodTypeAny => {
+  switch (getPrimaryKeyField(entity).dbConfig.type) {
+    case "uuid":
+      return z.string().uuid();
+    case "integer":
+    case "smallint":
+      return z.string().regex(/^\d+$/, "Expected an integer id").transform(Number);
+    default:
+      return z.string().min(1);
+  }
 };
+
+export const generateCrudModels = (entity: IEntity) => ({
+  // GET responses
+  EntitySchema: generateEntitySchema(entity),
+  // POST /{entity}
+  CreateEntitySchema: generateCreateSchema(entity),
+  // PATCH /{entity}/{id}
+  UpdateEntitySchema: generateUpdateSchema(entity),
+  // GET /{entity}?column=value
+  FilterEntitySchema: generateFilterSchema(entity),
+  // GET, PATCH, DELETE /{entity}/{id}
+  IdParamsSchema: z.object({ id: idParamSchema(entity) }),
+});
 
 export type EntitySchemaType<T extends z.ZodType> = z.infer<T>;
