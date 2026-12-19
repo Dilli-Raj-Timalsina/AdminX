@@ -1,4 +1,5 @@
 import { syncEntityTables } from "@/api/crud/helpers/sync-entity-tables";
+import { mcpHandler } from "@/api/mcp/mcp-router";
 import { entityList } from "@/common/constants/entity-list";
 import { pool } from "@/common/utils/db";
 import { env } from "@/common/utils/envConfig";
@@ -20,10 +21,13 @@ const start = async () => {
     const { NODE_ENV, HOST, PORT } = env;
     logger.info(`Server (${NODE_ENV}) running on port http://${HOST}:${PORT}`);
     logger.info(`API docs at http://${HOST}:${PORT}/api-docs`);
+    if (env.MCP_ENABLED) logger.info(`MCP endpoint at http://${HOST}:${PORT}/mcp`);
   });
 
   const onCloseSignal = () => {
     logger.info("sigint received, shutting down");
+    // End open MCP streams first; server.close() waits for every connection to finish.
+    void mcpHandler.close();
     server.close(() => {
       pool.end().finally(() => {
         logger.info("server closed");

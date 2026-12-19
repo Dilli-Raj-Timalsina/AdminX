@@ -6,6 +6,7 @@ import { openAPIRouter } from "@/api-docs/open-api-router";
 import { assertValidEntities } from "@/api/crud/helpers/entity-utils";
 import generateCrudRoutes from "@/api/crud/helpers/generate-crud-routes";
 import { healthCheckRouter } from "@/api/health-check/health-check-router";
+import { mcpRouter } from "@/api/mcp/mcp-router";
 import { entityList } from "@/common/constants/entity-list";
 import errorHandler from "@/common/middleware/error-handler";
 import rateLimiter from "@/common/middleware/rate-limiter";
@@ -24,8 +25,6 @@ const app: Express = express();
 app.set("trust proxy", "loopback");
 
 // Middlewares
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
 app.use(
   cors({
     origin: corsOrigin,
@@ -35,6 +34,14 @@ app.use(
 );
 app.use(helmet());
 app.use(rateLimiter);
+
+// MCP endpoint for AI agents. It parses its own request bodies, so it goes before the body parsers.
+if (env.MCP_ENABLED) {
+  app.use(mcpRouter);
+}
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 // Generated CRUD routes, one router per entity
 for (const entity of entityList) {

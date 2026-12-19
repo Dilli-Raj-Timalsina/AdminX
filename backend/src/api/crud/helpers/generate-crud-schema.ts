@@ -14,7 +14,7 @@ const FORMAT_HINTS: Partial<Record<IDbColumnType, string>> = {
   jsonb: "Any JSON value.",
 };
 
-/** How a field is described in the API docs: its label, then its help text and value format. */
+/** How a field is described in the API docs and MCP tool schemas: its label, then its help text and value format. */
 export const describeField = (field: EntityField): string => {
   const details = [field.inputOptions.helpText, FORMAT_HINTS[field.dbConfig.type]].filter(Boolean);
   return details.length ? `${field.inputOptions.label}: ${details.join(" ")}` : field.inputOptions.label;
@@ -151,18 +151,20 @@ export const generateCreateSchema = (entity: IEntity) => {
   return z.object(shape);
 };
 
-/** PATCH body: any subset of the create fields. The primary key can't be changed. */
-export const generateUpdateSchema = (entity: IEntity) => {
+/**
+ * PATCH body: any subset of the create fields. The primary key can't be changed. With `strict`, keys
+ * that aren't columns are rejected instead of stripped.
+ */
+export const generateUpdateSchema = (entity: IEntity, { strict = false } = {}) => {
   const primaryKey = getPrimaryKeyField(entity).dbConfig.columnName;
   const shape: Shape = Object.fromEntries(
     Object.entries(generateCreateSchema(entity).shape).filter(([column]) => column !== primaryKey),
   );
-  return z
-    .object(shape)
-    .partial()
-    .refine((data) => Object.values(data).some((value) => value !== undefined), {
-      message: "Provide at least one field to update",
-    });
+  const schema = z.object(shape).partial();
+  return (strict ? schema.strict() : schema).refine(
+    (data) => Object.values(data).some((value) => value !== undefined),
+    { message: "Provide at least one field to update" },
+  );
 };
 
 /** GET list query: equality filters on columns. Unknown keys are rejected so typos don't silently match everything. */
@@ -171,6 +173,28 @@ export const generateFilterSchema = (entity: IEntity) => {
   for (const field of entity.fields) {
     const schema = queryValueSchema(field);
     if (schema) shape[field.dbConfig.columnName] = schema.optional().describe(describeField(field));
+  }
+  return z.object(shape).strict();
+};
+
+/** The primary key as a JSON value, for MCP tools. REST reads it from the URL instead (see crud-model). */
+export const generateIdSchema = (entity: IEntity) => {
+  const field = getPrimaryKeyField(entity);
+  return valueSchema(field).describe(describeField(field));
+};
+
+/**
+ * Equality filters as JSON values, for MCP list tools: numbers and booleans arrive typed, and `null`
+ * matches NULL. jsonb columns can't be compared this way. Unknown keys are rejected.
+ */
+export const generateWhereSchema = (entity: IEntity) => {
+  const shape: Shape = {};
+  for (const field of entity.fields) {
+    if (field.dbConfig.type === "jsonb") continue;
+    const schema = valueSchema(field);
+    shape[field.dbConfig.columnName] = (field.dbConfig.nullable ? schema.nullable() : schema)
+      .optional()
+      .describe(describeField(field));
   }
   return z.object(shape).strict();
 };

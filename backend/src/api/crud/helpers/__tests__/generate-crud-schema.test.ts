@@ -5,7 +5,9 @@ import {
   describeField,
   generateCreateSchema,
   generateFilterSchema,
+  generateIdSchema,
   generateUpdateSchema,
+  generateWhereSchema,
 } from "../generate-crud-schema";
 
 const UUID = "9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b";
@@ -100,6 +102,47 @@ describe("generateFilterSchema", () => {
   it("rejects keys that are not filterable columns", () => {
     expect(issues(schema.safeParse({ "1": "1 OR 1=1" }))).toEqual([": Unrecognized key(s) in object: '1'"]);
     expect(schema.safeParse({ metadata: "{}" }).success).toBe(false);
+  });
+});
+
+describe("generateUpdateSchema with strict", () => {
+  const schema = generateUpdateSchema(ProductEntity, { strict: true });
+
+  it("rejects keys that are not columns instead of stripping them", () => {
+    expect(issues(schema.safeParse({ stock: 1, colour: "red" }))).toEqual([
+      ": Unrecognized key(s) in object: 'colour'",
+    ]);
+  });
+
+  it("rejects the primary key, which can't change", () => {
+    expect(schema.safeParse({ id: UUID, stock: 1 }).success).toBe(false);
+  });
+});
+
+describe("generateWhereSchema", () => {
+  const schema = generateWhereSchema(ProductEntity);
+
+  it("takes typed JSON values, not query strings", () => {
+    expect(schema.parse({ is_active: true, stock: 3 })).toEqual({ is_active: true, stock: 3 });
+    expect(schema.safeParse({ stock: "3" }).success).toBe(false);
+  });
+
+  it("accepts null only for nullable columns", () => {
+    expect(schema.safeParse({ price: null }).success).toBe(true);
+    expect(schema.safeParse({ stock: null }).success).toBe(false);
+  });
+
+  it("leaves out jsonb columns and rejects unknown keys", () => {
+    expect(Object.keys(schema.shape)).not.toContain("metadata");
+    expect(schema.safeParse({ colour: "red" }).success).toBe(false);
+  });
+});
+
+describe("generateIdSchema", () => {
+  it("validates the primary key's column type", () => {
+    const schema = generateIdSchema(ProductEntity);
+    expect(schema.safeParse(UUID).success).toBe(true);
+    expect(schema.safeParse("42").success).toBe(false);
   });
 });
 
