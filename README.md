@@ -1,11 +1,11 @@
 # AdminX
 
-A powerful and flexible API generator that automatically creates database tables, CRUD endpoints and Admin Panel for UI from entity definitions.
+Define your data model once and get Postgres tables, a validated REST API, OpenAPI docs and an admin panel for it.
 
 ![AdminX](https://img.shields.io/badge/AdminX-1.0.0-blue)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-blue)
 ![Express](https://img.shields.io/badge/Express-4.x-green)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14.x-blue)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14+-blue)
 
 ## Description
 
@@ -13,19 +13,62 @@ AdminX is a powerful backend framework built with Express.js that automatically 
 
 ## Features
 
-- **Dynamic CRUD Generation**: Automatically generates endpoints for all your entities based on their definitions.
-- **Automatic Table Creation**: Creates PostgreSQL tables with proper columns, constraints, and indexes based on entity definitions.
-- **Entity-based Routing**: Routes are organized based on entity definitions for better structure and readability.
-- **Validation with Zod**: Request validation using generated Zod schemas that match your entity structure.
-- **OpenAPI Integration**: Automatically generates OpenAPI specifications for all entity endpoints.
-- **Swagger UI for API Documentation**: Interactive interface to explore and test your dynamically generated API endpoints.
-- **Type Safety**: Full TypeScript support throughout the codebase ensures type safety and better developer experience.
-- **Error Handling Middleware**: Centralized error handling to manage and respond to errors gracefully.
-- **Logging with Pino**: High-performance logging for Node.js applications.
-- **Environment-based Configuration**: Easily switch configurations based on the environment.
-- **Modular Architecture**: Designed for easy extension and maintenance.
-- **Security Best Practices**: Follows industry standards to ensure the security of your application.
-- **Scalable Design**: Built to handle increasing loads and scale with your application's growth.
+- **Dynamic CRUD Generation**: list, get, create, update and delete endpoints for every entity.
+- **Automatic Table Creation**: tables, primary keys, constraints and indexes are created from the definitions at startup.
+- **Validation with Zod**: request bodies, filters and ids are validated against schemas generated from each entity, including its `saveOptions` (trim, validate, transform).
+- **Safe SQL**: values are always query parameters, and table/column names come only from entity definitions.
+- **OpenAPI + Swagger UI**: generated documentation for every entity endpoint.
+- **Admin panel**: a Next.js app with create forms and editable tables for each entity.
+- **Type Safety**: TypeScript throughout.
+- **Logging with Pino**, environment-based configuration, rate limiting, Helmet and CORS.
+
+## Quick start
+
+Requirements: Node.js 22+ (24 recommended, see `.nvmrc`), pnpm 12, and Docker for the database.
+
+```sh
+pnpm install                              # installs backend and frontend (pnpm workspace)
+cp backend/.env.example backend/.env      # defaults match docker-compose.yml
+pnpm db:up                                # Postgres 17 on localhost:5433
+pnpm dev                                  # backend and frontend together
+```
+
+| What | URL |
+| --- | --- |
+| Admin panel | http://localhost:3000/admin |
+| REST API | http://localhost:8080/api/{table} |
+| Swagger UI | http://localhost:8080/api-docs |
+| OpenAPI JSON | http://localhost:8080/api-docs/swagger.json |
+| Health check (includes database) | http://localhost:8080/health-check |
+
+The database runs on host port 5433 so it doesn't clash with a Postgres already installed on 5432. To use your own Postgres instead, point the `DB_*` variables in `backend/.env` at it.
+
+### Scripts (run from the repo root)
+
+| Command | Does |
+| --- | --- |
+| `pnpm dev` | Run backend (tsx watch) and frontend (next dev) together |
+| `pnpm dev:backend` / `pnpm dev:frontend` | Run one of them |
+| `pnpm check` | Lint, typecheck, test and build everything (what CI runs) |
+| `pnpm lint` / `pnpm typecheck` / `pnpm test` / `pnpm build` | The individual steps |
+| `pnpm db:up` / `pnpm db:down` | Start / stop the Postgres container |
+| `pnpm db:reset` | Delete the database volume and start fresh |
+
+A pre-commit hook (husky + lint-staged) formats staged backend files with Biome and lints staged frontend files with ESLint.
+
+### Project structure
+
+```
+backend/                     Express API
+  src/api/crud/entity/       entity definitions  <- define your models here
+  src/common/constants/      entity-list.ts registers them
+  src/api/crud/helpers/      table DDL, Zod schemas, routes and OpenAPI paths generated from entities
+  src/api/crud/crud-service.ts  parameterised SQL for the CRUD operations
+frontend/                    Next.js admin panel
+  lib/store/                 copy of the entity definitions the panel renders from
+docker-compose.yml           Postgres for local development
+.github/workflows/ci.yml     lint, typecheck, test, build on every push and PR
+```
 
 ## Entity Definition
 
@@ -202,7 +245,7 @@ const UserEntity: IEntity = {
       inputOptions: {
         type: "text",
         label: "ID",
-        readOnly: false,
+        readOnly: true, // generated by Postgres
       },
     },
     {
@@ -236,179 +279,15 @@ const UserEntity: IEntity = {
 };
 ```
 
-## Architecture
+## How it works
 
-### Table Generation
+1. **Startup**: every entity is checked (valid identifiers, an `id` field, no duplicate columns), then `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` run for it. The `id` field becomes the primary key: `uuid` ids default to `gen_random_uuid()` and `integer` ids are identity columns, so clients don't send them. Existing tables are not altered; if a definition gained columns, startup logs which ones are missing.
+2. **Schemas** (`generate-crud-schema.ts`): each entity gets a create schema, an update schema (any subset of fields, never the primary key), a filter schema for query strings and a row schema for docs. Column types become Zod types (`varchar` is capped at 255 characters, `uuid` must be a UUID, `select` inputs only accept their options) and `saveOptions` run on the server.
+3. **Routes** (`generate-crud-routes.ts`): requests are validated and only the parsed values reach the service, so unknown keys are dropped or rejected.
+4. **Service** (`crud-service.ts`): builds parameterised SQL with quoted identifiers and maps Postgres errors to HTTP statuses (duplicate key: 409, bad value: 400).
+5. **Docs** (`generate-crud-paths.ts`): the same schemas are registered with zod-to-openapi for Swagger UI.
 
-The system automatically generates PostgreSQL tables based on entity definitions:
-
-```typescript
-export const generateTableDefinition = (entity: IEntity): string => {
-  const { dbConfig, fields } = entity;
-
-  let sql = `CREATE TABLE ${dbConfig.tableName} (\n`;
-
-  fields.forEach((field) => {
-    const { key, dbConfig } = field;
-    let fieldDefinition = `  ${dbConfig.columnName} ${mapTypeToPostgres(
-      dbConfig.type
-    )}`;
-
-    if (dbConfig.unique) fieldDefinition += " UNIQUE";
-    if (!dbConfig.nullable) fieldDefinition += " NOT NULL";
-
-    sql += fieldDefinition + ",\n";
-  });
-
-  // Removing trailing comma and adding closing bracket
-  sql = sql.trim().replace(/,$/, "") + "\n);";
-
-  // Generate separate index creation statements
-  fields.forEach((field) => {
-    if (field.dbConfig.indexed) {
-      sql += `\nCREATE INDEX idx_${dbConfig.tableName}_${field.dbConfig.columnName} ON ${dbConfig.tableName} (${field.dbConfig.columnName});`;
-    }
-  });
-
-  return sql;
-};
-```
-
-### Validation Schema Generation
-
-Zod validation schemas are generated from entity definitions:
-
-```typescript
-export const generateCrudSchema = (entity: IEntity): z.ZodObject<any> => {
-  const { fields } = entity;
-
-  const fieldSchemas = fields.reduce((acc, field) => {
-    const { dbConfig, inputOptions } = field;
-    let fieldSchema = mapFieldTypeToZod(
-      dbConfig.type,
-      dbConfig.nullable,
-      inputOptions?.required
-    );
-
-    acc[field.dbConfig.columnName] = fieldSchema;
-    return acc;
-  }, {} as Record<string, z.ZodTypeAny>);
-
-  return z.object(fieldSchemas);
-};
-```
-
-### CRUD Routes Generation
-
-The system automatically generates Express routes for CRUD operations:
-
-```typescript
-const generateCrudRoutes = (crudRouter: Router, entity: IEntity) => {
-  const {
-    EntitySchema,
-    GetEntitySchema,
-    GetAllEntitySchema,
-    PostEntitySchema,
-    PatchEntitySchema,
-    DeleteEntitySchema,
-  } = generateCrudModels(entity);
-
-  const tableName = entity.dbConfig.tableName;
-
-  crudRouter.get(
-    "/",
-    validateRequest(null, GetAllEntitySchema.shape.query, null),
-    (req, res) => crudService.findAll(req, res, tableName)
-  );
-
-  crudRouter.get(
-    "/:id",
-    validateRequest(null, null, GetEntitySchema),
-    (req, res) => crudService.findById(req, res, tableName)
-  );
-
-  crudRouter.post(
-    "/",
-    validateRequest(
-      PostEntitySchema.body.content["application/json"].schema,
-      null,
-      null
-    ),
-    (req, res) => crudService.create(req, res, tableName, entity)
-  );
-
-  crudRouter.patch(
-    "/:id",
-    validateRequest(
-      PatchEntitySchema.body.content["application/json"].schema.partial(),
-      null,
-      GetEntitySchema
-    ),
-    (req, res) => crudService.update(req, res, tableName)
-  );
-
-  crudRouter.delete(
-    "/:id",
-    validateRequest(null, null, GetEntitySchema),
-    (req, res) => crudService.delete(req, res, tableName)
-  );
-};
-```
-
-## Installation
-
-1. **Clone the repository**:
-
-   ```sh
-   git clone <repository-url>
-   ```
-
-2. **Navigate to the project directory**:
-
-   ```sh
-   cd backend
-   ```
-
-3. **Install the dependencies**:
-
-   ```sh
-   npm install
-   ```
-
-4. **Configure environment variables**:
-   Create a `.env` file with the following variables:
-
-   ```
-   NODE_ENV=development
-   PORT=5000
-   HOST=localhost
-
-   DB_HOST=localhost
-   DB_PORT=5432
-   DB_NAME=open-saas
-   DB_USERNAME=postgres
-   DB_PASSWORD=yourpassword
-   ```
-
-## Usage
-
-1. **Start the server**:
-
-   ```sh
-   npm start
-   ```
-
-2. **Access the server**:
-   The server will be running at `http://localhost:5000`.
-
-3. **Explore API documentation**:
-   Visit `http://localhost:5000/api-docs` to view the Swagger UI.
-
-4. **Define your entities**:
-   Create entity definitions in the `/backend/src/api/crud/entity/` directory.
-
-5. **Interact with CRUD routes**:
-   CRUD routes are automatically available under `/api/<entity-name>`.
+To add an entity: create a file in `backend/src/api/crud/entity/`, add it to `backend/src/common/constants/entity-list.ts`, and restart. For the admin panel, also add it to `frontend/lib/store/entity-list.ts`.
 
 ## API Endpoints
 
@@ -422,99 +301,35 @@ Once an entity is defined, the following endpoints are automatically available:
 | PATCH  | /api/{entity}/:id | Update a record     |
 | DELETE | /api/{entity}/:id | Delete a record     |
 
-## Frontend Admin Interface
+`{entity}` is the entity's `dbConfig.tableName`. `GET /api/{entity}` accepts equality filters on columns, for example `/api/users?role=admin&is_active=true`; unknown filter keys return 400.
 
-The system includes a powerful React-based admin interface for creating and managing entity definitions without writing code.
+Every response has the same shape:
 
-### Features
-
-- **Entity Creation Form**: User-friendly interface to create entity definitions
-- **Field Type Editor**: Visual editor for defining entity fields with validation
-- **Relation Manager**: UI for setting up relationships between entities
-- **Entity Preview**: Instant preview of your entity structure before saving
-- **Entity Management**: Edit, clone, or delete existing entity definitions
-
-### Admin Dashboard
-
-The admin dashboard provides a comprehensive overview of all registered entities and system status. It includes:
-
-- Quick access to create new entities
-- List of all registered entities with key metrics
-- System status and health indicators
-- API documentation link
-
-### Entity Definition UI
-
-Define entities through a intuitive UI with support for:
-
-- General entity properties (name, table name, description)
-- Field definitions with full type support
-- Input options configuration (labels, placeholders, validation)
-- Relationship mapping between entities
-- Advanced options like indexes and constraints
-
-### Example
-
-```tsx
-export default function EntityGeneratorForm() {
-  const [entity, setEntity] = useState<Partial<IEntity>>({
-    key: "",
-    dbConfig: {
-      tableName: "",
-      indexes: [],
-    },
-    display: {
-      singularName: "",
-      pluralName: "",
-      description: "",
-    },
-    fields: [],
-    relations: [],
-  });
-
-  // Form handling logic
-  const addField = () => {
-    const newField: IEntityField<IDbColumnType> = {
-      key: "",
-      dbConfig: {
-        columnName: "",
-        type: "varchar",
-      },
-      inputOptions: {
-        type: "text",
-        label: "",
-      },
-    };
-
-    setEntity({
-      ...entity,
-      fields: [...(entity.fields || []), newField],
-    });
-  };
-
-  // Additional methods for managing fields and relations
-  // ...
-}
+```json
+{ "success": true, "message": "Record created", "responseObject": { "id": "…", "name": "Ada" }, "statusCode": 201 }
 ```
 
-### Getting Started with the Admin UI
+Status codes: 400 for invalid input, 404 for an unknown id or route, 409 for a unique constraint violation, 429 when rate limited.
 
-1. Start the frontend development server:
+## Frontend Admin Interface
 
-   ```sh
-   cd frontend
-   npm run dev
-   ```
+The Next.js admin panel renders a section per entity in the sidebar:
 
-2. Navigate to `http://localhost:3000/admin` in your browser
+- **Create**: a form generated from the entity's fields (text, textarea, select and checkbox inputs).
+- **List**: a sortable, filterable table with edit and delete actions.
+- **Entity definitions** (`/admin/entity/manage-entity-defination`): a read-only view of each entity's fields, relations and definition code.
+- **Entity designer** (`/admin/create-entity-defination`): build a new definition in the browser and copy the generated code into `backend/src/api/crud/entity/`.
 
-3. Use the entity creation form to define your data model
+## Known limitations
 
-4. Save your entity and instantly get a fully functional API endpoint
+- Relations are part of the definition format but are not created in the database yet.
+- Changing a definition doesn't migrate an existing table; add the column by hand or drop the table (`pnpm db:reset` wipes everything).
+- The frontend keeps its own copy of the entity definitions in `frontend/lib/store/`, which has to be kept in sync with the backend.
+- There is no authentication, pagination or sorting on the API yet.
 
 ## Contributing
 
-Contributions are welcome! Please fork the repository and submit a pull request for any improvements or bug fixes.
+Contributions are welcome! Please fork the repository and submit a pull request for any improvements or bug fixes. Run `pnpm check` before opening a pull request.
 
 ---
 
