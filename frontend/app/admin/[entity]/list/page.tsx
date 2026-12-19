@@ -8,12 +8,10 @@ import { toast } from "sonner";
 import { getAllEntities } from "@/server/entity/get-all-entity";
 import { deleteEntity } from "@/server/entity/delete-entity";
 import { entityList } from "@/lib/store/entity-list";
+import { useParams } from "next/navigation";
 
-export default function ListPage({
-  params: { entity: entityName },
-}: {
-  params: { entity: string };
-}) {
+export default function ListPage() {
+  const { entity: entityName } = useParams<{ entity: string }>();
   const entity = entityList.find((e) => e.dbConfig.tableName === entityName);
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,21 +25,28 @@ export default function ListPage({
     setPendingDelete(row);
   }, []);
 
-  const fetchData = useCallback(async () => {
-    const res = await getAllEntities(entityName);
-    if (res.error) {
-      toast.error(res.error, {
-        position: "bottom-right",
-        duration: 5000,
-      });
-    }
-    setData(Array.isArray(res.data?.responseObject) ? res.data.responseObject : []);
-    setLoading(false);
-  }, [entityName]);
+  // Bumped after an edit or delete to load the rows again.
+  const [reloadCount, setReloadCount] = useState(0);
+  const reload = useCallback(() => setReloadCount((count) => count + 1), []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    // Ignore a response that arrives after the entity changed or the page unmounted.
+    let ignore = false;
+    getAllEntities(entityName).then((res) => {
+      if (ignore) return;
+      if (res.error) {
+        toast.error(res.error, {
+          position: "bottom-right",
+          duration: 5000,
+        });
+      }
+      setData(Array.isArray(res.data?.responseObject) ? res.data.responseObject : []);
+      setLoading(false);
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [entityName, reloadCount]);
 
   const handleConfirmDelete = async () => {
     if (!pendingDelete) return;
@@ -58,15 +63,15 @@ export default function ListPage({
       duration: 3000,
       className: "text-blue-500",
     });
-    fetchData();
+    reload();
   };
 
   const columns = useMemo(
     () =>
       entity
-        ? generateColumns(entity, { onUpdated: fetchData, onDelete: requestDelete })
+        ? generateColumns(entity, { onUpdated: reload, onDelete: requestDelete })
         : [],
-    [entity, fetchData, requestDelete]
+    [entity, reload, requestDelete]
   );
 
   if (!entity) {
