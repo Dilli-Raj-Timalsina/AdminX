@@ -3,6 +3,29 @@
   "version": "0.1.0",
   "private": true,
   "description": "Generate Postgres tables, a validated REST API, OpenAPI docs and an admin panel from entity definitions.",
+  "keywords": [
+    "express",
+    "api-generator",
+    "crud",
+    "rest-api",
+    "postgres",
+    "openapi",
+    "swagger",
+    "zod",
+    "admin-panel",
+    "nextjs",
+    "typescript"
+  ],
+  "homepage": "https://github.com/Dilli-Raj-Timalsina/AdminX#readme",
+  "bugs": {
+    "url": "https://github.com/Dilli-Raj-Timalsina/AdminX/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dilli-Raj-Timalsina/AdminX.git"
+  },
+  "license": "MIT",
+  "author": "Dilli Raj Timalsina",
   "packageManager": "pnpm@12.16.1",
   "engines": {
     "node": ">=22"
