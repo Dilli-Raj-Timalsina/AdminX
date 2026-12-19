@@ -18,7 +18,7 @@ You need:
 
 - **Node.js 24**, as pinned in [`.nvmrc`](.nvmrc) (22 also works). With nvm, run `nvm use`.
 - **pnpm**, at the version pinned in [`package.json`](package.json). Run `corepack enable` and the right version is used automatically.
-- **Docker**, for the development database. Your own Postgres 14 or later works too.
+- **Docker**, for the development database. Your own Postgres 13 or later works too.
 
 ```sh
 git clone https://github.com/<your-username>/AdminX.git
@@ -41,6 +41,8 @@ pnpm dev     # API on http://localhost:8080, admin panel on http://localhost:300
 | [`docker-compose.yml`](docker-compose.yml) | The development database |
 
 [docs/architecture.md](docs/architecture.md) explains how an entity definition becomes a table, a validated API and an admin page.
+
+Working with an AI coding agent? [AGENTS.md](AGENTS.md) gives it the commands, conventions and steps for common changes, and Claude Code also picks up the `/add-entity` skill. You're responsible for what you submit, so review generated code as carefully as your own.
 
 ## Making a change
 
