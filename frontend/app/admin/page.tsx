@@ -81,7 +81,7 @@ export default function AdminDashboard() {
             </Card>
           </Link>
 
-          <Link href="/admin/manage-entity-defination" className="block">
+          <Link href="/admin/entity/manage-entity-defination" className="block">
             <Card className="h-full transform transition-all duration-200 hover:shadow-lg hover:-translate-y-1">
               <CardHeader className="pb-4 border-b">
                 <div className="w-16 h-16 rounded-full bg-purple-100 flex items-center justify-center mx-auto mb-4">
