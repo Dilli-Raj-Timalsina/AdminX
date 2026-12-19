@@ -1,0 +1,156 @@
+# MCP server
+
+The backend serves a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) endpoint at `/mcp`. Each entity becomes a set of tools that AI agents can call to read and change its data. Claude Code, Cursor, VS Code and other MCP clients can connect to it.
+
+The tools use the same Zod schemas and the same SQL as the REST API. An agent gets the same validation, the same error messages and the same data as any other client.
+
+- [Connect a client](#connect-a-client)
+- [Tools](#tools)
+- [Results and errors](#results-and-errors)
+- [Configuration](#configuration)
+- [Security](#security)
+- [How it works](#how-it-works)
+
+## Connect a client
+
+Start the backend (`pnpm dev`) and point your client at `http://localhost:8080/mcp`. The endpoint uses the Streamable HTTP transport.
+
+**Claude Code**
+
+```sh
+claude mcp add --transport http adminx http://localhost:8080/mcp
+```
+
+To share the server with everyone working in a project, add it to `.mcp.json` at the project root instead:
+
+```json
+{
+  "mcpServers": {
+    "adminx": { "type": "http", "url": "http://localhost:8080/mcp" }
+  }
+}
+```
+
+**Cursor:** add the server to `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "adminx": { "url": "http://localhost:8080/mcp" }
+  }
+}
+```
+
+**VS Code:** add the server to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "adminx": { "type": "http", "url": "http://localhost:8080/mcp" }
+  }
+}
+```
+
+**Other clients:** use the URL with the Streamable HTTP transport. A client that can only start local (stdio) servers can reach the endpoint through a stdio-to-HTTP bridge such as [`mcp-remote`](https://www.npmjs.com/package/mcp-remote). To browse the tools by hand, run the [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (`npx @modelcontextprotocol/inspector`) and connect it to the same URL.
+
+Once connected, ask the agent something like *"List the inactive users"* or *"Create a post titled Hello AdminX"*.
+
+## Tools
+
+| Tool | Does |
+| --- | --- |
+| `describe_entities` | Lists every entity with its fields, their types and rules, its REST path and its tools |
+| `<table>_list` | Lists records, with optional equality filters and paging |
+| `<table>_get` | Gets one record by id |
+| `<table>_create` | Creates a record |
+| `<table>_update` | Changes some fields of a record |
+| `<table>_delete` | Deletes a record |
+
+The `users` entity, for example, gets `users_list`, `users_get`, `users_create`, `users_update` and `users_delete`. The server's instructions tell agents to call `describe_entities` first.
+
+Each tool's input schema is generated from the entity, so the agent sees which fields are required, their types, the allowed values of select fields, and each field's label and help text before it makes a call.
+
+### `<table>_list`
+
+| Argument | Default | Description |
+| --- | --- | --- |
+| `where` | none | Keep rows whose columns equal these values, such as `{ "is_active": true }`. `null` matches NULL. jsonb columns can't be filtered. |
+| `limit` | 50 | The most rows to return, from 1 to 200. |
+| `offset` | 0 | Rows to skip. Pass the previous result's `nextOffset` to get the next page. |
+
+Rows are ordered by primary key. The result is `{ rows, hasMore }`, plus `nextOffset` when more rows match.
+
+Unlike the REST API's query string, `where` takes JSON values: numbers and booleans are sent as numbers and booleans, not strings.
+
+### `<table>_create`
+
+The arguments are the record's fields, named by column, as in a REST `POST` body. Postgres generates uuid and integer ids, so leave them out. The result is the stored record.
+
+### `<table>_update`
+
+```json
+{ "id": "9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b", "changes": { "is_active": false } }
+```
+
+`changes` holds only the fields to change, and at least one. The primary key can't change. The result is the updated record.
+
+### `<table>_get` and `<table>_delete`
+
+Both take `{ "id": … }`, checked against the primary key's type. `<table>_delete` returns `{ "id": …, "deleted": true }`.
+
+### Annotations
+
+Each tool declares MCP annotations, hints that clients use to decide when to ask before running a tool. `describe_entities`, `<table>_list` and `<table>_get` are read-only. `<table>_update` and `<table>_delete` are marked destructive, so a client can ask for confirmation before running them.
+
+## Results and errors
+
+A successful call returns the result as structured content, and as JSON text for clients that only read text.
+
+A failed call returns a tool error whose text says what went wrong, so the agent can correct its input and try again:
+
+| Problem | Error text |
+| --- | --- |
+| A field fails validation | `Input validation error: Invalid arguments for tool users_create: role: Invalid enum value. Expected 'admin' \| 'user' \| 'guest', received 'owner'` |
+| An argument isn't a column | `… changes: Unrecognized key(s) in object: 'id'` |
+| A unique value is taken | `Key (email)=(ada@example.com) already exists.` |
+| No record has the id | `Record not found` |
+
+MCP tools reject unknown fields. REST `POST` and `PATCH` bodies drop them instead. An agent that misspells a field gets an error instead of a silently ignored value.
+
+## Configuration
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `MCP_ENABLED` | `true` | Serve `/mcp`. Set it to `false` to turn the endpoint off. |
+| `MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Hostnames `/mcp` answers to, comma-separated. Requests whose `Host` header names any other host get 403, and so do browser requests whose `Origin` names one. |
+
+When the backend is reached under another name, such as a LAN address, a Docker service name or a public domain, add that name to `MCP_ALLOWED_HOSTS`:
+
+```sh
+MCP_ALLOWED_HOSTS="localhost,127.0.0.1,[::1],api.example.com"
+```
+
+Request bodies are limited to 100 KB, as for the REST API, and the rate limit covers `/mcp` too.
+
+## Security
+
+> [!WARNING]
+> Like the REST API, the MCP endpoint has no authentication yet ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can reach it can read, change and delete every record. Keep the backend on localhost or a private network, or set `MCP_ENABLED=false`.
+
+- **DNS rebinding:** a web page can make the browser send requests to `localhost` under the page's own hostname. `/mcp` refuses requests whose `Host` header isn't in `MCP_ALLOWED_HOSTS`, and browser requests from other origins.
+- **Validation:** tool arguments go through the entity's Zod schemas before any SQL runs, and values are bound as parameters, as described in [Keeping SQL safe](architecture.md#keeping-sql-safe).
+- **Confirmation:** destructive tools are annotated so that clients ask before running them, but whether a client asks depends on its settings.
+
+## How it works
+
+[`backend/src/api/mcp/`](../backend/src/api/mcp/) holds the server, built on the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) v2:
+
+| File | Responsibility |
+| --- | --- |
+| [`mcp-server.ts`](../backend/src/api/mcp/mcp-server.ts) | Defines the tools for each entity and calls `CrudService` |
+| [`tool-schema.ts`](../backend/src/api/mcp/tool-schema.ts) | Adapts the entity's Zod schemas for the SDK: Zod validates the arguments, and the JSON Schema comes from the same conversion as the OpenAPI docs |
+| [`mcp-router.ts`](../backend/src/api/mcp/mcp-router.ts) | Mounts `/mcp`, with Host and Origin validation in front of the SDK's HTTP handler |
+
+The endpoint is stateless: every request gets a fresh server, so it needs no sessions and scales like the REST API. It speaks the 2026-07-28 protocol and serves clients on the 2025 protocol through the SDK's stateless fallback.
+
+New entities get their tools automatically: register an entity and restart the backend.
