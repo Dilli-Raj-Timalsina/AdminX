@@ -80,13 +80,13 @@ export function FormBuilder({
           fieldSchema = z.string();
       }
 
-      if (field.inputOptions.required) {
+      if (!field.inputOptions.required) {
+        fieldSchema = fieldSchema.optional();
+      } else if (fieldSchema instanceof z.ZodString) {
         fieldSchema = fieldSchema.min(
           1,
           `${field.inputOptions.label} is required`
         );
-      } else {
-        fieldSchema = fieldSchema.optional();
       }
 
       if (field.saveOptions?.validate) {
@@ -105,10 +105,26 @@ export function FormBuilder({
     return z.object(schema);
   };
 
+  // Unchecked checkboxes must still be sent as `false`: the API requires every non-nullable column.
+  const checkboxDefaults = Object.fromEntries(
+    entity.fields
+      .filter((field) => field.inputOptions.type === "checkbox")
+      .map((field) => [field.dbConfig.columnName, false])
+  );
+
   const form = useForm({
     resolver: zodResolver(generateZodSchema(entity.fields)),
-    defaultValues: initialData || {},
+    defaultValues: { ...checkboxDefaults, ...initialData },
   });
+
+  const onSubmit = async (data: Record<string, any>) => {
+    setLoading(true);
+    try {
+      await handleSubmit(data);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const renderTextField = (entityField: IEntity["fields"][0]) => (
     <FormField
@@ -259,7 +275,7 @@ export function FormBuilder({
   return (
     <div className="max-w-lg mx-auto">
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-8 ">
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8 ">
           {entity.fields.map(renderField)}
           <Button type="submit" isLoading={loading}>
             {loading ? "Saving..." : "Save"}

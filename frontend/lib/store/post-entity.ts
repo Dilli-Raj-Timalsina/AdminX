@@ -26,7 +26,7 @@ export const PostEntity: IEntity = {
       inputOptions: {
         type: "text",
         label: "ID",
-        readOnly: false,
+        readOnly: true,
       },
     },
     {
