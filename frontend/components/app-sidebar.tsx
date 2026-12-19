@@ -30,7 +30,7 @@ export function AppSidebar() {
       {/* <SidebarInset> */}
       <SidebarContent className="pl-4">
         {entityList.map((entity) => (
-          <SidebarGroup>
+          <SidebarGroup key={entity.key}>
             <SidebarGroupLabel className="font-semibold text-base ">
               {entity.display.pluralName}
             </SidebarGroupLabel>
