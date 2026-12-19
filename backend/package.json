@@ -1,7 +1,6 @@
 {
-  "name": "backend",
+  "name": "@adminx/backend",
   "version": "0.1.0",
-  "main": "index.ts",
   "private": true,
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/index.ts | pino-pretty",
@@ -9,13 +8,14 @@
     "start": "node dist/index.js",
     "clean": "rimraf dist coverage",
     "lint": "biome check src/",
-    "lint:fix": "biome check src/ --fix",
-    "format": "biome format src/",
-    "prepare": "husky"
+    "lint:fix": "biome check src/ --write",
+    "format": "biome format src/ --write",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^7.0.0",
-    "@types/pg": "^8.11.10",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "envalid": "^8.0.0",
@@ -33,18 +33,19 @@
     "@biomejs/biome": "1.9.4",
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.11.10",
     "@types/swagger-ui-express": "^4.1.6",
-    "husky": "^9.0.11",
-    "lint-staged": "^15.2.2",
     "pino-pretty": "^13.0.0",
     "rimraf": "^6.0.0",
     "tsup": "^8.0.2",
     "tsx": "^4.7.2",
-    "typescript": "^5.4.4"
+    "typescript": "^5.4.4",
+    "vitest": "^5.1.2"
   },
   "lint-staged": {
     "*.{js,ts,cjs,mjs,d.cts,d.mts,json,jsonc}": [
-      "biome check --apply --no-errors-on-unmatched"
+      "biome check --write --no-errors-on-unmatched"
     ]
   },
   "tsup": {

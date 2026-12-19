@@ -1,0 +1,29 @@
+{
+  "name": "adminx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Generate Postgres tables, a validated REST API, OpenAPI docs and an admin panel from entity definitions.",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel --stream run dev",
+    "dev:backend": "pnpm --filter @adminx/backend run dev",
+    "dev:frontend": "pnpm --filter @adminx/frontend run dev",
+    "build": "pnpm -r run build",
+    "start": "pnpm -r --parallel --stream run start",
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^15.3.0"
+  }
+}

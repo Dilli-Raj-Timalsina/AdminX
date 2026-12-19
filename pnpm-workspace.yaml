@@ -1,0 +1,10 @@
+packages:
+  - backend
+  - frontend
+
+# pnpm only runs dependency install scripts that are explicitly allowed here.
+allowBuilds:
+  '@biomejs/biome': true
+  esbuild: true
+  # Telemetry postinstall pulled in by swagger-ui-dist; not needed.
+  '@scarf/scarf': false
