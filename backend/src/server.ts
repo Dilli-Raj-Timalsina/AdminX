@@ -14,8 +14,9 @@ const openApiRegistry: Array<OpenAPIRegistry> = [];
 const logger = pino({ name: "server start" });
 const app: Express = express();
 
-// set the application to trust the reverse proxy
-app.set("trust proxy", true);
+// Trust X-Forwarded-For only from a reverse proxy on this machine; trusting every hop would let clients
+// spoof their IP and bypass the rate limiter. Behind a remote load balancer, set this to its hop count.
+app.set("trust proxy", "loopback");
 
 // Middlewares
 app.use(express.json());
