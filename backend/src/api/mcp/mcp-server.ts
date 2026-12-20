@@ -1,3 +1,4 @@
+import type { IEntity } from "@adminx/entities";
 import { type CallToolResult, McpServer, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
@@ -10,7 +11,6 @@ import {
   generateWhereSchema,
 } from "@/api/crud/helpers/generate-crud-schema";
 import type { ServiceResponse } from "@/common/models/service-response";
-import type { IEntity } from "@/types/entity";
 import { version } from "../../../package.json";
 import { toolSchema } from "./tool-schema";
 

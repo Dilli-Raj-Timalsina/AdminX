@@ -1,7 +1,7 @@
 "use client";
 import { toast } from "sonner";
 import { FormBuilder } from "@/components/admin/form/form-builder";
-import { entityList } from "@/lib/store/entity-list";
+import { entityList } from "@adminx/entities";
 import { createEntity } from "@/server/entity/create-entity";
 import { useParams, useRouter } from "next/navigation";
 

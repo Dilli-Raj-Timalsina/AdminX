@@ -4,6 +4,10 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+- Entities are defined once, in the new `entities/` workspace package, and the API and the admin panel both import them, so adding an entity takes two edits instead of four ([#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2)). To upgrade, move your definitions from `backend/src/api/crud/entity/` into `entities/`, import `IEntity` from `./types`, register them in `entities/index.ts`, and delete the admin panel's copies in `frontend/lib/store/`.
+
 ## [0.1.0] - 2026-12-20
 
 ### Security

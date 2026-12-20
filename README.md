@@ -49,7 +49,7 @@ The database uses host port 5433 so it doesn't clash with a Postgres already on 
 An entity is a TypeScript object. This one becomes a `products` table and the endpoints under `/api/products`:
 
 ```ts
-import type { IEntity } from "@/types/entity";
+import type { IEntity } from "./types";
 
 export const ProductEntity: IEntity = {
   key: "products",
@@ -77,7 +77,7 @@ export const ProductEntity: IEntity = {
 };
 ```
 
-Save it in `backend/src/api/crud/entity/`, register it in `backend/src/common/constants/entity-list.ts`, and restart. To manage it in the admin panel, also add it to `frontend/lib/store/` ([#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2) will remove this duplication).
+Save it as `entities/product-entity.ts`, add it to `entityList` in [`entities/index.ts`](entities/index.ts), and restart. The API and the admin panel both read it from there.
 
 The [entity reference](docs/entities.md) covers every option, column type and validation rule.
 
@@ -146,14 +146,14 @@ Run these from the repository root.
 ## Project structure
 
 ```text
+entities/                       entity definitions: define your models here
+  index.ts                      entityList registers them
+  types.ts                      the IEntity type
 backend/                        Express API generator
-  src/api/crud/entity/          entity definitions: define your models here
-  src/common/constants/         entity-list.ts registers them
   src/api/crud/helpers/         table DDL, Zod schemas, routes and OpenAPI paths
   src/api/crud/crud-service.ts  parameterized SQL for each operation
   src/api/mcp/                  the MCP server for AI agents
 frontend/                       Next.js admin panel
-  lib/store/                    the panel's copy of the entity definitions
 docs/                           documentation
 AGENTS.md                       instructions for AI coding agents
 .claude/skills/add-entity/      the /add-entity skill for Claude Code

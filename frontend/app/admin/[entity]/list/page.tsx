@@ -7,7 +7,7 @@ import DeleteConfirmationDialog from "@/components/delete-confirmation-dialog";
 import { toast } from "sonner";
 import { getAllEntities } from "@/server/entity/get-all-entity";
 import { deleteEntity } from "@/server/entity/delete-entity";
-import { entityList } from "@/lib/store/entity-list";
+import { entityList } from "@adminx/entities";
 import { useParams } from "next/navigation";
 
 export default function ListPage() {

@@ -12,6 +12,6 @@ Run it from the repository root with `pnpm dev:backend` after following the [qui
 | `pnpm lint` / `pnpm lint:fix` | Check, or fix, formatting and lint with Biome |
 | `pnpm typecheck` | Type-check with TypeScript |
 
-- Entity definitions live in [`src/api/crud/entity/`](src/api/crud/entity/); the [entity reference](../docs/entities.md) explains every option.
+- Entity definitions live in the [`entities/`](../entities/) package, shared with the admin panel; the [entity reference](../docs/entities.md) explains every option.
 - Settings come from `.env`; see [configuration](../docs/configuration.md).
 - [Architecture](../docs/architecture.md) explains how a definition becomes a table and routes.

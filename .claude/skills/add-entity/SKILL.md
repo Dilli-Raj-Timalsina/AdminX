@@ -14,9 +14,9 @@ If the request is empty, ask what the entity should store, then continue.
 
 ## 1. Design it
 
-Read "Add an entity" in [AGENTS.md](../../../AGENTS.md) and one existing definition, [`user-entity.ts`](../../../backend/src/api/crud/entity/user-entity.ts). Then decide:
+Read "Add an entity" in [AGENTS.md](../../../AGENTS.md) and one existing definition, [`user-entity.ts`](../../../entities/user-entity.ts). Then decide:
 
-- **Table name:** plural snake_case, such as `products` or `blog_posts`. Check `backend/src/common/constants/entity-list.ts` so it isn't already taken.
+- **Table name:** plural snake_case, such as `products` or `blog_posts`. Check `entities/index.ts` so it isn't already taken.
 - **Names:** `display.singularName`, `display.pluralName` and a one-line `display.description`.
 - **Fields:** an `id` uuid primary key, then one field per piece of data, each with a snake_case `columnName`, a column type and input type from the table in AGENTS.md, and a `label`.
 
@@ -38,15 +38,14 @@ When the request is ambiguous, for example about which values a status takes, ch
 
 ## 2. Write the files
 
-1. `backend/src/api/crud/entity/<singular-name>-entity.ts`, exporting `<SingularName>Entity: IEntity` with `import type { IEntity } from "@/types/entity";`. Follow the layout of `user-entity.ts`, and end with `relations: []`.
-2. `backend/src/common/constants/entity-list.ts`: import it and append it to `entityList`.
-3. `frontend/lib/store/<singular-name>-entity.ts`: the same object with the same import, then import it in `frontend/lib/store/entity-list.ts` and append it to `entityList`.
+1. `entities/<singular-name>-entity.ts`, exporting `<SingularName>Entity: IEntity` with `import type { IEntity } from "./types";`. Follow the layout of `user-entity.ts`, and end with `relations: []`.
+2. `entities/index.ts`: import it and append it to `entityList`.
 
-Keep the backend and frontend copies identical.
+The API and the admin panel both read these files, so there is nothing to copy.
 
 ## 3. Check it
 
-1. Run `pnpm --filter @adminx/backend lint:fix`, then `pnpm check`. Fix anything that fails.
+1. Run `pnpm --filter @adminx/entities lint:fix`, then `pnpm check`. Fix anything that fails.
 2. Make sure the backend is running on the new code:
    - `curl -sf localhost:8080/health-check` succeeds when it's up. `pnpm dev` reloads on save, so a running dev server has already restarted.
    - Otherwise start it with `pnpm dev:backend`, after `pnpm db:up` if Postgres isn't running.

@@ -1,6 +1,7 @@
+import { entityList } from "@adminx/entities";
+
 import { CrudRegistry, generateCrudPaths } from "@/api/crud/helpers/generate-crud-paths";
 import { healthCheckRegistry } from "@/api/health-check/health-check-router";
-import { entityList } from "@/common/constants/entity-list";
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from "@asteasolutions/zod-to-openapi";
 
 export function generateOpenAPIDocument() {

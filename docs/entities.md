@@ -15,20 +15,19 @@ An entity describes one table: its columns, how each column is validated, and ho
 
 ## Where entities live
 
+Entities live in the [`entities/`](../entities/) workspace package. The API and the admin panel both import it, so each entity is defined once.
+
 | File | Purpose |
 | --- | --- |
-| `backend/src/api/crud/entity/*.ts` | One file per entity. Drives the tables, validation, routes and API docs. |
-| `backend/src/common/constants/entity-list.ts` | Registers the entities the backend serves. |
-| `frontend/lib/store/*.ts` and `frontend/lib/store/entity-list.ts` | The admin panel's copy, which renders forms and tables. |
-
-For now the admin panel keeps its own copy of each definition, so add or change an entity in both places. [#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2) tracks replacing the copy with a single definition.
+| `entities/*-entity.ts` | One file per entity. Drives the tables, validation, routes, API docs, MCP tools and admin pages. |
+| `entities/index.ts` | Registers the entities in `entityList`. |
+| `entities/types.ts` | The `IEntity` type. |
 
 To add an entity:
 
-1. Create a file such as `backend/src/api/crud/entity/product-entity.ts` that exports an `IEntity` (see the [full example](#full-example)).
-2. Add it to `entityList` in `backend/src/common/constants/entity-list.ts`.
-3. Copy it into `frontend/lib/store/` and add it to `frontend/lib/store/entity-list.ts`.
-4. Restart `pnpm dev`. The backend creates the table at startup and serves `/api/<tableName>`.
+1. Create a file such as `entities/product-entity.ts` that exports an `IEntity` (see the [full example](#full-example)).
+2. Add it to `entityList` in `entities/index.ts`.
+3. Restart the backend, or let `pnpm dev` restart it when you save. The backend creates the table at startup and serves `/api/<tableName>`, and the admin panel lists the entity in its sidebar.
 
 ## Entity options
 
@@ -175,7 +174,7 @@ Until migrations exist ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issue
 ## Full example
 
 ```ts
-import type { IEntity } from "@/types/entity";
+import type { IEntity } from "./types";
 
 export const ProductEntity: IEntity = {
   key: "products",

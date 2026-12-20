@@ -12,4 +12,4 @@ Run it from the repository root with `pnpm dev` (which also starts the API) afte
 | `pnpm typecheck` | Type-check with TypeScript |
 
 - The API's address is `NEXT_PUBLIC_API_URL` in `.env`; see [configuration](../docs/configuration.md#admin-panel).
-- The panel renders from its own copy of the entity definitions in [`lib/store/`](lib/store/) ([#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2) will remove the duplication).
+- The panel renders its forms and tables from the entity definitions in [`entities/`](../entities/), the same ones the API uses.

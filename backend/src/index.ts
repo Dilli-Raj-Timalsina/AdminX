@@ -1,6 +1,7 @@
+import { entityList } from "@adminx/entities";
+
 import { syncEntityTables } from "@/api/crud/helpers/sync-entity-tables";
 import { mcpHandler } from "@/api/mcp/mcp-router";
-import { entityList } from "@/common/constants/entity-list";
 import { pool } from "@/common/utils/db";
 import { env } from "@/common/utils/envConfig";
 import { logger } from "@/common/utils/logger";

@@ -12,29 +12,26 @@ export type IDbColumnType =
   | "jsonb"
   | "uuid";
 
-type IEntityInputFieldType<ColType extends IDbColumnType> =
-  ColType extends "boolean"
-    ? "checkbox"
-    : ColType extends "char" | "varchar"
+type IEntityInputFieldType<ColType extends IDbColumnType> = ColType extends "boolean"
+  ? "checkbox"
+  : ColType extends "char" | "varchar"
     ? "text"
     : ColType extends "text"
-    ? "textarea"
-    : ColType extends "smallint" | "integer" | "float"
-    ? "number"
-    : ColType extends "date" | "timestamp" | "timestamptz"
-    ? "date"
-    : ColType extends "jsonb"
-    ? "json"
-    : ColType extends "uuid"
-    ? "uuid"
-    : ColType extends "select"
-    ? "select"
-    : never;
+      ? "textarea"
+      : ColType extends "smallint" | "integer" | "float"
+        ? "number"
+        : ColType extends "date" | "timestamp" | "timestamptz"
+          ? "date"
+          : ColType extends "jsonb"
+            ? "json"
+            : ColType extends "uuid"
+              ? "uuid"
+              : never;
 
 export interface IEntityField<
   ColType extends IDbColumnType,
   InputType extends IEntityInputFieldType<ColType> = IEntityInputFieldType<ColType>,
-  OtherInputType = "select" | "multi-select" | InputType
+  OtherInputType = "select" | "multi-select" | InputType,
 > {
   key: string;
 
@@ -68,28 +65,32 @@ export interface IEntityField<
     transform?: (value: any) => any;
   };
 
-  // How this field's value is displayed when viewing data in the Admin Client
+  // How this field's value is displayed when viewing data in the Admin Client, by default, raw value is shown
   displayOptions?: {
     format?: (value: any) => any;
   };
 }
 
-type IEntityRelationType =
+// Relations aren't implemented yet (https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8).
+export type IEntityRelationType =
   // a column with _id suffix is created in the source entity
   | "many-to-one"
+
   // similar to many-to-one, but with unique constraint on the column
   | "one-to-one"
+
   // a new table with mm_source_entity_key_target_entity_key is created
   | "many-to-many"
+
   // similar to many-to-many, but with unique constraint on the columns
   | "one-to-many";
 
-type IEntityRelations<RelType = IEntityRelationType> = Array<{
+export interface IEntityRelation {
   key: string;
-  type: RelType;
+  type: IEntityRelationType;
   targetEntityKey: string;
   targetFieldKey: string;
-}>;
+}
 
 export interface IEntity {
   key: string;
@@ -97,6 +98,7 @@ export interface IEntity {
   // How this entity is stored in the DB
   dbConfig: {
     tableName: string;
+
     indexes?: Array<{
       fields: Array<string>;
       unique: boolean;
@@ -112,5 +114,5 @@ export interface IEntity {
 
   fields: Array<IEntityField<IDbColumnType>>;
 
-  relations: IEntityRelations;
+  relations: Array<IEntityRelation>;
 }

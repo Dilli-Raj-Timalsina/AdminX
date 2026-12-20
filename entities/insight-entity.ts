@@ -1,17 +1,17 @@
-import type { IEntity } from "@/types/entity";
+import type { IEntity } from "./types";
 
-export const PostEntity: IEntity = {
-  key: "posts",
+export const InsightEntity: IEntity = {
+  key: "insights",
 
   dbConfig: {
-    tableName: "posts",
+    tableName: "insights",
     indexes: [],
   },
 
   display: {
-    singularName: "Post",
-    pluralName: "Posts",
-    description: "User posts",
+    singularName: "Insight",
+    pluralName: "Insights",
+    description: "Insights generated from data analysis",
   },
 
   fields: [
@@ -38,7 +38,7 @@ export const PostEntity: IEntity = {
       inputOptions: {
         type: "text",
         label: "Title",
-        placeholder: "Enter post title",
+        placeholder: "Enter insight title",
         required: true,
       },
       saveOptions: {
@@ -49,19 +49,31 @@ export const PostEntity: IEntity = {
       },
     },
     {
-      key: "content",
+      key: "description",
       dbConfig: {
-        columnName: "content",
+        columnName: "description",
         type: "text",
       },
       inputOptions: {
         type: "textarea",
-        label: "Content",
-        placeholder: "Enter post content",
+        label: "Description",
+        placeholder: "Enter insight description",
         required: true,
       },
     },
-
+    {
+      key: "createdBy",
+      dbConfig: {
+        columnName: "created_by",
+        type: "uuid",
+        indexed: true,
+      },
+      inputOptions: {
+        type: "text",
+        label: "Created By",
+        readOnly: false,
+      },
+    },
     {
       key: "isPublished",
       dbConfig: {
@@ -77,7 +89,7 @@ export const PostEntity: IEntity = {
 
   relations: [
     {
-      key: "author",
+      key: "creator",
       type: "many-to-one",
       targetEntityKey: "users",
       targetFieldKey: "id",

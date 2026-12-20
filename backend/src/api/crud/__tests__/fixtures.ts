@@ -1,4 +1,4 @@
-import type { IEntity } from "@/types/entity";
+import type { IEntity } from "@adminx/entities";
 
 /** An entity that exercises most column types and field options. */
 export const ProductEntity: IEntity = {

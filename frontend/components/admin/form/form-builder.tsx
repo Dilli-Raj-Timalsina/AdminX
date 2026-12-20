@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { IEntity } from "@/types/entity";
+import { IEntity } from "@adminx/entities";
 import { Button } from "@/components/ui/button";
 import {
   Form,

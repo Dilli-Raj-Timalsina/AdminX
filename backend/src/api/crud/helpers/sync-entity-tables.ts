@@ -1,6 +1,7 @@
+import type { IEntity } from "@adminx/entities";
+
 import { pool } from "@/common/utils/db";
 import { logger } from "@/common/utils/logger";
-import type { IEntity } from "@/types/entity";
 import { generateTableDefinition } from "./generate-table-defination";
 
 /**

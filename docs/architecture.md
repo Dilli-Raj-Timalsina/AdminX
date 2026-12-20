@@ -1,13 +1,15 @@
 # Architecture
 
-AdminX is a pnpm workspace with two apps:
+AdminX is a pnpm workspace with two apps and the entity definitions they share:
 
+- **[`entities/`](../entities/)**: the entity definitions and their `IEntity` type, a TypeScript package that both apps import
 - **[`backend/`](../backend/)**: an Express API that turns entity definitions into tables, validation schemas, routes, OpenAPI docs and MCP tools
 - **[`frontend/`](../frontend/)**: a Next.js admin panel that renders forms and tables from the same definitions
 
 ```mermaid
 flowchart LR
-  defs["Entity definitions<br/>backend/src/api/crud/entity"] --> startup
+  defs["Entity definitions<br/>entities/"] --> startup
+  defs --> panel
 
   subgraph api["Express API (backend)"]
     startup["Startup:<br/>validate entities,<br/>create tables and indexes"]
@@ -82,11 +84,9 @@ Request data never becomes part of the SQL text:
 
 | Path | Responsibility |
 | --- | --- |
+| `entities/` | Entity definitions, registered in `index.ts`, and the `IEntity` type in `types.ts` |
 | `backend/src/index.ts` | Startup and shutdown |
 | `backend/src/server.ts` | The Express app: middleware and route mounting |
-| `backend/src/types/entity.ts` | The entity definition format (`IEntity`) |
-| `backend/src/api/crud/entity/` | Entity definitions |
-| `backend/src/common/constants/entity-list.ts` | Registered entities |
 | `backend/src/api/crud/helpers/entity-utils.ts` | Primary key helpers and startup checks |
 | `backend/src/api/crud/helpers/generate-table-defination.ts` | DDL for tables and indexes |
 | `backend/src/api/crud/helpers/sync-entity-tables.ts` | Runs the DDL at startup |
@@ -101,7 +101,6 @@ Request data never becomes part of the SQL text:
 | `frontend/app/admin/` | Admin pages: dashboard, create and list pages per entity, entity viewer and designer |
 | `frontend/server/entity/` | Server actions that call the API |
 | `frontend/components/admin/` | The form builder and the data table |
-| `frontend/lib/store/` | The admin panel's copy of the entity definitions |
 
 ## Admin panel
 
@@ -115,7 +114,6 @@ The admin panel is a Next.js App Router app. Its pages are client components tha
 
 These are tracked on the [roadmap](../ROADMAP.md):
 
-- Each definition is duplicated between the two apps ([#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2)).
 - List endpoints have no pagination or sorting ([#3](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/3)).
 - Relations aren't created ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)), and changed definitions aren't migrated ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)).
 - There's no authentication ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)).

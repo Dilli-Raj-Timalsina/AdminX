@@ -12,7 +12,7 @@ import {
   SidebarMenuItem,
   SidebarSeparator,
 } from "@/components/ui/sidebar";
-import { entityList } from "@/lib/store/entity-list";
+import { entityList } from "@adminx/entities";
 import Link from "next/link";
 
 export function AppSidebar() {

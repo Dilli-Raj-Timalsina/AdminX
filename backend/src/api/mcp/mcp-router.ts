@@ -1,9 +1,9 @@
+import { entityList } from "@adminx/entities";
 import { hostHeaderValidation, originValidation } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { Router } from "express";
 
-import { entityList } from "@/common/constants/entity-list";
 import { env } from "@/common/utils/envConfig";
 import { logger } from "@/common/utils/logger";
 import { createMcpServerFactory } from "./mcp-server";

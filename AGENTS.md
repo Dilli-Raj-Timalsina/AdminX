@@ -26,24 +26,22 @@ pnpm dev                               # API on :8080, admin panel on :3000
 
 | Path | What's there |
 | --- | --- |
-| `backend/src/api/crud/entity/` | Entity definitions, one file each |
-| `backend/src/common/constants/entity-list.ts` | Registers the entities the backend serves |
-| `backend/src/types/entity.ts` | The definition format, `IEntity` |
+| `entities/` | Entity definitions, one file each, shared by the API and the admin panel |
+| `entities/index.ts` | Registers the entities in `entityList` |
+| `entities/types.ts` | The definition format, `IEntity` |
 | `backend/src/api/crud/helpers/` | Generators: table DDL, Zod schemas, routes, OpenAPI paths |
 | `backend/src/api/crud/crud-service.ts` | The SQL for each operation |
 | `backend/src/api/mcp/` | The MCP server at `/mcp` |
-| `frontend/lib/store/` | The admin panel's copy of each definition, and its `entity-list.ts` |
 | `frontend/app/admin/` | Admin pages |
 | `docs/` | User documentation. [docs/architecture.md](docs/architecture.md) explains the whole flow. |
 
 ## Add an entity
 
-An entity takes four edits. Then the backend creates the table at startup and serves the REST endpoints, the Swagger docs and the MCP tools for it.
+An entity takes two edits, both in the `entities/` package that the API and the admin panel share. Then the backend creates the table at startup and serves the REST endpoints, the Swagger docs and the MCP tools for it, and the admin panel adds it to its sidebar.
 
-1. **Define it.** Create `backend/src/api/crud/entity/<name>-entity.ts` exporting an `IEntity`. Copy the shape of [`user-entity.ts`](backend/src/api/crud/entity/user-entity.ts).
-2. **Register it.** Import it in `backend/src/common/constants/entity-list.ts` and add it to `entityList`.
-3. **Copy it to the admin panel.** Save the same object as `frontend/lib/store/<name>-entity.ts`, importing `IEntity` from `@/types/entity`, and add it to `frontend/lib/store/entity-list.ts`. Until [#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2) lands, the two copies must match.
-4. **Restart the backend.** It logs `Database tables ready: …` with the new table.
+1. **Define it.** Create `entities/<name>-entity.ts` exporting an `IEntity`, with `import type { IEntity } from "./types";`. Copy the shape of [`user-entity.ts`](entities/user-entity.ts).
+2. **Register it.** Import it in `entities/index.ts` and add it to `entityList`.
+3. **Restart the backend**, unless `pnpm dev` is running: it restarts on save. It logs `Database tables ready: …` with the new table.
 
 ### Rules for definitions
 

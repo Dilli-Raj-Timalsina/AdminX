@@ -1,6 +1,6 @@
+import type { IDbColumnType, IEntity } from "@adminx/entities";
 import { z } from "zod";
 
-import type { IDbColumnType, IEntity } from "@/types/entity";
 import { type EntityField, getPrimaryKeyField, hasGeneratedPrimaryKey } from "./entity-utils";
 
 type Shape = Record<string, z.ZodTypeAny>;

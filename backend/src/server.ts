@@ -1,3 +1,4 @@
+import { entityList } from "@adminx/entities";
 import cors from "cors";
 import express, { type Express } from "express";
 import helmet from "helmet";
@@ -7,7 +8,6 @@ import { assertValidEntities } from "@/api/crud/helpers/entity-utils";
 import generateCrudRoutes from "@/api/crud/helpers/generate-crud-routes";
 import { healthCheckRouter } from "@/api/health-check/health-check-router";
 import { mcpRouter } from "@/api/mcp/mcp-router";
-import { entityList } from "@/common/constants/entity-list";
 import errorHandler from "@/common/middleware/error-handler";
 import rateLimiter from "@/common/middleware/rate-limiter";
 import { env } from "@/common/utils/envConfig";

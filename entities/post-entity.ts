@@ -1,4 +1,4 @@
-import { IEntity } from "@/types/entity";
+import type { IEntity } from "./types";
 
 export const PostEntity: IEntity = {
   key: "posts",

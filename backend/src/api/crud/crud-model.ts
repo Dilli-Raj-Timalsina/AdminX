@@ -1,7 +1,7 @@
+import type { IEntity } from "@adminx/entities";
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 
-import type { IEntity } from "@/types/entity";
 import { getPrimaryKeyField } from "./helpers/entity-utils";
 import {
   generateCreateSchema,
