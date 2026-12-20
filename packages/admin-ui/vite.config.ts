@@ -38,6 +38,7 @@ export default defineConfig(({ command }) => ({
       "/api-docs": API,
       "/mcp": API,
       "/health-check": API,
+      "/llms.txt": API,
     },
   },
   build: {

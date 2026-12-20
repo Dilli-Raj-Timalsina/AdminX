@@ -15,8 +15,8 @@ type FormBuilderProps = {
   mode?: FormMode;
   initialData?: Record<string, unknown>;
   /**
-   * Saves the values, already converted to what the API takes. Return the server action's result, so that the
-   * API's messages about particular fields appear on those fields.
+   * Saves the values, already converted to what the API takes. Return the API call's result, so that the API's
+   * messages about particular fields, such as a `saveOptions.validate` error, appear on those fields.
    */
   onSubmit: (values: Record<string, unknown>) => Promise<ActionResult | void>;
   /** When editing: called instead of `onSubmit` if nothing changed. */

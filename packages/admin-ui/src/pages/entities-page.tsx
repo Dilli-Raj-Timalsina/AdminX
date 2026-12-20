@@ -10,7 +10,7 @@ import { Link } from "wouter";
 
 // Functions in a definition (saveOptions.validate, ...) stay on the server, so they are not shown.
 const toCode = (entity: IEntity) =>
-  `export const ${entity.display.singularName.replace(/\W/g, "")}Entity: IEntity = ${JSON.stringify(entity, null, 2)};`;
+  `import type { IEntity } from "adminxjs";\n\nexport const ${entity.display.singularName.replace(/\W/g, "")}Entity: IEntity = ${JSON.stringify(entity, null, 2)};\n`;
 
 const fieldFlags = (field: IEntity["fields"][number]) =>
   [

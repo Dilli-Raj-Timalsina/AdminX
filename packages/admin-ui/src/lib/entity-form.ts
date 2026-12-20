@@ -159,22 +159,6 @@ const valueSchema = (field: EntityField): z.ZodTypeAny => {
   }
 };
 
-/** A field's schema, with the entity's own `saveOptions.validate` applied to the converted value, as the API does. */
-const fieldSchema = (field: EntityField): z.ZodTypeAny => {
-  const validate = field.saveOptions?.validate;
-  if (!validate) return valueSchema(field);
-  return valueSchema(field).superRefine((value, ctx) => {
-    if (value === null || value === undefined) return;
-    let error: string | undefined;
-    try {
-      error = validate(value)?.error;
-    } catch {
-      error = "Invalid value";
-    }
-    if (error) ctx.addIssue({ code: z.ZodIssueCode.custom, message: error });
-  });
-};
-
 /**
  * The form's schema: it checks what the inputs hold and turns it into the values the API takes. Read-only fields
  * are left out, so they're never sent.
@@ -182,6 +166,6 @@ const fieldSchema = (field: EntityField): z.ZodTypeAny => {
 export const buildFormSchema = (entity: IEntity) =>
   z.object(
     Object.fromEntries(
-      entity.fields.filter(isEditable).map((field) => [field.dbConfig.columnName, fieldSchema(field)]),
+      entity.fields.filter(isEditable).map((field) => [field.dbConfig.columnName, valueSchema(field)]),
     ),
   );

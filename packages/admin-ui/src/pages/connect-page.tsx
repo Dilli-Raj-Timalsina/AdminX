@@ -46,7 +46,9 @@ export default function ConnectPage() {
   const url = absoluteUrl(paths.mcp);
   const name = serverName(title);
   const tools = entities.flatMap((entity) =>
-    ["list", "get", "create", "update", "delete"].map((action) => `${entity.dbConfig.tableName}_${action}`),
+    ["list", "aggregate", "get", "create", "update", "delete"].map(
+      (action) => `${entity.dbConfig.tableName}_${action}`,
+    ),
   );
 
   return (
