@@ -8,7 +8,7 @@ By taking part, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). R
 
 - **Report a bug or suggest a feature** with the [issue forms](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/new/choose).
 - **Pick up an issue.** [Good first issues](https://github.com/Dilli-Raj-Timalsina/AdminX/labels/good%20first%20issue) are small and spelled out step by step. [Help wanted](https://github.com/Dilli-Raj-Timalsina/AdminX/labels/help%20wanted) issues are larger but ready to build. Issues labelled [needs design](https://github.com/Dilli-Raj-Timalsina/AdminX/labels/needs%20design) need an agreed approach first, so comment with a proposal before writing code.
-- **Improve the docs** in [`README.md`](README.md) and [`docs/`](docs/).
+- **Improve the docs** in [`README.md`](README.md), [`docs/`](docs/), and the [backend](backend/README.md) and [admin panel](frontend/README.md) guides.
 
 Comment on an issue before you start, so two people don't build the same thing. For a larger change that has no issue yet, open one first to discuss it.
 
@@ -35,8 +35,9 @@ pnpm dev     # API on http://localhost:8080, admin panel on http://localhost:300
 
 | Path | Contents |
 | --- | --- |
-| [`backend/`](backend/) | The API generator: entity definitions, table, schema and route generation, SQL |
-| [`frontend/`](frontend/) | The Next.js admin panel |
+| [`entities/`](entities/) | Entity definitions, shared by the API and the admin panel |
+| [`backend/`](backend/) | The API generator: tables, validation, routes, OpenAPI docs, MCP tools and SQL. Its [guide](backend/README.md) explains it file by file. |
+| [`frontend/`](frontend/) | The Next.js admin panel. Its [guide](frontend/README.md) explains it file by file. |
 | [`docs/`](docs/) | Documentation |
 | [`docker-compose.yml`](docker-compose.yml) | The development database |
 
