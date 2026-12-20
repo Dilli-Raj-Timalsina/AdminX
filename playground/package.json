@@ -1,0 +1,27 @@
+{
+  "name": "@adminx/playground",
+  "version": "0.3.0",
+  "private": true,
+  "description": "The example app that pnpm dev runs: AdminX with sample entities, used the way a project would use it",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx --tsconfig ../packages/adminx/tsconfig.json ../packages/adminx/src/cli/index.ts dev",
+    "start": "adminx start",
+    "check-entities": "adminx check",
+    "lint": "biome check .",
+    "lint:fix": "biome check . --write",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "adminxjs": "workspace:*"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "@types/node": "^24.19.5",
+    "tsx": "^4.7.2",
+    "typescript": "^5.4.4"
+  },
+  "lint-staged": {
+    "*.{ts,json}": ["biome check --write --no-errors-on-unmatched"]
+  }
+}
