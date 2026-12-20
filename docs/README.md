@@ -1,12 +1,13 @@
 # AdminX documentation
 
-- [Entity definitions](entities.md): every option, column types, validation rules and indexes
-- [Generated API](api.md): endpoints, filters, responses and errors
+- [Entity definitions](entities.md): every option, the defaults `defineEntity` fills in, column types, validation rules and indexes
+- [Configuration](configuration.md): `adminx.config.ts`, the database, environment variables, mounting in an Express app, and the standalone server
+- [CLI](cli.md): `init`, `dev`, `start`, `check` and `generate`
+- [Generated API](api.md): endpoints, filters, aggregates, responses and errors
 - [MCP server](mcp.md): connect AI agents to every entity's tools
 - [AdminX and AI agents](ai.md): what agents can do today, the principles behind it, and the roadmap
-- [Configuration](configuration.md): environment variables, ports, the database and reverse proxies
 - [Architecture](architecture.md): how definitions become tables, routes and admin pages
-- [Backend guide](../backend/README.md): how the API works, file by file, and how to extend it
-- [Admin panel guide](../frontend/README.md): pages, data flow, forms and tables, and how to extend them
+- [Library guide](../packages/adminx/GUIDE.md): how the `adminxjs` package works, file by file, and how to extend it
+- [Admin panel guide](../packages/admin-ui/README.md): pages, data flow, forms and tables, and how to extend them
 
 New to AdminX? Start with the [quick start](../README.md#quick-start). Want to help? Read [CONTRIBUTING.md](../CONTRIBUTING.md).

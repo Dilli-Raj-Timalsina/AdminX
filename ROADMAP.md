@@ -28,6 +28,7 @@ Relations, migrations, an entity designer that saves, and production Docker imag
 - [#24](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/24) Publish a JSON Schema for entity definitions
 - [#25](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/25) Generate entities from a plain-language description in the designer
 - [#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36) Filter list endpoints by ranges, sets and text, not only exact values
+- [#15](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/15) Ship AdminX as an installable Express package and CLI, brought forward from v1.0
 
 ## v0.4: auth and extensibility
 
@@ -40,9 +41,8 @@ Authentication, role-based permissions, lifecycle hooks and custom endpoints.
 
 ## v1.0: AdminX in any Express app
 
-An installable package and CLI, and a typed client SDK.
+A stable entity format and API, a typed client SDK, and the agent workflow as a plugin. The installable package and CLI (#15) came early.
 
-- [#15](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/15) Ship AdminX as an installable Express package and CLI
 - [#16](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/16) Generate a typed client SDK from the OpenAPI spec
 - [#31](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/31) Ship the AdminX agent workflow as a Claude Code plugin
 

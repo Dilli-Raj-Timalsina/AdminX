@@ -4,6 +4,30 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+AdminX is now an npm package, [`adminxjs`](https://www.npmjs.com/package/adminxjs). Install it in your project instead of cloning this repository ([#15](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/15)).
+
+### Added
+
+- `npm install adminxjs`, then `npx adminxjs init` and `npx adminx dev`: a REST API, API docs, an admin panel and MCP tools from the entities in `adminx.config.ts`, with no build step for TypeScript config and entity files.
+- `adminx(config)` is Express middleware for Express 4 and 5, from ESM or CommonJS. Mount it in your own app at the root or under any path, put your authentication in front of it, pass your own `pg` pool, and turn off the parts you don't need. `ready()` creates the tables up front, and `close()` ends the pool AdminX opened.
+- The `adminx` CLI: `init`, `dev` (restarts on file changes), `start`, `check` (validates definitions without a database), `generate openapi`, `generate docs` (a static Swagger UI site and a Markdown reference of every endpoint, field, filter and aggregate) and `generate sql`.
+- `defineEntity` fills in what a definition leaves out: the table and column names in snake_case, display names, labels, input types and a generated `id` uuid primary key.
+- `adminx.config.ts` options for every path, the docs' title and version, the admin panel's title, MCP's allowed hosts, the logger, error details, and the standalone server's port, CORS, rate limit and proxy setting. See [docs/configuration.md](docs/configuration.md).
+- The admin panel has a dashboard with each entity's record count, a heading and a "New" button on list pages, and a **Connect an AI client** page with the commands and configuration for Claude Code, Cursor, VS Code and other MCP clients ([#29](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/29)). The sidebar shows the configured title and the AdminX version instead of a hard-coded profile ([#19](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/19)).
+
+### Changed
+
+- **Breaking:** the repository is a pnpm workspace of `packages/adminx` (the `adminxjs` package), `packages/admin-ui` (the admin panel, built into the package) and `playground/` (an example project). `backend/`, `frontend/` and `entities/` are gone. To upgrade a project built on the template, install `adminxjs`, move your definitions into files that import `IEntity` or `defineEntity` from `adminxjs`, and list them in `adminx.config.ts`.
+- **Breaking:** the database is set with one `DATABASE_URL` (or `database` in the config) instead of the `DB_*` variables. `MCP_ENABLED` is replaced by `mcp: false`, and the rate limit variables by `server.rateLimit`.
+- **Breaking:** the admin panel is a single-page app served by AdminX itself at `/admin`, on the API's port, instead of a separate Next.js server on port 3000. It reads the entities from the server, so functions in definitions run only on the server: `saveOptions.validate` errors appear on the form's inputs after the API answers, and `displayOptions.format` is deprecated and no longer used.
+- The OpenAPI document is at `/api-docs/openapi.json`; `/api-docs/swagger.json` still works. Swagger UI is served from files in the package, with no inline scripts.
+- Errors are logged through a logger you can replace (the console by default) instead of pino.
+- List and aggregate filters read the query string themselves, so `price[gte]=10` works whatever query parser the host app uses.
+- `api.bodyLimit` limits MCP request bodies too, instead of a fixed 100 kB, and takes a number of bytes as well as a size such as `"1mb"`.
+- The MCP endpoint checks the `Host` and `Origin` headers before it waits for the database, so a refused request never starts table creation.
+- A `dbConfig.indexes` entry that names a field the entity doesn't have is refused at startup and by `adminx check`, instead of failing when the tables are created.
+- The guides to the library and the admin panel are in `packages/adminx/GUIDE.md` and `packages/admin-ui/README.md`, rewritten for the package.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

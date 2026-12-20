@@ -13,9 +13,12 @@ body:
     attributes:
       label: Area
       options:
-        - Generated API (backend)
-        - Admin panel (frontend)
+        - REST API, API docs or llms.txt
+        - MCP tools
+        - Admin panel
+        - CLI (adminx init, dev, start, check, generate)
         - Table generation (database)
+        - Mounting in an Express app
         - Tooling, CI or docs
     validations:
       required: true
@@ -33,7 +36,7 @@ body:
       description: The smallest set of steps that shows the problem. Include the entity definition if it matters.
       placeholder: |
         1. Define an entity with ...
-        2. Run `pnpm dev`
+        2. Run `npx adminx dev`
         3. Send POST /api/... with ...
     validations:
       required: true
@@ -46,11 +49,12 @@ body:
   - type: input
     id: version
     attributes:
-      label: Commit or version
-      placeholder: main at abc1234
+      label: adminxjs version or commit
+      description: "`npx adminx --version`, or the commit if you run AdminX from this repository."
+      placeholder: 0.3.0, or main at abc1234
   - type: input
     id: environment
     attributes:
       label: Environment
-      description: Operating system, Node.js version (`node -v`), Postgres version, and browser if relevant.
-      placeholder: macOS 15, Node 24.1, Postgres 17 (Docker), Chrome 131
+      description: Operating system, Node.js version (`node -v`), Postgres version, Express version if you mount AdminX in your app, and browser if relevant.
+      placeholder: macOS 15, Node 24.1, Postgres 17 (Docker), Express 5.1, Chrome 131

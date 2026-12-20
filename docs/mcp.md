@@ -1,6 +1,6 @@
 # MCP server
 
-The backend serves a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) endpoint at `/mcp`. Each entity becomes a set of tools that AI agents can call to read and change its data. Claude Code, Cursor, VS Code and other MCP clients can connect to it.
+AdminX serves a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) endpoint at `/mcp`. Each entity becomes a set of tools that AI agents can call to read and change its data. Claude Code, Cursor, VS Code and other MCP clients can connect to it.
 
 The tools use the same Zod schemas and the same SQL as the REST API. An agent gets the same validation, the same error messages and the same data as any other client.
 
@@ -13,7 +13,7 @@ The tools use the same Zod schemas and the same SQL as the REST API. An agent ge
 
 ## Connect a client
 
-Start the backend (`pnpm dev`) and point your client at `http://localhost:8080/mcp`. The endpoint uses the Streamable HTTP transport.
+Start AdminX (`npx adminx dev`) and point your client at `http://localhost:8080/mcp`. The endpoint uses the Streamable HTTP transport. The admin panel's **Connect an AI client** page shows the commands and configuration below with your server's address filled in.
 
 **Claude Code**
 
@@ -150,38 +150,46 @@ MCP tools reject unknown fields. REST `POST` and `PATCH` bodies drop them instea
 
 ## Configuration
 
-| Variable | Default | Description |
+Set these in `adminx.config.ts` ([all options](configuration.md#options)):
+
+| Option | Default | Description |
 | --- | --- | --- |
-| `MCP_ENABLED` | `true` | Serve `/mcp`. Set it to `false` to turn the endpoint off. |
-| `MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Hostnames `/mcp` answers to, comma-separated. Requests whose `Host` header names any other host get 403, and so do browser requests whose `Origin` names one. |
+| `mcp` | on | `false` turns the endpoint off. |
+| `mcp.path` | `"/mcp"` | Where the endpoint is served, under the path AdminX is mounted at. |
+| `mcp.allowedHosts` | the `MCP_ALLOWED_HOSTS` variable, or `localhost`, `127.0.0.1` and `[::1]` | Hostnames the endpoint answers to. Requests whose `Host` header names any other host get 403, and so do browser requests whose `Origin` names one. |
 
-When the backend is reached under another name, such as a LAN address, a Docker service name or a public domain, add that name to `MCP_ALLOWED_HOSTS`:
+When AdminX is reached under another name, such as a LAN address, a Docker service name or a public domain, add that name:
 
-```sh
-MCP_ALLOWED_HOSTS="localhost,127.0.0.1,[::1],api.example.com"
+```ts
+export default defineConfig({
+  entities: [products],
+  mcp: { allowedHosts: ["localhost", "127.0.0.1", "[::1]", "admin.example.com"] },
+});
 ```
 
-Request bodies are limited to 100 KB, as for the REST API, and the rate limit covers `/mcp` too.
+or, without changing the config, `MCP_ALLOWED_HOSTS="localhost,127.0.0.1,[::1],admin.example.com"`.
+
+Request bodies are limited to 100 KB, as for the REST API. In the standalone server, the rate limit covers `/mcp` too.
 
 ## Security
 
 > [!WARNING]
-> Like the REST API, the MCP endpoint has no authentication yet ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can reach it can read, change and delete every record. Keep the backend on localhost or a private network, or set `MCP_ENABLED=false`.
+> Like the REST API, the MCP endpoint has no authentication yet ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can reach it can read, change and delete every record. Keep AdminX on localhost or a private network, put your own authentication in front of it, or set `mcp: false`.
 
-- **DNS rebinding:** a web page can make the browser send requests to `localhost` under the page's own hostname. `/mcp` refuses requests whose `Host` header isn't in `MCP_ALLOWED_HOSTS`, and browser requests from other origins.
+- **DNS rebinding:** a web page can make the browser send requests to `localhost` under the page's own hostname. `/mcp` refuses requests whose `Host` header isn't one of the allowed hosts, and browser requests from other origins.
 - **Validation:** tool arguments go through the entity's Zod schemas before any SQL runs, and values are bound as parameters, as described in [Keeping SQL safe](architecture.md#keeping-sql-safe).
 - **Confirmation:** destructive tools are annotated so that clients ask before running them, but whether a client asks depends on its settings.
 
 ## How it works
 
-[`backend/src/api/mcp/`](../backend/src/api/mcp/) holds the server, built on the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) v2:
+[`packages/adminx/src/mcp/`](../packages/adminx/src/mcp/) holds the server, built on the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) v2:
 
 | File | Responsibility |
 | --- | --- |
-| [`mcp-server.ts`](../backend/src/api/mcp/mcp-server.ts) | Defines the tools for each entity and calls `CrudService` |
-| [`tool-schema.ts`](../backend/src/api/mcp/tool-schema.ts) | Adapts the entity's Zod schemas for the SDK: Zod validates the arguments, and the JSON Schema comes from the same conversion as the OpenAPI docs |
-| [`mcp-router.ts`](../backend/src/api/mcp/mcp-router.ts) | Mounts `/mcp`, with Host and Origin validation in front of the SDK's HTTP handler |
+| [`server.ts`](../packages/adminx/src/mcp/server.ts) | Defines the tools for each entity and calls `CrudService` |
+| [`tool-schema.ts`](../packages/adminx/src/mcp/tool-schema.ts) | Adapts the entity's Zod schemas for the SDK: Zod validates the arguments, and the JSON Schema comes from the same conversion as the OpenAPI docs |
+| [`handler.ts`](../packages/adminx/src/mcp/handler.ts) | Serves the endpoint, with Host and Origin validation in front of the SDK's HTTP handler. It reads the request body itself, or uses the one your app's JSON parser already read. |
 
 The endpoint is stateless: every request gets a fresh server, so it needs no sessions and scales like the REST API. It speaks the 2026-07-28 protocol and serves clients on the 2025 protocol through the SDK's stateless fallback.
 
-New entities get their tools automatically: register an entity and restart the backend.
+New entities get their tools automatically: add an entity to the config and restart AdminX (`adminx dev` restarts on save). Clients may need to reconnect to see the new tools.

@@ -1,18 +1,24 @@
-# @adminx/frontend
+# @adminx/admin-ui: the admin panel
 
-The AdminX admin panel: a Next.js 16 app, using the App Router and React 19. It reads the entity definitions in [`entities/`](../entities/) and gives every entity a create form, and a table with search, sorting, pagination, editing and deleting. It reaches the [backend](../backend/) over HTTP from server actions, so the browser never calls the API itself.
+The AdminX admin panel: a single-page app built with Vite and React 19. It gives every entity a create form, and a table with search, sorting, pagination, editing and deleting. It also has a dashboard with record counts, a viewer and a designer for entity definitions, and a page that connects AI clients to the MCP endpoint.
 
-This guide explains how the admin panel works and how to change it. [Architecture](../docs/architecture.md) shows how it fits with the rest of AdminX.
+This package is private: it isn't published on its own. Its build is copied into the published [`adminxjs`](../adminx/) package, which serves it at the admin path (`/admin` by default) and describes the entities to it in `config.json`. The panel calls the REST API from the browser, on the same origin.
+
+This guide explains how the admin panel works and how to change it. The [library guide](../adminx/GUIDE.md) covers the server side, and [Architecture](../../docs/architecture.md) shows how the parts fit together.
 
 - [Run it](#run-it)
 - [Pages](#pages)
 - [Source layout](#source-layout)
 - [How data flows](#how-data-flows)
+- [Routing under a base path](#routing-under-a-base-path)
+- [The dashboard](#the-dashboard)
 - [The list page](#the-list-page)
 - [Forms](#forms)
 - [The entity viewer and designer](#the-entity-viewer-and-designer)
+- [Connect an AI client](#connect-an-ai-client)
 - [Styling and components](#styling-and-components)
 - [Configuration](#configuration)
+- [How the build reaches adminxjs](#how-the-build-reaches-adminxjs)
 - [Linting and types](#linting-and-types)
 - [Extending the admin panel](#extending-the-admin-panel)
 - [Testing your changes](#testing-your-changes)
@@ -21,132 +27,171 @@ This guide explains how the admin panel works and how to change it. [Architectur
 
 ## Run it
 
-The panel needs the API. After the [quick start](../README.md#quick-start), run both from the repository root:
+The panel needs the API. After the setup in [Develop AdminX](../../README.md#develop-adminx), run both from the repository root:
 
 ```sh
-pnpm dev   # the API on http://localhost:8080 and the admin panel on http://localhost:3000
+pnpm dev   # the playground API on http://localhost:8080 and the panel's dev server on http://localhost:3000
 ```
 
-Then open http://localhost:3000/admin. If the API is already running, `pnpm dev:frontend` starts only the panel.
+Then open http://localhost:3000/admin/. Keep the final slash: the dev server serves the app under `/admin/`, and answers `/admin` with a 404 page that links to `/admin/`. http://localhost:3000 redirects there.
 
-Run these scripts from `frontend/`, or from the root with `pnpm --filter @adminx/frontend <script>`:
+The dev server updates the page as you edit `src/`. It proxies `/admin/config.json`, `/api`, `/api-docs`, `/mcp` and `/health-check` to the API, so the panel works as it does when the API serves it. From the root, `pnpm dev:api` and `pnpm dev:admin` start one of the two.
+
+While `pnpm dev` runs, http://localhost:8080/admin works too, but it serves the last build in `dist/`, not your edits. Without a build, it shows a page that says the panel hasn't been built.
+
+Run these scripts from `packages/admin-ui/`, or from the root with `pnpm --filter @adminx/admin-ui <script>`:
 
 | Command | Does |
 | --- | --- |
-| `pnpm dev` | Start the development server on port 3000, with Turbopack |
-| `pnpm build` | Build for production |
-| `pnpm start` | Serve the production build |
-| `pnpm lint` | Lint with ESLint |
+| `pnpm dev` | Start the Vite dev server on port 3000, at `/admin/` |
+| `pnpm build` | Build into `dist/`, which the `adminxjs` build copies |
+| `pnpm preview` | Serve the build at http://localhost:4173/admin/, with the same proxy. It doesn't add the `<base>` tag that the server adds, so start at `/admin/`: reloading a deeper page breaks it. |
+| `pnpm lint` | Check `src/` and `vite.config.ts` with Biome |
+| `pnpm lint:fix` | Apply Biome's formatting and lint fixes |
 | `pnpm typecheck` | Type-check with TypeScript |
-
-Next.js 16 changed APIs and conventions that older guides and AI models still describe. Before you write Next.js code, read [`AGENTS.md`](AGENTS.md) in this folder. The docs for the installed version are in `node_modules/next/dist/docs/`.
 
 ## Pages
 
-| URL | File | Shows |
+| Path | File | Shows |
 | --- | --- | --- |
-| `/` | `app/page.tsx` | Redirects to `/admin` |
-| `/admin` | `app/admin/page.tsx` | The dashboard, which links to the designer, the entity viewer and the guide |
-| `/admin/<table>/list` | `app/admin/[entity]/list/page.tsx` | An entity's records, with search, sorting, pages, column choice, editing and deleting |
-| `/admin/<table>/create` | `app/admin/[entity]/create/page.tsx` | The form for a new record |
-| `/admin/entity/manage-entity-defination` | `app/admin/entity/manage-entity-defination/page.tsx` | The entity viewer: every registered definition |
-| `/admin/create-entity-defination` | `app/admin/create-entity-defination/page.tsx` | The entity designer, which drafts a new definition |
-| `/docs` | `app/docs/page.tsx` | A getting-started guide |
+| `/` | `src/pages/dashboard-page.tsx` | The dashboard: a card for each entity with its record count, and links to the API docs, the Connect page and the entity viewer |
+| `/<table>/list` | `src/pages/list-page.tsx` | An entity's records, with search, sorting, pages, column choice, editing and deleting |
+| `/<table>/create` | `src/pages/create-page.tsx` | The form for a new record |
+| `/entities` | `src/pages/entities-page.tsx` | The entity viewer: every entity's definition |
+| `/designer` | `src/pages/designer-page.tsx` | The entity designer, which drafts a new definition |
+| `/connect` | `src/pages/connect-page.tsx` | How to connect an AI client to the MCP endpoint |
+| anything else | `src/app.tsx` | "There's no page here." |
 
-`<table>` is the entity's table name (`dbConfig.tableName`), the same name as in the API's `/api/<table>`. A name that isn't registered shows "Unknown entity". [`app/admin/layout.tsx`](app/admin/layout.tsx) puts the sidebar around every admin page. The sidebar, [`components/app-sidebar.tsx`](components/app-sidebar.tsx), links to each entity's create and list pages.
+Paths are relative to the admin path: with the defaults, the list of users is at `/admin/users/list`. `<table>` is the entity's table name (`dbConfig.tableName`), the same name as in the API's `/api/<table>`. A name that isn't one of the entities shows "Unknown entity".
+
+[`src/app.tsx`](src/app.tsx) declares the routes with [wouter](https://github.com/molefrog/wouter), and [`Layout`](src/components/layout.tsx) puts the sidebar around every page. The sidebar, [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx), links to the dashboard, to each entity's list and create pages, and to the developer pages. It leaves out Connect an AI client and API docs when the server turns them off, and shows the AdminX version at the bottom.
 
 ## Source layout
 
 ```text
-app/
-  layout.tsx                       the root layout: font, global styles and the toast container
-  page.tsx                         redirects to /admin
-  globals.css                      Tailwind layers and the theme's CSS variables
-  admin/
-    layout.tsx                     the sidebar around every admin page
-    page.tsx                       the dashboard
-    [entity]/create/page.tsx       the create page, for any entity
-    [entity]/list/page.tsx         the list page, for any entity
-    entity/manage-entity-defination/page.tsx   the entity viewer
-    create-entity-defination/page.tsx          the entity designer
-  docs/page.tsx                    the getting-started guide
-components/
-  admin/form/form-builder.tsx      the create or edit form for any entity
-  admin/form/field-input.tsx       the input for each field type
-  admin/datas/data-table.tsx       the table: pages, sorting, the search box and the column menu
-  admin/datas/columns.tsx          an entity's columns, and how values are shown
-  edit-dialog.tsx                  the edit form, in a dialog
-  delete-confirmation-dialog.tsx   asks before deleting
-  app-sidebar.tsx                  the sidebar, built from entityList
-  ui/                              shadcn/ui components
-lib/
-  entity-form.ts                   a form's starting values and its Zod schema, from an entity's fields
-  action-error.ts                  ActionResult, and how API errors become one
-  utils.ts                         cn(), which merges class names
-server/entity/                     server actions that call the API
-hooks/use-mobile.tsx               whether the window is narrower than 768 pixels, for the sidebar
-public/                            icons, and the sidebar's placeholder profile picture
+index.html                         the page: a root element and the script; the server adds a <base> tag
+public/favicon.ico                 the tab icon, copied into the build
+src/
+  main.tsx                         loads config.json, then renders the app, or an error if that fails
+  app.tsx                          the routes, under the base path, inside the layout and the config context
+  globals.css                      Tailwind layers, the theme's CSS variables and the font
+  pages/
+    dashboard-page.tsx             the dashboard
+    list-page.tsx                  the list page, for any entity
+    create-page.tsx                the create page, for any entity
+    entities-page.tsx              the entity viewer
+    designer-page.tsx              the entity designer
+    connect-page.tsx               Connect an AI client
+  components/
+    layout.tsx                     the sidebar and its toggle, around every page
+    app-sidebar.tsx                the sidebar, built from config.json
+    edit-dialog.tsx                the edit form, in a dialog
+    delete-confirmation-dialog.tsx asks before deleting
+    admin/form/form-builder.tsx    the create or edit form for any entity
+    admin/form/field-input.tsx     the input for each field type
+    admin/datas/data-table.tsx     the table: pages, sorting, the search box and the column menu
+    admin/datas/columns.tsx        an entity's columns, and how values are shown
+    ui/                            shadcn/ui components
+  lib/
+    config.ts                      loads config.json, and useConfig() and useEntity() to read it
+    api.ts                         the API client: fetch calls that resolve to an ActionResult
+    entity-form.ts                 a form's starting values and its Zod schema, from an entity's fields
+    utils.ts                       cn(), which merges class names
+  hooks/use-mobile.tsx             whether the window is narrower than 768 pixels, for the sidebar
 ```
 
 The configuration files alongside are:
 
-- `next.config.mjs`
-- `eslint.config.mjs`
+- `vite.config.ts`: the dev server (port 3000, the API proxy and a plugin that adds the `<base>` tag), the build (relative links, into `dist/`), and two import aliases: `@/` for `src/`, and `adminxjs/entities` for [`../adminx/src/entities/index.ts`](../adminx/src/entities/index.ts)
+- `tsconfig.json`, with the same two aliases
+- `biome.json`
 - `tailwind.config.ts` and `postcss.config.mjs`
 - `components.json`, for shadcn/ui
-- `tsconfig.json`, where `@/…` maps to this folder
 
-Some file names and URLs spell "definition" as "defination"; [#18](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/18) renames them.
+The entity types, and rules the server also uses such as `isSortable` and `isSearchable`, come from `adminxjs/entities`. The alias compiles them from the library's source, which doesn't depend on Node.js, so the panel always matches the server it's built with. The package doesn't list `adminxjs` as a dependency.
 
 ## How data flows
 
 ```mermaid
 sequenceDiagram
-  participant P as Page (browser)
-  participant S as Server action (Next.js server)
-  participant A as AdminX API
-  P->>S: getAllEntities("users", { page: 1, pageSize: 25 })
-  S->>A: GET /api/users?page=1&pageSize=25
-  A-->>S: { success, message, responseObject, statusCode }
-  S-->>P: { data, status }, or { error, status, fieldErrors }
-  P->>P: render the rows, or show the error
+  participant B as Browser
+  participant S as AdminX server
+  B->>S: GET /admin/books/list
+  S-->>B: index.html, with a base tag for /admin/
+  B->>S: GET /admin/config.json
+  S-->>B: { title, version, paths, entities }
+  B->>B: render the page for books
+  B->>S: GET /api/books?page=1&pageSize=25 (lib/api.ts)
+  S-->>B: { success, message, responseObject, statusCode }
+  B->>B: render the rows, or show the error
 ```
 
-- **Pages** are client components (`"use client"`). Each imports `entityList` from `@adminx/entities`, finds its entity by the table name in the URL, and calls server actions to load and save records.
-- **Server actions**, in [`server/entity/`](server/entity/), run on the Next.js server and call the API with axios at `NEXT_PUBLIC_API_URL`. The browser only talks to Next.js, so the API's `CORS_ORIGIN` doesn't affect the panel.
-- **Results:** every action resolves to an `ActionResult` and never throws.
+- **Starting:** [`main.tsx`](src/main.tsx) calls `loadConfig()` from [`lib/config.ts`](src/lib/config.ts), which fetches `config.json` once. If that fails, the page says "The admin panel couldn't start" and gives the reason. Otherwise it sets the tab's title and renders `App`, which provides the configuration through `ConfigContext`.
+- **Pages** read it with `useConfig()`, and find the entity named in the URL with `useEntity(table)`. Code outside components, such as `lib/api.ts`, uses `getConfig()`.
+- **Requests:** [`lib/api.ts`](src/lib/api.ts) calls the API with `fetch`, at `config.paths.api`. The API is on the same origin as the panel, so CORS doesn't apply, and the browser sends your app's cookies with each request.
+- **Results:** every function in `lib/api.ts` except `countEntities` resolves to an `ActionResult` and never throws.
   - On success it's `{ data, status }`, where `data` is the API's response.
-  - On failure it's `{ error, status, fieldErrors }`. [`toActionError`](lib/action-error.ts) takes `error` from the API's message, or from axios's when there's no response. `fieldErrors` maps each body column named in `responseObject.errors` to its first message.
+  - On failure it's `{ error, status, fieldErrors }`. `error` is the API's message, or `The API answered <status> <text>` when the response has none. When the request doesn't reach a server, `status` is 0 and `error` is the browser's message, such as `Failed to fetch`.
+  - `fieldErrors` maps each body column named in `responseObject.errors` to its first message.
 - **Errors** appear as toasts. Forms also show each message in `fieldErrors` under its input.
 
-| Action | Request |
+| Function | Request |
 | --- | --- |
 | `getAllEntities(table, { page, pageSize, sort?, search? })` | `GET /api/<table>`, with those query parameters |
-| `getEntityById(table, id)` | `GET /api/<table>/<id>`. No page uses it yet. |
+| `countEntities(table)` | `GET /api/<table>?page=1&pageSize=1`. It resolves to the response's `total`, or `undefined` when the request fails. |
 | `createEntity(table, data)` | `POST /api/<table>` |
 | `editEntity(id, table, changes)` | `PATCH /api/<table>/<id>` |
 | `deleteEntity(id, table)` | `DELETE /api/<table>/<id>` |
 
+`/api` stands for `config.paths.api`, which includes the path AdminX is mounted at.
+
+## Routing under a base path
+
+The panel works under any path, because an app can mount AdminX anywhere ([Mounting in an Express app](../../docs/configuration.md#mounting-in-an-express-app)) and choose the admin path (`admin.path`). With `app.use("/internal", adminx(config))`, the panel is at `/internal/admin` and the API at `/internal/api`. Nothing in the panel names those paths:
+
+1. The server answers every page under the admin path with `index.html`, adding `<base href="/internal/admin/">`: the mount path and the admin path, with a final slash. [`createAdminRouter`](../adminx/src/http/admin-ui.ts) does this.
+2. The build's links are relative (`./assets/…`, `favicon.ico`), and `loadConfig()` fetches `config.json` relative to the base, so they work from any page, such as `/internal/admin/books/list`.
+3. `App` reads the base path from `document.baseURI` and passes it to wouter's `<Router base>`. Routes, `<Link href>`, `useLocation()` and `navigate()` use paths relative to it, such as `/books/list`.
+4. Links outside the panel and API requests use `config.paths`, which the server works out from the request, mount path included.
+
+In new code, never write `/admin` or `/api`. Use wouter's `Link` and `navigate()` for the panel's pages, and `config.paths` for the rest.
+
+In development, Vite serves the app at `/admin/`, and the `adminx-dev-base` plugin in `vite.config.ts` adds the `<base href="/admin/">` tag that the server adds in production.
+
+## The dashboard
+
+[`dashboard-page.tsx`](src/pages/dashboard-page.tsx) shows the title, and a card for each entity with:
+
+- its plural name and record count: "…" while the count loads, and "—" if the API couldn't give it
+- its description, or its number of fields and its table
+- its API path
+- Browse and New buttons, to its list and create pages
+
+`countEntities` gets each count by asking for the first page with one row and reading `total`. It sends one request per entity, all at once.
+
+Below the cards are links to the API docs (in a new tab), to Connect an AI client, and to the entity viewer. The first two appear only when the server serves docs and MCP. With no entities, the dashboard says to add one to `adminx.config.ts` or sketch one in the designer.
+
 ## The list page
 
-[`app/admin/[entity]/list/page.tsx`](app/admin/[entity]/list/page.tsx) renders `EntityList`. It's keyed by the table name, so switching entities starts fresh on the first page.
+[`list-page.tsx`](src/pages/list-page.tsx) renders `EntityList`, under a header with the entity's name and a button for a new record. It's keyed by the table name, so switching entities starts fresh on the first page.
 
 - **State:** the page and page size (25 rows by default), the sort, the search box's text and the search that's running, the record waiting for delete confirmation, and a reload counter.
 - **Requests:** the state becomes the list endpoint's parameters: `page`, `pageSize`, `sort` (such as `-created_at,name`) and `search`. When they change, the page calls `getAllEntities`.
   - A response to an older request is ignored, so fast clicking or typing never shows the wrong rows.
-  - While the next page loads, the current rows stay on screen, dimmed.
+  - The first load shows a spinner. While a later page loads, the current rows stay on screen, dimmed.
 - **Search** runs once typing has paused for 300 ms, and goes back to the first page, as a new sort does.
 - **Past the last page:** if a page comes back empty while earlier pages have rows, as after deleting the last record on the last page, the table shows the last page instead.
+- **Deleting** asks first, in a dialog named after the record's `name` or `title`.
 - **Reloading:** after an edit or a delete, the reload counter changes, and the page loads again.
 
-[`DataTable`](components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) in manual mode. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
+[`DataTable`](src/components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) in manual mode. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
 
-- page sizes of 10, 25, 50 and 100
+- page sizes of 10, 25, 50 and 100, and a count such as "1–25 of 120"
 - sorting by up to five columns; shift-click adds a column to the sort
-- a search box, for entities with text columns
+- a search box, for entities with text columns. Its tooltip names the columns it looks in.
 - a menu to hide and show columns
 
-[`generateColumns`](components/admin/datas/columns.tsx) makes a column for each field, plus an Actions column with Edit and Delete buttons. A column's header sorts only when the API can sort by it (`isSortable` from `@adminx/entities`). Values are shown like this:
+[`generateColumns`](src/components/admin/datas/columns.tsx) makes a column for each field, plus an Actions column with Edit and Delete buttons. A column's header sorts only when the API can sort by it (`isSortable` from `adminxjs/entities`). Values are shown like this:
 
 | Value | Shown as |
 | --- | --- |
@@ -158,21 +203,20 @@ sequenceDiagram
 | object or array | JSON |
 | `null` | nothing |
 
-If a field's definition has `displayOptions.format`, the value goes through it first.
-
 ## Forms
 
-The create page and the edit dialog both render [`FormBuilder`](components/admin/form/form-builder.tsx), which builds the form from the entity's fields with [react-hook-form](https://react-hook-form.com) and Zod:
+The create page and the edit dialog both render [`FormBuilder`](src/components/admin/form/form-builder.tsx), which builds the form from the entity's fields with [react-hook-form](https://react-hook-form.com) and Zod:
 
-1. [`initialFormValues`](lib/entity-form.ts) gives each input its starting value: empty for a new record, or the record's own values when editing.
-2. [`FieldInput`](components/admin/form/field-input.tsx) renders the input for each field's `inputOptions.type`.
+1. [`initialFormValues`](src/lib/entity-form.ts) gives each input its starting value: empty for a new record, or the record's own values when editing.
+2. [`FieldInput`](src/components/admin/form/field-input.tsx) renders the input for each field's `inputOptions.type`.
 3. On submit, the schema from `buildFormSchema(entity)` checks every value and converts it to what the API takes. The Zod resolver hands the converted values to the form.
 4. An edit sends only the fields that changed. If nothing changed, the dialog says so and closes without a request.
-5. `onSubmit` returns the server action's result. Each message in its `fieldErrors` appears under its input, and the first of those inputs gets focus.
+5. `onSubmit` returns the `ActionResult` from `lib/api.ts`. Each message in its `fieldErrors` appears under its input, and the first of those inputs gets focus.
+6. After a create, the page goes to the entity's list. After an edit, the dialog closes and the list loads again.
 
 The Save button stays disabled from the click until the save finishes, so a double click can't save twice.
 
-A field with `inputOptions.hidden` never appears. A field with `inputOptions.readOnly` is left out of the create form, and appears disabled in the edit dialog. Neither is ever sent. The id and the timestamp columns are read-only.
+A field with `inputOptions.hidden` never appears. A field with `inputOptions.readOnly` is left out of the create form, and appears disabled in the edit dialog. Neither is ever sent. When the server resolves the entities, it makes a generated id read-only unless the definition says otherwise, and the `created_at` and `updated_at` fields that `dbConfig.timestamps` adds are always read-only.
 
 ### Inputs
 
@@ -188,6 +232,8 @@ A field with `inputOptions.hidden` never appears. A field with `inputOptions.rea
 | `json` | a monospaced text box | the parsed JSON |
 | `uuid` | a monospaced text box | the UUID |
 
+A definition that leaves out `inputOptions.type` gets one from its column type, or a select when it has `selectOptions` ([Entity definitions](../../docs/entities.md)). The panel receives the resolved type.
+
 ### What the form checks
 
 The form checks values before sending them, with the same rules as the API, so mistakes show up at once and next to the right input:
@@ -202,107 +248,155 @@ The form checks values before sending them, with the same rules as the API, so m
 - **Text:** the value must fit the column's length.
 - **JSON and UUIDs:** JSON must parse, and a UUID must have the usual 8-4-4-4-12 form.
 - **Options:** selects and multi-selects take only listed options. A `required` multi-select needs at least one.
-- **The definition's own rule:** the field's `saveOptions.validate` runs on the converted value, as it does in the API. That means a definition's `validate` runs in the browser too, so it can't use Node.js APIs or reach the database.
+- **The definition's own rules:** `saveOptions.validate` and `saveOptions.transform` are functions, so they aren't in `config.json` and don't run in the browser. The API runs them on every save, and a message from `validate` appears under its input after you save.
 
 The API checks everything again. The form's checks are there for faster and clearer messages, not for safety.
 
 ## The entity viewer and designer
 
-- **The viewer** (`/admin/entity/manage-entity-defination`) shows each registered definition in a tab: its fields, their types and flags, and its relations. It copies a definition as code. Functions such as `saveOptions.validate` are left out of the copy.
-- **The designer** (`/admin/create-entity-defination`) drafts a new definition in the browser: basic details, then fields with their database and input options, then relations. It checks the draft, previews it, and copies it as code. It doesn't save anything. Paste the code into a new file in `entities/`, and register it in `entities/index.ts`. Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)), and the API doesn't create relations yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
+- **The viewer** (`/entities`) shows each entity in a tab: its key, table, API path and description, its fields with their column, types and flags, and its relations. It shows the definition as code, with the `IEntity` import, and copies it. The code is the resolved entity from `config.json`, so it includes what the server filled in, such as column names, labels, the id field and the timestamp fields. Functions such as `saveOptions.validate` aren't in it.
+- **The designer** (`/designer`) drafts a new definition in the browser: basic details, then fields with their database and input options, then relations. It checks the draft, previews it, and copies it as code that calls `defineEntity` from `adminxjs`. It doesn't save anything. Save the code in a file, and add the entity to the `entities` array of `adminx.config.ts`; in this repository, that's [`playground/adminx.config.ts`](../../playground/adminx.config.ts). Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)), and the API doesn't create relations yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
+
+## Connect an AI client
+
+[`connect-page.tsx`](src/pages/connect-page.tsx) shows the MCP endpoint's full URL, made from the page's origin and `config.paths.mcp`, and ready-to-copy settings for:
+
+- Claude Code: `claude mcp add --transport http <name> <url>`
+- Cursor, VS Code and other clients, as JSON for their MCP configuration
+- clients that only start local servers, through `mcp-remote`
+
+`<name>` is the title in kebab case, such as `adminx-playground`. The page also lists the tools, `describe_entities` and each entity's `<table>_list`, `_aggregate`, `_get`, `_create`, `_update` and `_delete`, and warns that the endpoint has no authentication of its own. When the server turns MCP off, the page says so instead. [MCP server](../../docs/mcp.md) documents the endpoint and its tools.
 
 ## Styling and components
 
-- **Styles:** Tailwind CSS 3, configured in `tailwind.config.ts`. The theme's colors are CSS variables in `app/globals.css`.
-- **Components:** `components/ui/` holds [shadcn/ui](https://ui.shadcn.com) components, built on Radix primitives and configured in `components.json`. shadcn/ui copies components into the repository rather than installing a package, so they're ordinary source files you can edit. The admin components build on them.
-- **Icons and notifications:** icons come from lucide-react. Notifications are [sonner](https://sonner.emilkowal.ski) toasts (`toast.success`, `toast.error`), shown at the bottom right.
-- **Class names:** `cn()` from `lib/utils.ts` merges Tailwind classes, letting later classes override earlier ones.
+- **Styles:** Tailwind CSS 3, configured in `tailwind.config.ts`. The theme's colors are CSS variables in `src/globals.css`, which also sets the system font.
+- **Components:** `src/components/ui/` holds [shadcn/ui](https://ui.shadcn.com) components, built on Radix primitives and configured in `components.json`. shadcn/ui copies components into the repository rather than installing a package, so they're ordinary source files you can edit. The admin components build on them.
+- **Routing:** [wouter](https://github.com/molefrog/wouter), a small router whose `<Router base>` gives the panel its base path.
+- **Icons and notifications:** icons come from lucide-react. Notifications are [sonner](https://sonner.emilkowal.ski) toasts (`toast.success`, `toast.error`), shown at the bottom right. The `<Toaster />` is in `src/app.tsx`.
+- **Class names:** `cn()` from `src/lib/utils.ts` merges Tailwind classes, letting later classes override earlier ones.
 
 ## Configuration
 
-`NEXT_PUBLIC_API_URL` is the API's base URL. The committed `frontend/.env` sets it to `http://127.0.0.1:8080`, the backend's default address. To use another address, set it in `frontend/.env.local`, which git ignores and which overrides `.env`. Then restart the development server, or rebuild a production build. [Configuration](../docs/configuration.md#admin-panel) has the details.
+The built panel has no settings of its own. It reads everything from `config.json`, which the server builds from its own configuration ([options](../../docs/configuration.md#options)) and sends with `Cache-Control: no-cache`:
 
-The development server's port is 3000. To change it, add `--port` to `next dev` in `package.json`.
+| Field | Comes from | The panel uses it for |
+| --- | --- | --- |
+| `title` | `admin.title`, by default `"AdminX"` | the sidebar, the tab's title, the dashboard's heading and the server name on the Connect page |
+| `version` | the `adminxjs` version, or `0.0.0-dev` when the server runs from source | the sidebar's footer |
+| `paths.api` | `api.path` | every request, and the API paths on the dashboard and the viewer |
+| `paths.docs` | `docs.path`, or `null` when docs are off | the API docs links |
+| `paths.mcp` | `mcp.path`, or `null` when MCP is off | the Connect page and its links |
+| `paths.admin`, `paths.health`, `paths.llmsTxt` | `admin.path`, `health.path` and `llmsTxt.path`, or `null` when off | nothing yet |
+| `entities` | the resolved entities, as JSON | the sidebar, the pages, the forms and the tables |
 
-[`next.config.mjs`](next.config.mjs) has Next.js compile `@adminx/entities`, because that workspace package is TypeScript source, not a build.
+Every path is absolute, and starts with the path AdminX is mounted at. `admin: false` turns the panel off. The panel reads `config.json` once, when the page loads, so reload it after the entities change.
+
+The dev server is configured in [`vite.config.ts`](vite.config.ts):
+
+- **Port:** 3000, and Vite stops rather than pick another. Change `server.port` to use another.
+- **API:** the proxy sends API requests to `ADMINX_API_URL`, by default `http://localhost:8080`. Set it to use an API at another address, such as `ADMINX_API_URL=http://localhost:9000 pnpm dev:admin`.
+- **Paths:** the proxy and the dev `<base>` assume the default paths: the panel at `/admin`, and `/api`, `/api-docs`, `/mcp`, `/health-check` and `/llms.txt`. If you change one in `playground/adminx.config.ts`, change `vite.config.ts` to match.
+
+## How the build reaches adminxjs
+
+1. `pnpm build` here runs `vite build` into `dist/`: `index.html`, `favicon.ico`, and `assets/` with a hash in each file name. With `base: "./"`, every link in the build is relative.
+2. The `adminxjs` build, in `packages/adminx`, runs [`scripts/copy-assets.mjs`](../adminx/scripts/copy-assets.mjs) after tsup. It copies `dist/` into `packages/adminx/dist/admin/`, and stops with an error if the panel isn't built. `adminxjs` lists `@adminx/admin-ui` as a dev dependency, so `pnpm build` at the root builds the panel first.
+3. Packing `adminxjs` refuses to go ahead without `dist/admin/index.html`.
+4. At run time, the library's [`adminUiDir()`](../adminx/src/assets.ts) finds `dist/admin/` next to its code. When the library runs from source, as in `pnpm dev`, it uses `packages/admin-ui/dist/` instead.
+5. [`createAdminRouter`](../adminx/src/http/admin-ui.ts) serves the panel at the admin path:
+   - `config.json`
+   - `assets/`, cached for a year, since each name carries a hash. A missing file is a 404.
+   - other files, such as `favicon.ico`, cached for an hour
+   - `index.html` with its `<base>` tag, for every other `GET` or `HEAD` request, with `Cache-Control: no-cache`. It reads `index.html` once, when the server starts.
+
+   When it finds no build, every page but `config.json` answers 503 with a page that says how to build the panel.
+
+The panel's dependencies, such as React, are bundled into the build, so `adminxjs` doesn't depend on them.
 
 ## Linting and types
 
-- **ESLint 10**, with a flat config in [`eslint.config.mjs`](eslint.config.mjs): the Next.js core web vitals and TypeScript rules. They include the React Hooks rules, which also flag code that the React Compiler couldn't optimize. Next.js 16 removed `next lint`, so `pnpm lint` runs `eslint .`.
+- **Biome 1.9**, configured in [`biome.json`](biome.json): two spaces, 120 columns, the recommended rules with a few turned off, and no hook dependency checks in `src/components/ui/`. `pnpm lint` runs `biome check src/ vite.config.ts`, and `pnpm lint:fix` applies its fixes.
 - **TypeScript** runs in strict mode. `pnpm typecheck` runs `tsc --noEmit`.
-- **Pre-commit:** the hook runs `eslint --fix` on the files you stage.
+- **Pre-commit:** the hook runs `biome check --write` on the `.ts`, `.tsx` and `.json` files you stage here.
 
 ## Extending the admin panel
 
 ### Add an entity
 
-There's nothing to change here. The sidebar, pages, forms and tables all come from `entityList`. Follow [Add an entity](../AGENTS.md#add-an-entity).
+There's nothing to change here. The sidebar, pages, forms and tables all come from the entities in `config.json`. Define the entity as [Entity definitions](../../docs/entities.md) describes, and add it to the `entities` array of [`playground/adminx.config.ts`](../../playground/adminx.config.ts). `pnpm dev` restarts the API; reload the panel to see it.
 
 ### Add an input type
 
-1. In [`entities/types.ts`](../entities/types.ts), allow the type for the column types it suits (`IEntityInputFieldType`).
-2. In [`lib/entity-form.ts`](lib/entity-form.ts):
+1. In [`../adminx/src/entities/types.ts`](../adminx/src/entities/types.ts), allow the type for the column types it suits (`IEntityInputFieldType`). If `defineEntity` should pick it when a definition doesn't name one, change `defaultInputType` in [`define.ts`](../adminx/src/entities/define.ts).
+2. In [`src/lib/entity-form.ts`](src/lib/entity-form.ts):
    - In `toInputValue`, say what the input holds for a stored value.
    - In `valueSchema`, check what it holds and convert it to what the API takes.
-3. In [`components/admin/form/field-input.tsx`](components/admin/form/field-input.tsx), add a `case` that renders it. Spread `a11y` onto the focusable element, and pass it `ref`, `name`, `onBlur` and `disabled`, so that its label, error message and focus work.
-4. In [`components/admin/datas/columns.tsx`](components/admin/datas/columns.tsx), add it to `formatValue` if the table shouldn't show it as plain text.
-5. Offer it in the designer's Input Type menu, in `app/admin/create-entity-defination/page.tsx`.
-6. If the API must treat it differently, change the backend too ([Add a column type](../backend/README.md#add-a-column-type)), and document it in [docs/entities.md](../docs/entities.md).
+3. In [`src/components/admin/form/field-input.tsx`](src/components/admin/form/field-input.tsx), add a `case` that renders it. Spread `a11y` onto the focusable element, and pass it `ref`, `name`, `onBlur` and `disabled`, so that its label, error message and focus work.
+4. In [`src/components/admin/datas/columns.tsx`](src/components/admin/datas/columns.tsx), add it to `formatValue` if the table shouldn't show it as plain text.
+5. Offer it in the designer's Input Type menu, in [`src/pages/designer-page.tsx`](src/pages/designer-page.tsx).
+6. If the API must treat it differently, change the library too ([library guide](../adminx/GUIDE.md)), and document it in [docs/entities.md](../../docs/entities.md).
 
 ### Add a page
 
-Add a folder under `app/admin/` with a `page.tsx`. It gets the sidebar from the admin layout. The existing pages are client components that load and save records through the server actions. To link to the page, add it to [`components/app-sidebar.tsx`](components/app-sidebar.tsx).
+1. Add a component in `src/pages/`. It gets the sidebar from `Layout`. Read the entities and paths with `useConfig()`, and load data through `lib/api.ts`.
+2. Add a `<Route>` for it in [`src/app.tsx`](src/app.tsx), above the `/:table/list` route. Routes are tried in order, and the last one catches every path.
+3. Link to it with wouter's `<Link href="/reports">`, using the path relative to the base. To put it in the sidebar, add a `NavItem` to [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx).
 
-### Add a server action
+### Call the API
 
-Follow the actions in [`server/entity/`](server/entity/):
+Add a function to [`src/lib/api.ts`](src/lib/api.ts), next to the others, since its `request` helper isn't exported. For example, for the [aggregate endpoint](../../docs/api.md#aggregating):
 
 ```ts
-"use server";
-
-import axios from "axios";
-import { type ActionResult, toActionError } from "@/lib/action-error";
-
-export const countEntities = async (table: string): Promise<ActionResult> => {
-  try {
-    const res = await axios({ method: "GET", baseURL: process.env.NEXT_PUBLIC_API_URL, url: "/count", params: { table } });
-    return { data: res.data, status: res.status };
-  } catch (error) {
-    return toActionError(error);
-  }
-};
+/** Rows grouped and counted, such as books per genre. On success, `data.responseObject` is `{ groups, hasMore }`. */
+export const aggregateEntities = (table: string, params: Record<string, string>) =>
+  request("GET", `${entityPath(table)}/aggregate?${new URLSearchParams(params)}`);
 ```
 
-That calls the example route in the [backend guide](../backend/README.md#add-a-route). Returning `toActionError(error)` instead of throwing gives every caller the same `ActionResult`, with the API's message and field errors.
+Then call it from a component:
+
+```tsx
+const result = await aggregateEntities("books", { groupBy: "genre", sort: "-count" });
+if (result.error) toast.error(result.error);
+else setGroups(result.data.responseObject.groups);
+```
+
+`request` puts `config.paths.api` in front of the path, so the call works under any mount path. It returns an `ActionResult` instead of throwing, with the API's message and field errors. For an endpoint the API doesn't have yet, add it to the library first ([library guide](../adminx/GUIDE.md)).
 
 ### Change how values are shown
 
-For one field, set `displayOptions.format` in its definition, such as `format: (cents) => cents / 100` for a price stored in cents. For every value of a kind, change `formatValue` in [`columns.tsx`](components/admin/datas/columns.tsx).
+Change `formatValue` in [`columns.tsx`](src/components/admin/datas/columns.tsx). It gets each field's definition, so it can treat a column type or an input type differently. A definition's `displayOptions.format` is deprecated and ignored: it's a function, so it never reaches the browser.
 
 ## Testing your changes
 
 The panel has no automated tests yet; browser tests are planned ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)). Before you open a pull request:
 
-1. Run `pnpm lint` and `pnpm typecheck`, or `pnpm check` from the root.
-2. With `pnpm dev` running, go through each entity you changed:
+1. Run `pnpm lint` and `pnpm typecheck` here, or `pnpm check` from the root, which also builds the panel and the library.
+2. With `pnpm dev` running, go through each entity you changed at http://localhost:3000/admin/. The playground's Books entity has every kind of input.
    - Create a record.
    - Find it in the list with search and sorting.
    - Edit it, then delete it.
 3. Submit some invalid values, and check that each message appears under its input.
+4. Check the build as the library serves it: run `pnpm build` here, restart `pnpm dev`, and open http://localhost:8080/admin. Open a deeper page, such as `/admin/books/list`, and reload it, to check that links and assets resolve from the base path.
 
 ## Known limitations
 
-- **No authentication** ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can open the panel can change every record, so don't expose it publicly.
-- **Placeholder profile:** the sidebar's profile is hard-coded ([#19](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/19)).
-- **List pages:** they have no header or create button yet, and an empty table only says "No results." ([#20](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/20)).
-- **Tables:** they search text columns, but don't filter by column yet.
+- **No authentication** ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can open the panel can change every record. Put your app's authentication in front of AdminX before you expose it.
+- **Tables** search text columns, but don't offer the API's column filters yet.
+- **Functions in definitions** don't run in the browser. The form can't check `saveOptions.validate` before sending, and `displayOptions.format` is ignored.
+- **The dev server** assumes the default paths. See [Configuration](#configuration).
 
 ## Troubleshooting
 
 | What you see | What to do |
 | --- | --- |
-| A toast such as `connect ECONNREFUSED 127.0.0.1:8080` | The API isn't running, or `NEXT_PUBLIC_API_URL` points somewhere else. Start the API with `pnpm dev:backend`. |
-| "Unknown entity" | The URL needs a registered table name, such as `/admin/users/list`. |
-| A new entity isn't in the sidebar | Register it in `entities/index.ts`. The backend creates its table when it restarts, and the panel shows it after a reload. |
-| A changed `NEXT_PUBLIC_API_URL` has no effect | Restart `pnpm dev`, or rebuild. Next.js reads it when it starts or builds. |
-| A message appears under an input after you save | The API rejected that value, for example because another record already has it. Change it and save again. |
+| "The admin panel couldn't start", with `config.json answered 502 Bad Gateway` | The dev server can't reach the API. Start it with `pnpm dev:api`, or set `ADMINX_API_URL` to its address. |
+| A toast such as `The API answered 502 Bad Gateway` or `Failed to fetch` | The API stopped after the page loaded. Start it again, then reload. |
+| "The server is configured with a public base URL of /admin/" | Open http://localhost:3000/admin/, with the final slash. |
+| "Unknown entity" | The path needs one of the entities' table names, such as `/admin/users/list`. |
+| "There's no page here." | No route in `src/app.tsx` matches the path. |
+| A new entity isn't in the sidebar | Add it to the `entities` array of `playground/adminx.config.ts`. The API restarts with it; then reload the panel. |
+| http://localhost:8080/admin says the panel hasn't been built | Run `pnpm --filter @adminx/admin-ui build`, or use the dev server on port 3000. |
+| http://localhost:8080/admin is blank or out of date after a build | The server reads `index.html` when it starts, so it still names the old assets. Restart `pnpm dev`. |
+| `pnpm dev` stops with "Port 3000 is already in use" | Stop whatever uses port 3000, or change `server.port` in `vite.config.ts`. |
+| Copy buttons do nothing | Browsers allow copying only on HTTPS and on `localhost`. Open the panel at one of those, or copy the text by hand. |
+| A message appears under an input after you save | The API rejected that value, for example because another record already has it, or the definition's `validate` refused it. Change it and save again. |

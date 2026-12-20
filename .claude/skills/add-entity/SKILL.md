@@ -1,12 +1,12 @@
 ---
 name: add-entity
-description: Add an entity (a data model) to AdminX end to end, from a plain-language description, then check that its table, REST API, OpenAPI docs, MCP tools and admin pages work. Use when asked to add, create or scaffold a model, entity, table, resource or CRUD API in this repository, such as "add products with a name, price and stock count".
+description: Add an entity (a data model) to AdminX end to end, from a plain-language description, then check that its table, REST API, OpenAPI docs, MCP tools and admin pages work. Use when asked to add, create or scaffold a model, entity, table, resource or CRUD API in this repository or in a project that uses adminxjs, such as "add products with a name, price and stock count".
 argument-hint: "<what the entity stores, e.g. products with a name, a price and a stock count>"
 ---
 
 # Add an entity
 
-Turn a description into a working AdminX entity: a Postgres table, five REST endpoints, Swagger docs, MCP tools and admin pages.
+Turn a description into a working AdminX entity: a Postgres table, six REST endpoints, Swagger docs, MCP tools and admin pages.
 
 Request: $ARGUMENTS
 
@@ -14,12 +14,12 @@ If the request is empty, ask what the entity should store, then continue.
 
 ## 1. Design it
 
-Read "Add an entity" in [AGENTS.md](../../../AGENTS.md) and one existing definition, [`user-entity.ts`](../../../entities/user-entity.ts). Then decide:
+Find where the entities are registered: the `adminx.config.ts` (or `.js`, `.mjs`) of the project, or an `adminx({ entities })` call. In the AdminX repository it's [`playground/adminx.config.ts`](../../../playground/adminx.config.ts), with the definitions in `playground/entities/`. Read it, one existing definition, and, in the AdminX repository, "Add an entity" in [AGENTS.md](../../../AGENTS.md). Then decide:
 
-- **Table name:** plural snake_case, such as `products` or `blog_posts`. Check `entities/index.ts` so it isn't already taken.
-- **Names:** `display.singularName`, `display.pluralName` and a one-line `display.description`.
+- **Key and table name:** plural, such as `products` or `blogPosts`; the table is its snake_case form. Check the config so it isn't already taken.
+- **Names:** a one-line `display.description`. `defineEntity` derives `display.pluralName` and `singularName` from the key; set them only when the guess is wrong, such as "People" and "Person".
 - **Timestamps:** `dbConfig.timestamps: true`, unless the user says the rows don't need them.
-- **Fields:** an `id` uuid primary key, then one field per piece of data, each with a snake_case `columnName`, a column type and input type from the table in AGENTS.md, and a `label`. Don't name a column `page`, `sort` or `search`, which are list parameters.
+- **Fields:** one field per piece of data, each with a key (camelCase or snake_case) and a column type. `defineEntity` adds the `id` uuid primary key, the snake_case column names, the labels and the input types. Don't name a column `page`, `sort`, `search`, `limit`, `sum`, `avg`, `min` or `max`, which are list and aggregate parameters.
 
 Infer what the domain obviously needs, and no more:
 
@@ -29,40 +29,53 @@ Infer what the domain obviously needs, and no more:
 | a name, title or label | `varchar`, `required: true`, `saveOptions.trim` |
 | a price, amount or rate | `float`, with a `validate` that rejects negative values |
 | a count or quantity | `integer`, with a `validate` that rejects negative values |
-| a status, type or category with known values | `varchar` with a `select` input and `selectOptions` |
-| tags, formats or other choices where several apply | `jsonb` with a `multi-select` input and `selectOptions` |
-| a flag such as active or published | `boolean` with a `checkbox` input |
-| a description, body or notes | `text` with a `textarea` input, `nullable: true` unless it's essential |
+| a status, type or category with known values | `varchar` with `inputOptions.selectOptions`, which makes it a select |
+| tags, formats or other choices where several apply | `jsonb` with `selectOptions`, which makes it a multi-select |
+| a flag such as active or published | `boolean` |
+| a description, body or notes | `text`, `nullable: true` unless it's essential |
 | a date or time | `date`, or `timestamptz` for a moment in time, `nullable: true` unless it's essential |
-| another entity, such as an author | a `uuid` column named `<entity>_id` with a `uuid` input; relations aren't implemented yet |
+| another entity, such as an author | a `uuid` field keyed `<entity>Id`; relations aren't implemented yet |
 
 When the request is ambiguous, for example about which values a status takes, choose sensible defaults and list them in your report instead of stopping. Ask first only when a wrong guess would destroy data, such as changing a table that already holds rows.
 
 ## 2. Write the files
 
-1. `entities/<singular-name>-entity.ts`, exporting `<SingularName>Entity: IEntity` with `import type { IEntity } from "./types";`. Follow the layout of `user-entity.ts`, and end with `relations: []`.
-2. `entities/index.ts`: import it and append it to `entityList`.
+1. A new file next to the existing definitions, such as `entities/<singular-name>.ts` (in the AdminX repository, `playground/entities/<singular-name>-entity.ts`), that exports the entity, named like the existing ones:
 
-The API and the admin panel both read these files, so there is nothing to copy.
+   ```ts
+   import { defineEntity } from "adminxjs";
+
+   export const TaskEntity = defineEntity({
+     key: "tasks",
+     dbConfig: { timestamps: true },
+     display: { description: "Work to do" },
+     fields: [
+       { key: "title", dbConfig: { type: "varchar" }, inputOptions: { required: true }, saveOptions: { trim: true } },
+       { key: "dueOn", dbConfig: { type: "date", nullable: true } },
+     ],
+   });
+   ```
+
+2. The config: import it, with the same import style as the others, and append it to `entities`.
 
 ## 3. Check it
 
-1. Run `pnpm --filter @adminx/entities lint:fix`, then `pnpm check`. Fix anything that fails.
-2. Make sure the backend is running on the new code:
-   - `curl -sf localhost:8080/health-check` succeeds when it's up. `pnpm dev` reloads on save, so a running dev server has already restarted.
-   - Otherwise start it with `pnpm dev:backend`, after `pnpm db:up` if Postgres isn't running.
+1. Validate the definitions without a database: `npx adminx check` in the project's folder (in the AdminX repository, `pnpm --filter @adminx/playground check-entities`). In the AdminX repository, also run `pnpm --filter @adminx/playground lint:fix`, then `pnpm check`. Fix anything that fails.
+2. Make sure AdminX is running on the new code:
+   - `curl -sf localhost:8080/health-check` succeeds when it's up. `adminx dev` (and `pnpm dev` in the AdminX repository) restarts on save, so a running dev server has already restarted.
+   - Otherwise start it with `npx adminx dev` (in the AdminX repository, `pnpm dev:api`, after `pnpm db:up` if Postgres isn't running). If the project mounts AdminX in its own server, start that the way the project does, and use its port and mount path below.
    - Its log should list the new table in `Database tables ready: …`. If it warns that the table lacks columns, the table existed before: tell the user, and drop it only with their agreement.
 3. Exercise the API:
    - `curl -s localhost:8080/api/<table>` returns `"success":true`.
    - `POST` a realistic record and expect 201. `POST` one with a missing required field and expect 400 naming the field.
    - Delete the records you created, unless the user asked for sample data.
-4. When the MCP server is connected, `describe_entities` lists the new entity and its `<table>_*` tools.
+4. When the MCP server is connected, `describe_entities` lists the new entity and its `<table>_*` tools. Clients may need to reconnect to see new tools.
 
 ## 4. Report
 
 Tell the user:
 
 - the files you created and changed
-- the endpoints under `/api/<table>`, Swagger UI at http://localhost:8080/api-docs, and the admin pages at http://localhost:3000/admin/<table>/list
+- the endpoints under `/api/<table>`, Swagger UI at http://localhost:8080/api-docs, and the admin pages at http://localhost:8080/admin/<table>/list
 - the MCP tools: `<table>_list`, `<table>_aggregate`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`
 - the assumptions you made about fields and allowed values
