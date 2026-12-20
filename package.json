@@ -1,6 +1,6 @@
 {
   "name": "adminx",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Generate Postgres tables, a validated REST API, OpenAPI docs and an admin panel from entity definitions.",
   "keywords": [
