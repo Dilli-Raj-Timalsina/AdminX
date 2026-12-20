@@ -18,6 +18,7 @@ Read "Add an entity" in [AGENTS.md](../../../AGENTS.md) and one existing definit
 
 - **Table name:** plural snake_case, such as `products` or `blog_posts`. Check `entities/index.ts` so it isn't already taken.
 - **Names:** `display.singularName`, `display.pluralName` and a one-line `display.description`.
+- **Timestamps:** `dbConfig.timestamps: true`, unless the user says the rows don't need them.
 - **Fields:** an `id` uuid primary key, then one field per piece of data, each with a snake_case `columnName`, a column type and input type from the table in AGENTS.md, and a `label`.
 
 Infer what the domain obviously needs, and no more:

@@ -63,6 +63,7 @@ An entity takes two edits, both in the `entities/` package that the API and the 
 
 - **Required or optional:** every column is required on create unless it's `nullable: true`. Add `inputOptions.required: true` to text fields that mustn't be empty.
 - **Rules:** `unique: true` for values that must not repeat, such as emails or slugs (duplicates get 409). `indexed: true` for columns that are often filtered. `saveOptions: { trim: true }` for user-typed text, and `saveOptions.validate: (value) => (bad ? { error: "message" } : undefined)` for anything else.
+- **Timestamps:** set `dbConfig.timestamps: true` so each row gets `created_at` and `updated_at`, which the database fills in. Don't define fields with those column names as well.
 - **Relations:** keep `relations: []`. Relations aren't implemented yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)); store a referenced id in a `uuid` column instead.
 - **Changing an existing entity** doesn't alter its table, because tables are only created, never migrated ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)). In development, drop the table or run `pnpm db:reset`, then restart. Don't do that to data the user wants to keep without asking first.
 

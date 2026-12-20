@@ -17,6 +17,11 @@ export const getPrimaryKeyField = (entity: IEntity): EntityField => {
 export const hasGeneratedPrimaryKey = (field: EntityField): boolean =>
   field.dbConfig.type === "uuid" || field.dbConfig.type === "integer" || field.dbConfig.type === "smallint";
 
+const DATE_TIME_TYPES = new Set<IDbColumnType>(["date", "timestamp", "timestamptz"]);
+
+/** The database sets this column's value (see `dbConfig.autoTimestamp`), so clients never send it. */
+export const isAutoTimestamp = (field: EntityField): boolean => field.dbConfig.autoTimestamp !== undefined;
+
 /** "a User", "an Insight": the indefinite article for an entity name, by its first letter. */
 export const withArticle = (name: string): string => `${/^[aeio]/i.test(name) ? "an" : "a"} ${name}`;
 
@@ -50,6 +55,12 @@ export const assertValidEntities = (entities: IEntity[]): void => {
         throw new Error(`Entity "${entity.key}" has two fields using the column "${columnName}"`);
       }
       columnNames.add(columnName);
+
+      if (isAutoTimestamp(field) && !DATE_TIME_TYPES.has(field.dbConfig.type)) {
+        throw new Error(
+          `Entity "${entity.key}" sets autoTimestamp on "${columnName}", which needs a date, timestamp or timestamptz column`,
+        );
+      }
     }
   }
 };

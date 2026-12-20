@@ -6,7 +6,7 @@ import { pool } from "@/common/utils/db";
 import { env } from "@/common/utils/envConfig";
 import { logger } from "@/common/utils/logger";
 import { quoteIdent } from "@/common/utils/sql";
-import { getPrimaryKeyField } from "./helpers/entity-utils";
+import { getPrimaryKeyField, isAutoTimestamp } from "./helpers/entity-utils";
 
 type Values = Record<string, unknown>;
 type PgError = Error & { code?: string; detail?: string };
@@ -22,11 +22,18 @@ const tableOf = (entity: IEntity) => quoteIdent(entity.dbConfig.tableName);
 const primaryKeyOf = (entity: IEntity) => getPrimaryKeyField(entity).dbConfig.columnName;
 
 /**
- * Keep only the entity's own columns. Request data has already been parsed by the entity's Zod
- * schemas; this is a second line of defence so nothing else can reach the SQL text.
+ * Keep only the entity's own columns, or with `writable` only those clients may set, leaving out the ones the
+ * database fills in. Request data has already been parsed by the entity's Zod schemas; this is a second line of
+ * defence so nothing else can reach the SQL text.
  */
-const columnEntries = (entity: IEntity, data: Values, exclude?: string): Array<[string, unknown]> => {
-  const columns = new Set(entity.fields.map((field) => field.dbConfig.columnName));
+const columnEntries = (
+  entity: IEntity,
+  data: Values,
+  { writable = false, exclude }: { writable?: boolean; exclude?: string } = {},
+): Array<[string, unknown]> => {
+  const columns = new Set(
+    entity.fields.filter((field) => !(writable && isAutoTimestamp(field))).map((field) => field.dbConfig.columnName),
+  );
   return Object.entries(data).filter(([key, value]) => columns.has(key) && key !== exclude && value !== undefined);
 };
 
@@ -84,7 +91,7 @@ export class CrudService {
   }
 
   async create(entity: IEntity, data: Values) {
-    const entries = columnEntries(entity, data);
+    const entries = columnEntries(entity, data, { writable: true });
     const sql = entries.length
       ? `INSERT INTO ${tableOf(entity)} (${entries.map(([column]) => quoteIdent(column)).join(", ")}) VALUES (${entries
           .map((_, i) => `$${i + 1}`)
@@ -103,12 +110,16 @@ export class CrudService {
 
   async update(entity: IEntity, id: unknown, data: Values) {
     const primaryKey = primaryKeyOf(entity);
-    const entries = columnEntries(entity, data, primaryKey);
+    const entries = columnEntries(entity, data, { writable: true, exclude: primaryKey });
     if (entries.length === 0) {
       return ServiceResponse.failure("Provide at least one field to update", null, StatusCodes.BAD_REQUEST);
     }
-    const assignments = entries.map(([column], i) => `${quoteIdent(column)} = $${i + 1}`).join(", ");
-    const sql = `UPDATE ${tableOf(entity)} SET ${assignments} WHERE ${quoteIdent(primaryKey)} = $${entries.length + 1} RETURNING *`;
+    const assignments = entries.map(([column], i) => `${quoteIdent(column)} = $${i + 1}`);
+    for (const field of entity.fields) {
+      if (field.dbConfig.autoTimestamp === "update")
+        assignments.push(`${quoteIdent(field.dbConfig.columnName)} = now()`);
+    }
+    const sql = `UPDATE ${tableOf(entity)} SET ${assignments.join(", ")} WHERE ${quoteIdent(primaryKey)} = $${entries.length + 1} RETURNING *`;
     try {
       const { rows } = await pool.query(sql, [...entries.map(([, value]) => value), id]);
       return rows.length ? ServiceResponse.success("Record updated", rows[0]) : notFound();
