@@ -115,13 +115,15 @@ Also included: Helmet security headers, CORS, rate limiting, structured logging 
 
 ## Use it with AI agents
 
-**Let an agent operate your data.** Every entity gets MCP tools (`products_list`, `products_get`, `products_create`, `products_update`, `products_delete`), plus `describe_entities`. Connect Claude Code, Cursor, VS Code or any MCP client:
+**Let an agent operate your data.** Every entity gets MCP tools (`products_list`, `products_aggregate`, `products_get`, `products_create`, `products_update`, `products_delete`), plus `describe_entities`. Connect Claude Code, Cursor, VS Code or any MCP client:
 
 ```sh
 claude mcp add --transport http adminx http://localhost:8080/mcp
 ```
 
-Then ask it to *"list the products that are out of stock"*. Tool calls are validated exactly like API requests, and invalid input comes back as an error the agent can correct. See the [MCP guide](docs/mcp.md).
+Then ask it to *"list the products that are out of stock"* or *"how many products did we add each month this year?"*. Tool calls are validated exactly like API requests, and invalid input comes back as an error the agent can correct. See the [MCP guide](docs/mcp.md).
+
+**Let an agent read your API.** `/llms.txt` summarizes the API in markdown for language models ([llms.txt](https://llmstxt.org)): every entity, its fields, filters and tools. Each operation's `operationId` in the OpenAPI document is its MCP tool's name, such as `products_list`, so generated clients and agents name operations alike.
 
 **Let an agent build your API.** [`AGENTS.md`](AGENTS.md) tells coding agents how this repository works and how to add an entity. In Claude Code, one command does it end to end:
 

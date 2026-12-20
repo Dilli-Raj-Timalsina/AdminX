@@ -9,6 +9,8 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - Guides to the backend and the admin panel, in `backend/README.md` and `frontend/README.md`: how each app works, file by file, and how to extend it.
 - List filters take operators: `?price[gte]=10&price[lt]=20`, `?role[in]=admin,user`, `?title[contains]=dune`, `?published_on[null]=true`, and `?formats[has]=ebook` for multi-selects. A bare value still matches exactly. The MCP `<table>_list` tools take the same operators in `where`, such as `{ "price": { "gte": 10 } }`, and `describe_entities` lists each field's operators. An operator a column doesn't take returns 400 with the ones it does ([#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36)).
 - Each entity gets an aggregate endpoint, `GET /api/<table>/aggregate`, and an MCP tool, `<table>_aggregate`: row counts, and sums, averages, minimums and maximums of columns, grouped by up to 3 columns or by a date's year, quarter, month, week or day, with the list's filters, sorting and a limit. Agents can answer "how many" and "how much" without listing rows ([#42](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/42)).
+- `/llms.txt` summarizes the API in markdown for language models: how responses, filters and aggregates work, links to the OpenAPI document and the MCP endpoint, and each entity's fields, filter operators and tools ([#28](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/28)).
+- Each operation in the OpenAPI document has an `operationId`, the name of the matching MCP tool, such as `users_list`.
 
 ### Changed
 

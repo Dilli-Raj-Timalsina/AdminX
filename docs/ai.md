@@ -15,7 +15,7 @@ The goal is that a person describes what they need, reviews what an agent propos
 | --- | --- |
 | **Build:** add or change an entity end to end | [`AGENTS.md`](../AGENTS.md), which tells any coding agent (Claude Code, Cursor, Codex, Copilot and others) how the repository works and how to add an entity. In Claude Code, the `/add-entity` skill runs the whole procedure. |
 | **Operate:** read and change data | The [MCP endpoint](mcp.md) at `/mcp`, which gives every entity six tools that use the REST API's validation, including filters and aggregates |
-| **Understand:** learn the data model and the API | `describe_entities`, and the field labels, help text and value formats in the tool schemas and the OpenAPI document |
+| **Understand:** learn the data model and the API | `describe_entities`; [`/llms.txt`](api.md#for-language-models), a markdown summary of every entity, its fields, filters and tools; OpenAPI `operationId`s that match the MCP tool names; and the field labels, help text and value formats in the tool schemas and the OpenAPI document |
 
 ## Try it
 
@@ -33,7 +33,7 @@ With [Claude Code](https://claude.com/claude-code) and the backend running (`pnp
    /add-entity tasks with a title, a status (todo, doing or done) and a due date
    ```
 
-   The agent writes the definition in both apps, registers it, runs the checks, and calls the new endpoints. The backend reloads and creates the `tasks` table.
+   The agent writes the definition, registers it in `entities/index.ts`, runs the checks, and calls the new endpoints. The backend reloads and creates the `tasks` table.
 
 3. Reconnect the MCP server so the agent sees the new `tasks_*` tools, then ask it to *"add three sample tasks due next week"*.
 
@@ -53,7 +53,7 @@ These guide the AI work in AdminX. Proposals that break one should say why.
 
 | When | Work |
 | --- | --- |
-| Open to contributors now | [#28](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/28) Serve `/llms.txt` · [#29](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/29) A "Connect an AI agent" page in the admin panel · [#30](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/30) MCP resources for the OpenAPI document and entity definitions |
+| Open to contributors now | [#29](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/29) A "Connect an AI agent" page in the admin panel · [#30](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/30) MCP resources for the OpenAPI document and entity definitions |
 | v0.3 | [#24](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/24) A JSON Schema for entity definitions · [#25](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/25) Generate entities from a plain-language description in the designer |
 | v0.4 | [#27](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/27) Authenticate MCP requests · [#26](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/26) Let agents propose and apply entity changes over MCP |
 | v1.0 | [#31](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/31) Ship the agent workflow as a Claude Code plugin |

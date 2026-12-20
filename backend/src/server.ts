@@ -3,6 +3,7 @@ import cors from "cors";
 import express, { type Express } from "express";
 import helmet from "helmet";
 
+import { llmsTxtRouter } from "@/api-docs/llms-txt";
 import { openAPIRouter } from "@/api-docs/open-api-router";
 import { assertValidEntities } from "@/api/crud/helpers/entity-utils";
 import generateCrudRoutes from "@/api/crud/helpers/generate-crud-routes";
@@ -53,6 +54,9 @@ app.use("/health-check", healthCheckRouter);
 
 // Swagger UI
 app.use("/api-docs", openAPIRouter);
+
+// A markdown summary of the API for language models: https://llmstxt.org
+app.use(llmsTxtRouter(entityList, { mcp: env.MCP_ENABLED }));
 
 // Error handlers
 app.use(errorHandler());

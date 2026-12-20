@@ -7,6 +7,11 @@ Each entity gets six endpoints under `/api/<tableName>`. Every request is valida
 
 AI agents can call the same operations as MCP tools, with the same validation: see the [MCP guide](mcp.md).
 
+### For language models
+
+- `/llms.txt` is a markdown summary of the API in the [llms.txt](https://llmstxt.org) format: how responses, filters and aggregates work, links to the OpenAPI document and the MCP endpoint, and a table of each entity's fields with their types, whether they're required, their filter operators and their allowed values. It's built from the entity definitions at startup, so a new entity appears on its own.
+- Each operation's `operationId` in the OpenAPI document is the name of the MCP tool that does the same thing: `<table>_list`, `<table>_aggregate`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`, and `health_check`. Clients generated from the document, and models given it as function definitions, use the same names as agents over MCP.
+
 ## Endpoints
 
 | Method | Path | Does | Success status |
