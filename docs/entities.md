@@ -97,8 +97,10 @@ The admin panel's create form and edit dialog show an input for each field, chos
 | `date` | `DATE` | date string, such as `2025-01-31` | date string | `date` |
 | `timestamp` | `TIMESTAMP` | date-time string | date-time string | `date` |
 | `timestamptz` | `TIMESTAMPTZ` | date-time string, such as `2025-01-31T09:30:00Z` | date-time string | `date` |
-| `jsonb` | `JSONB` | any JSON value | not filterable | `json`, or `multi-select` |
+| `jsonb` | `JSONB` | any JSON value | a [multi-select](#multi-select)'s options; otherwise only `null` | `json`, or `multi-select` |
 | `uuid` | `UUID` | UUID string | UUID | `uuid` |
+
+[Filters](api.md#filters) lists the operators each type takes, such as `gte` for numbers and dates and `contains` for text.
 
 Numbers must be JSON numbers, not strings: `{ "price": 120 }`, not `{ "price": "120" }`. Date strings must be parseable by JavaScript's `Date.parse`. A `date` column is returned as `YYYY-MM-DD` text, the same calendar day in every time zone.
 

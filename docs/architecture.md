@@ -117,6 +117,5 @@ The admin panel is a Next.js App Router app. Its pages are client components tha
 
 These are tracked on the [roadmap](../ROADMAP.md):
 
-- List filters match exact values only ([#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36)).
 - Relations aren't created ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)), and changed definitions aren't migrated ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)).
 - There's no authentication ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)).

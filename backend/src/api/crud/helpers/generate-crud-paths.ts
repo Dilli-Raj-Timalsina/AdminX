@@ -34,8 +34,14 @@ const generateCrudPaths = (entity: IEntity) => {
   const { dbConfig, display } = entity;
   const path = `/api/${dbConfig.tableName}`;
   const tags = [display.pluralName];
-  const { EntitySchema, EntityPageSchema, CreateEntitySchema, UpdateEntitySchema, ListQuerySchema, IdParamsSchema } =
-    generateCrudModels(entity);
+  const {
+    EntitySchema,
+    EntityPageSchema,
+    CreateEntitySchema,
+    UpdateEntitySchema,
+    ListQueryDocsSchema,
+    IdParamsSchema,
+  } = generateCrudModels(entity);
 
   CrudRegistry.registerPath({
     method: "get",
@@ -43,8 +49,8 @@ const generateCrudPaths = (entity: IEntity) => {
     tags,
     summary: `List ${display.pluralName}`,
     description:
-      "One page of the rows that match every column filter and the search, in sort order and then by primary key. `total` counts the matching rows on all pages.",
-    request: { query: ListQuerySchema },
+      "One page of the rows that match every column filter and the search, in sort order and then by primary key. `total` counts the matching rows on all pages. A column's parameter matches its value exactly, and `column[operator]` parameters compare in other ways, such as `price[gte]=10` or `role[in]=admin,user`.",
+    request: { query: ListQueryDocsSchema },
     responses: {
       ...createApiResponse(EntityPageSchema, `A page of ${display.pluralName}`),
       ...errorResponses(StatusCodes.BAD_REQUEST),

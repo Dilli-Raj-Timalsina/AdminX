@@ -176,13 +176,14 @@ Everything starts from the definition. The REST routes, the OpenAPI document and
 | `CreateEntitySchema` | `POST` bodies |
 | `UpdateEntitySchema` | `PATCH` bodies |
 | `ListQuerySchema` | the list endpoint's query string |
+| `ListQueryDocsSchema` | the same query string in the API docs, with a parameter for each column and operator. It never parses requests |
 | `IdParamsSchema` | the `:id` param, checked against the primary key's type (a uuid, or a whole number) |
 | `EntitySchema` | a row, in the API docs |
 | `EntityPageSchema` | the list response, `{ rows, total, page, pageSize }`, in the API docs |
 
 The last two document responses. Nothing checks responses against them.
 
-The MCP tools use the same builders, plus `generateIdSchema` for the id as a JSON value, and `generateWhereSchema` for filters as typed JSON values.
+The MCP tools use the same builders, plus `generateIdSchema` for the id as a JSON value, and `generateWhereSchema` for filters as typed JSON values, with the same operators.
 
 ### How a field becomes a Zod type
 
@@ -216,13 +217,13 @@ Two input types narrow it: a `select` on a text column takes one of its `selectO
 - **Create** takes every column except those the database sets (`autoTimestamp`). A generated primary key (uuid, integer or smallint) is optional, and every other column is required unless it's `nullable`. Keys that aren't columns are dropped.
 - **Update** takes any of the create fields except the primary key, and at least one of them. The MCP tool parses it strictly, so an unknown key is an error rather than dropped.
 - **List** takes these query parameters. Any other parameter is a 400, so a typo can't silently match every row.
-  - **Column filters:** match values exactly. Values arrive as text and are parsed by column type: `true` or `false`, a whole number, a number, a UUID, or a date. `jsonb` columns can't be filtered, and neither can a column named like a list parameter.
+  - **Column filters:** a bare value matches exactly, and operators in brackets, such as `price[gte]=10`, compare in other ways ([the operators](../docs/api.md#filters)). Express's query parser turns brackets into an object, and `filterSchema` reads a bare value as the column's default operator (`eq`, or `has` for a multi-select), so the handler always gets `{ price: { gte: 10 } }`. Values arrive as text and are parsed by column type: `true` or `false`, a whole number, a number, a UUID, or a date. `in` and `has` split them at commas. `filterOperators` in [`entities/columns.ts`](../entities/columns.ts) decides which operators a column takes, and any other operator is a 400 that lists them. A column named like a list parameter can't be filtered.
   - **`page`:** starts at 1.
   - **`pageSize`:** 25 by default, 100 at most.
   - **`sort`:** column names separated by commas, at most five, each prefixed with `-` to sort descending. Any column but `jsonb` can be sorted.
   - **`search`:** text of at most 200 characters, matched case-insensitively against the text columns. Entities without text columns don't take it.
 
-The admin panel imports the searchable and sortable rules from [`entities/columns.ts`](../entities/columns.ts), so the API and the panel offer the same sorts and searches.
+The admin panel imports the searchable and sortable rules from [`entities/columns.ts`](../entities/columns.ts), so the API and the panel offer the same sorts and searches. The filter operators are defined there too.
 
 ## The CRUD service
 
@@ -238,7 +239,7 @@ The admin panel imports the searchable and sortable rules from [`entities/column
 | `update(entity, id, data)` | `UPDATE … SET … RETURNING *`, which also sets every `autoTimestamp: "update"` column to `now()` | the row, or 404 |
 | `delete(entity, id)` | `DELETE … RETURNING *` | `null`, or 404 |
 
-- **Filters** are `=` comparisons, and a `null` filter matches `IS NULL`.
+- **Filters** become one condition per operator, each value a parameter: `=` for `eq`, `IS DISTINCT FROM` for `ne` (so empty values match), `>`, `>=`, `<` and `<=`, `= ANY($n)` with an array for `in`, an escaped `ILIKE` for `contains`, `@> $n::jsonb` with JSON text for `has`, and `IS NULL` or `IS NOT NULL` for `null`, and for `eq` or `ne` with a `null` value. `filterConditions` skips columns the entity doesn't have and operators a column doesn't take: the schemas refuse them first, so this is a second line of defence.
 - **Search** binds one `ILIKE` parameter, shared by every text column. `escapeLike` escapes `%`, `_` and `\` in it, so they match literally.
 - **Order** is the sort columns, then the primary key. That keeps pages stable: consecutive pages never overlap or skip rows.
 - **Paging:** the REST list asks for `LIMIT pageSize OFFSET (page - 1) * pageSize`. The MCP list tool asks for one row more than its limit, to learn whether another page exists.
@@ -298,6 +299,8 @@ Write messages that say what to fix. People and AI agents read them, and an agen
 
 The request and response schemas are the Zod schemas above, converted by [zod-to-openapi](https://github.com/asteasolutions/zod-to-openapi), so the docs can't drift from the validation. 400 and 409 responses document `responseObject.errors`.
 
+The list endpoint is the one exception: its query string is documented by `ListQueryDocsSchema`, which lists every filter operator as its own parameter, such as `price` and `price[gte]`. OpenAPI can't describe operators that take lists inside one object parameter (its `deepObject` style), and Swagger UI would fill such a parameter with an example of every operator. Both schemas are built from `filterOperators` and the same value schemas, and a test checks the document's parameters.
+
 [`open-api-router.ts`](src/api-docs/open-api-router.ts) builds the document once, at startup. It serves Swagger UI at `/api-docs`, and the document at `/api-docs/swagger.json`. The document's `info.version` is a fixed `1.0.0`, not the package version.
 
 ## MCP server
@@ -313,7 +316,7 @@ The request and response schemas are the Zod schemas above, converted by [zod-to
 The tools differ from REST in three ways:
 
 - Unknown fields are rejected rather than dropped.
-- Filters are typed JSON values, in `where`.
+- Filters are typed JSON values, in `where`: `{ "price": 10 }`, or operators such as `{ "price": { "gte": 10 } }`. `describe_entities` lists each field's operators.
 - Paging uses `limit` (50 by default, 200 at most) and `offset`. Results include `hasMore`, and `nextOffset` when more rows match.
 
 ## Configuration
@@ -357,6 +360,7 @@ it("filters by column", async () => {
 | [`generate-crud-schema.test.ts`](src/api/crud/helpers/__tests__/generate-crud-schema.test.ts) | The schemas for every column type and field option | Parses sample input |
 | [`generate-table-defination.test.ts`](src/api/crud/helpers/__tests__/generate-table-defination.test.ts) | Table and index DDL | Compares the SQL text |
 | [`mcp.test.ts`](src/api/mcp/__tests__/mcp.test.ts) | The MCP endpoint, its tools and its host checks | Connects the SDK's client over HTTP, once for each protocol version |
+| [`open-api-document.test.ts`](src/api-docs/__tests__/open-api-document.test.ts) | The list endpoint's documented filter parameters | Generates the OpenAPI document and inspects it |
 | [`common/utils/__tests__/`](src/common/utils/__tests__/) | `quoteIdent`, `escapeLike` and the date parser | Unit tests |
 
 [`fixtures.ts`](src/api/crud/__tests__/fixtures.ts) defines `ProductEntity`, which uses most column types and options. Use it, or the real entities from `@adminx/entities`, in new tests. Add tests when you change SQL, schemas or MCP tools. Tests against a real Postgres are planned ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)).
@@ -382,7 +386,7 @@ No backend code is involved: follow [Add an entity](../AGENTS.md#add-an-entity),
 1. In [`entities/types.ts`](../entities/types.ts), add it to `IDbColumnType`, and give it an input type in `IEntityInputFieldType`.
 2. In [`generate-table-defination.ts`](src/api/crud/helpers/generate-table-defination.ts), map it to a Postgres type in `POSTGRES_TYPES`. TypeScript reports a missing entry.
 3. In [`generate-crud-schema.ts`](src/api/crud/helpers/generate-crud-schema.ts), handle it in `valueSchema` for bodies and in `queryValueSchema` for query-string filters. If it has a format, describe it in `FORMAT_HINTS`.
-4. In [`entities/columns.ts`](../entities/columns.ts), decide whether it can be searched and sorted.
+4. In [`entities/columns.ts`](../entities/columns.ts), decide whether it can be searched and sorted, and which filter operators it takes in `filterOperators`.
 5. Give it an input in the admin panel ([Add an input type](../frontend/README.md#add-an-input-type)).
 6. Test the DDL and the schemas, and add it to [Column types](../docs/entities.md#column-types).
 

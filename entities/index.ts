@@ -5,7 +5,14 @@ import { resolveEntity } from "./resolve";
 import type { IEntity } from "./types";
 import { UserEntity } from "./user-entity";
 
-export { isSearchable, isSortable } from "./columns";
+export {
+  FILTER_OPERATORS,
+  type FilterOperator,
+  defaultFilterOperator,
+  filterOperators,
+  isSearchable,
+  isSortable,
+} from "./columns";
 export { resolveEntity } from "./resolve";
 export type { IDbColumnType, IEntity, IEntityField, IEntityRelation, IEntityRelationType } from "./types";
 

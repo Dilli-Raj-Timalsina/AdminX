@@ -1,4 +1,4 @@
-import type { IEntity } from "@adminx/entities";
+import { type IEntity, filterOperators } from "@adminx/entities";
 import { type CallToolResult, McpServer, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
@@ -34,6 +34,7 @@ const INSTRUCTIONS = `AdminX generates a Postgres table, a REST API and an admin
 - Call describe_entities first to see every entity, its fields and their rules.
 - Each entity has <table>_list, <table>_get, <table>_create, <table>_update and <table>_delete tools.
 - Field names are column names. Send numbers and booleans as JSON values, and dates as strings.
+- To find rows, pass <table>_list a where object. A column's value matches exactly; operators such as {"gte": 10}, {"in": ["a", "b"]}, {"contains": "text"} and {"null": true} narrow further. describe_entities lists each field's operators.
 - A failed call says which field is wrong and why. Correct the input and call the tool again.`;
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
@@ -69,6 +70,7 @@ export const describeEntity = (entity: IEntity) => {
       const { columnName, type, nullable = false, unique = false } = field.dbConfig;
       const { label, helpText, selectOptions } = field.inputOptions;
       const isPrimaryKey = field === primaryKey;
+      const operators = filterOperators(field);
       // Postgres fills in generated primary keys and auto timestamps; clients can't set the timestamps at all.
       const generated = isPrimaryKey ? hasGeneratedPrimaryKey(field) : isAutoTimestamp(field);
       return {
@@ -84,6 +86,8 @@ export const describeEntity = (entity: IEntity) => {
           selectOptions?.length && { options: selectOptions.map((option) => option.value) }),
         // The value is a JSON array of options rather than one of them.
         ...(isMultiSelect(field) && { multiple: true }),
+        // What <table>_list's where takes for this field, such as ["eq", "ne", "gt", ...].
+        ...(operators.length > 0 && { operators }),
         ...(helpText && { helpText }),
       };
     }),
@@ -119,7 +123,9 @@ const entityTools = (entity: IEntity): Registration[] => {
       .object({
         where: generateWhereSchema(entity)
           .optional()
-          .describe("Keep only rows whose columns equal these values. null matches empty (NULL) values."),
+          .describe(
+            'Keep only rows that match every condition. Give a column a value to match it exactly (null matches empty values), or an object of operators such as {"gte": 10, "lt": 20}.',
+          ),
         ...(searchable && { search: searchSchema(entity) }),
         sort: z
           .array(
@@ -157,7 +163,7 @@ const entityTools = (entity: IEntity): Registration[] => {
         `${tableName}_list`,
         {
           title: `List ${pluralName}`,
-          description: `List ${pluralName}${about}. Narrow the rows with where${searchable ? " and search" : ""}, and order them with sort; without it they're ordered by primary key. Returns { rows, hasMore }, plus nextOffset when more rows match.`,
+          description: `List ${pluralName}${about}. Narrow the rows with where, by exact values or operators such as gte, in and contains${searchable ? ", and with search" : ""}. Order them with sort; without it they're ordered by primary key. Returns { rows, hasMore }, plus nextOffset when more rows match.`,
           inputSchema: listInput,
           annotations: READ_ONLY,
         },

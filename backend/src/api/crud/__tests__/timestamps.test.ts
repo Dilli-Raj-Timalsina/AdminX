@@ -72,7 +72,12 @@ describe("dbConfig.timestamps", () => {
     expect(describeField(fieldOf(Stamped, "updated_at"))).toBe(
       "Updated at: Set by the server when the row is created or updated. A date-time, such as 2025-01-31T09:30:00Z.",
     );
-    expect(generateFilterSchema(Stamped).parse({ created_at: "2025-01-31" })).toEqual({ created_at: "2025-01-31" });
+    expect(
+      generateFilterSchema(Stamped).parse({ created_at: { gte: "2025-01-01" }, updated_at: "2025-01-31" }),
+    ).toEqual({
+      created_at: { gte: "2025-01-01" },
+      updated_at: { eq: "2025-01-31" },
+    });
   });
 
   it("refreshes updated_at on every update and never writes either column from input", async () => {

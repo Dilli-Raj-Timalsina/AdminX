@@ -125,6 +125,34 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     expect(result.structuredContent).toEqual({ rows: [ada, { ...ada, id: "b" }], hasMore: true, nextOffset: 2 });
   });
 
+  it("filters with operators, and says which ones a column takes when one doesn't apply", async () => {
+    const result = await client.callTool({
+      name: "users_list",
+      arguments: { where: { name: { contains: "ada" }, role: { in: ["admin", "user"] }, is_active: { ne: false } } },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(query).toHaveBeenCalledWith(
+      `SELECT * FROM "users" WHERE "name" ILIKE $1 ESCAPE '\\' AND "role" = ANY($2) AND "is_active" IS DISTINCT FROM $3 ORDER BY "id" LIMIT $4 OFFSET $5`,
+      ["%ada%", ["admin", "user"], false, 51, 0],
+    );
+
+    const { tools } = await client.listTools();
+    const where = tools.find((tool) => tool.name === "users_list")?.inputSchema.properties?.where as {
+      properties: Record<string, unknown>;
+    };
+    expect(where.properties.is_active).toMatchObject({
+      type: "object",
+      properties: { eq: { type: "boolean" }, ne: { type: "boolean" } },
+      additionalProperties: false,
+    });
+
+    query.mockClear();
+    const refused = await client.callTool({ name: "users_list", arguments: { where: { is_active: { gt: true } } } });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toContain(`Can't filter with "gt" here. This column's operators: eq, ne`);
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("searches the text columns and sorts by typed sort keys", async () => {
     const result = await client.callTool({
       name: "users_list",
@@ -205,6 +233,7 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
       nullable: false,
       unique: false,
       options: ["admin", "user", "guest"],
+      operators: ["eq", "ne", "in", "contains"],
     });
   });
 

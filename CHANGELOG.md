@@ -7,6 +7,11 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 ### Added
 
 - Guides to the backend and the admin panel, in `backend/README.md` and `frontend/README.md`: how each app works, file by file, and how to extend it.
+- List filters take operators: `?price[gte]=10&price[lt]=20`, `?role[in]=admin,user`, `?title[contains]=dune`, `?published_on[null]=true`, and `?formats[has]=ebook` for multi-selects. A bare value still matches exactly. The MCP `<table>_list` tools take the same operators in `where`, such as `{ "price": { "gte": 10 } }`, and `describe_entities` lists each field's operators. An operator a column doesn't take returns 400 with the ones it does ([#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36)).
+
+### Changed
+
+- The API docs list a query parameter for each column filter operator, such as `price[gte]` and `role[in]`, and document numeric filters as numbers. In the MCP list tools' input schemas, each `where` column is an object of operators; a bare value is still accepted.
 
 ## [0.2.0] - 2026-12-20
 
