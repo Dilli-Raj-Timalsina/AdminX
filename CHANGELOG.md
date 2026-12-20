@@ -11,6 +11,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - Each entity gets an aggregate endpoint, `GET /api/<table>/aggregate`, and an MCP tool, `<table>_aggregate`: row counts, and sums, averages, minimums and maximums of columns, grouped by up to 3 columns or by a date's year, quarter, month, week or day, with the list's filters, sorting and a limit. Agents can answer "how many" and "how much" without listing rows ([#42](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/42)).
 - `/llms.txt` summarizes the API in markdown for language models: how responses, filters and aggregates work, links to the OpenAPI document and the MCP endpoint, and each entity's fields, filter operators and tools ([#28](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/28)).
 - Each operation in the OpenAPI document has an `operationId`, the name of the matching MCP tool, such as `users_list`.
+- The backend logs each HTTP request with pino-http: method, URL, status and response time, with the `authorization` and `cookie` headers redacted. Each response carries an `X-Request-Id` header, which reuses the request's own `X-Request-Id` when it sends one ([#17](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/17)).
 
 ### Changed
 

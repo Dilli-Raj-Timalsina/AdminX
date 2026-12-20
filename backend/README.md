@@ -83,7 +83,7 @@ src/
     open-api-router.ts                serves Swagger UI and swagger.json at /api-docs
     llms-txt.ts                       builds and serves /llms.txt
   common/
-    middleware/                       the rate limiter, the JSON 404 and the error handler
+    middleware/                       the request logger, the rate limiter, the JSON 404 and the error handler
     models/service-response.ts        the response envelope and the field error types
     utils/
       envConfig.ts                    reads and checks the environment variables
@@ -126,16 +126,17 @@ If shutdown takes longer than 10 seconds, the process exits with status 1.
 
 | Order | What | Details |
 | --- | --- | --- |
-| 1 | CORS | Allows the origins in `CORS_ORIGIN`: `*`, or a comma-separated list. |
-| 2 | Helmet | Sets standard security headers. |
-| 3 | Rate limiter | Allows `COMMON_RATE_LIMIT_MAX_REQUESTS` requests per IP address in each `COMMON_RATE_LIMIT_WINDOW_MS`, then answers 429. `X-Forwarded-For` is trusted only from a proxy on the same machine (`trust proxy` is `loopback`). |
-| 4 | `/mcp` | Only when `MCP_ENABLED` is true. It comes before the body parsers because the MCP handler reads request bodies itself. |
-| 5 | Body parsers | `express.json()` and `express.urlencoded()`, with Express's 100 kB limit. |
-| 6 | `/api/<table>` | One generated router per entity. |
-| 7 | `/health-check` | `{ database: "up" }`, or a 503 with `{ database: "down" }` when `SELECT 1` fails. |
-| 8 | `/api-docs` | Swagger UI, and the document itself at `/api-docs/swagger.json`. |
-| 9 | `/llms.txt` | A markdown summary of the API for language models. |
-| 10 | Error handlers | A JSON 404 for unknown routes, then a handler that turns uncaught errors into JSON. |
+| 1 | Request logger | Logs each request when its response finishes, and sets an `X-Request-Id` header. See [Logging](#logging). |
+| 2 | CORS | Allows the origins in `CORS_ORIGIN`: `*`, or a comma-separated list. |
+| 3 | Helmet | Sets standard security headers. |
+| 4 | Rate limiter | Allows `COMMON_RATE_LIMIT_MAX_REQUESTS` requests per IP address in each `COMMON_RATE_LIMIT_WINDOW_MS`, then answers 429. `X-Forwarded-For` is trusted only from a proxy on the same machine (`trust proxy` is `loopback`). |
+| 5 | `/mcp` | Only when `MCP_ENABLED` is true. It comes before the body parsers because the MCP handler reads request bodies itself. |
+| 6 | Body parsers | `express.json()` and `express.urlencoded()`, with Express's 100 kB limit. |
+| 7 | `/api/<table>` | One generated router per entity. |
+| 8 | `/health-check` | `{ database: "up" }`, or a 503 with `{ database: "down" }` when `SELECT 1` fails. |
+| 9 | `/api-docs` | Swagger UI, and the document itself at `/api-docs/swagger.json`. |
+| 10 | `/llms.txt` | A markdown summary of the API for language models. |
+| 11 | Error handlers | A JSON 404 for unknown routes, then a handler that turns uncaught errors into JSON. |
 
 Each entity's router, from [`generate-crud-routes.ts`](src/api/crud/helpers/generate-crud-routes.ts), has six routes:
 
@@ -345,7 +346,11 @@ The backend reads `backend/.env`, copied from [`.env.example`](.env.example). [C
 
 [`logger.ts`](src/common/utils/logger.ts) exports a pino logger named `adminx`. It writes JSON lines at level `info`, and is silent in tests. `pnpm dev` pipes its output through pino-pretty.
 
-Pass an error under the `err` key so that its stack is logged: `logger.error({ err }, "What failed")`. HTTP requests aren't logged yet ([#17](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/17)).
+Pass an error under the `err` key so that its stack is logged: `logger.error({ err }, "What failed")`.
+
+[`request-logger.ts`](src/common/middleware/request-logger.ts) logs every HTTP request with pino-http, one entry when its response finishes, with a message such as `GET /api/users 200 12ms`. The entry holds the method, URL, headers, status code and `responseTime` in milliseconds. The `authorization` and `cookie` request headers and the `set-cookie` response header are replaced with `[Redacted]`.
+
+Each request gets an id, logged as `req.id` and returned in the `X-Request-Id` response header. A request that arrives with an `X-Request-Id` of up to 128 letters, digits, `_`, `-`, `.` or `:`, such as one set by a proxy, keeps that id; any other request gets a new UUID.
 
 ## Testing
 
