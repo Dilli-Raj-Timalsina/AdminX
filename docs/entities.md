@@ -75,14 +75,13 @@ Table and column names must be plain identifiers: letters, digits and underscore
 | `inputOptions.required` | Rejects empty strings. See [Validation rules](#validation-rules). |
 | `inputOptions.readOnly` | Shown but not editable in the admin panel. Use it for generated ids. |
 | `inputOptions.hidden` | Left out of admin forms. |
-| `inputOptions.selectOptions` | `{ label, value }` choices for a `select` input. The API accepts only these values. |
+| `inputOptions.selectOptions` | `{ label, value }` choices for a `select` or `multi-select` input. The API accepts only these values, and admin tables show their labels. |
 | `saveOptions.trim` | Trims string input before it's validated. |
-| `saveOptions.validate` | `(value) => ({ error: "message" })` or `undefined`. Runs on the server; a returned error rejects the request with 400. |
+| `saveOptions.validate` | `(value) => ({ error: "message" })` or `undefined`. A returned error rejects the request with 400. It runs in the API and, before a form is sent, in the admin panel, so it must not depend on server-only code. |
 | `saveOptions.transform` | `(value) => newValue`. Runs on the server after validation, before the value is saved. |
 | `displayOptions.format` | `(value) => display`. Formats the value in admin tables. |
 
-> [!NOTE]
-> The admin panel's create form currently renders only `text`, `textarea`, `checkbox` and `select` inputs, so entities with number, date or JSON fields can only be created through the API for now. [#10](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/10) tracks the missing inputs.
+The admin panel's create form and edit dialog show an input for each field, chosen by `inputOptions.type`, and check each value against the column type, `required`, `nullable` and `saveOptions.validate` before sending it. An empty input becomes `null` in a nullable column. The edit dialog shows read-only fields too, and sends only the fields that changed. When the API rejects a value, such as a duplicate, its message appears on that input.
 
 ## Column types
 
@@ -98,14 +97,37 @@ Table and column names must be plain identifiers: letters, digits and underscore
 | `date` | `DATE` | date string, such as `2025-01-31` | date string | `date` |
 | `timestamp` | `TIMESTAMP` | date-time string | date-time string | `date` |
 | `timestamptz` | `TIMESTAMPTZ` | date-time string, such as `2025-01-31T09:30:00Z` | date-time string | `date` |
-| `jsonb` | `JSONB` | any JSON value | not filterable | `json` |
+| `jsonb` | `JSONB` | any JSON value | not filterable | `json`, or `multi-select` |
 | `uuid` | `UUID` | UUID string | UUID | `uuid` |
 
-Numbers must be JSON numbers, not strings: `{ "price": 120 }`, not `{ "price": "120" }`. Date strings must be parseable by JavaScript's `Date.parse`.
+Numbers must be JSON numbers, not strings: `{ "price": 120 }`, not `{ "price": "120" }`. Date strings must be parseable by JavaScript's `Date.parse`. A `date` column is returned as `YYYY-MM-DD` text, the same calendar day in every time zone.
+
+`saveOptions.validate` and `saveOptions.transform` get a `jsonb` value as parsed JSON, such as an array, not as text. Postgres doesn't keep the order of an object's keys in `jsonb`.
 
 Lists can be [sorted](api.md#listing) by every column except `jsonb` ones, and their search looks in the `char`, `varchar` and `text` columns.
 
 On a `char`, `varchar` or `text` column with a `select` input, the API accepts only the `value`s listed in `selectOptions`.
+
+### Multi-select
+
+A `multi-select` input stores any number of `selectOptions` values, as a JSON array in a `jsonb` column:
+
+```ts
+{
+  key: "formats",
+  dbConfig: { columnName: "formats", type: "jsonb" },
+  inputOptions: {
+    type: "multi-select",
+    label: "Formats",
+    selectOptions: [
+      { label: "Hardcover", value: "hardcover" },
+      { label: "E-book", value: "ebook" },
+    ],
+  },
+},
+```
+
+The API accepts an array of the listed values, such as `["ebook", "hardcover"]`, keeps each value once, and returns the array. An empty array is allowed unless the field has `inputOptions.required`. The admin panel shows a checkbox per option. The backend refuses to start if a `multi-select` field's column isn't `jsonb` or it has no `selectOptions`.
 
 ## Primary keys
 

@@ -7,6 +7,7 @@ import {
   getPrimaryKeyField,
   hasGeneratedPrimaryKey,
   isAutoTimestamp,
+  isMultiSelect,
   searchableColumns,
   sortableColumns,
   withArticle,
@@ -79,8 +80,10 @@ export const describeEntity = (entity: IEntity) => {
         unique: unique || isPrimaryKey,
         ...(isPrimaryKey && { primaryKey: true }),
         ...((isPrimaryKey || generated) && { generated }),
-        ...(field.inputOptions.type === "select" &&
+        ...((field.inputOptions.type === "select" || isMultiSelect(field)) &&
           selectOptions?.length && { options: selectOptions.map((option) => option.value) }),
+        // The value is a JSON array of options rather than one of them.
+        ...(isMultiSelect(field) && { multiple: true }),
         ...(helpText && { helpText }),
       };
     }),

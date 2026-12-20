@@ -7,6 +7,7 @@ import {
   getPrimaryKeyField,
   hasGeneratedPrimaryKey,
   isAutoTimestamp,
+  isMultiSelect,
   searchableColumns,
   sortableColumns,
 } from "./entity-utils";
@@ -39,19 +40,36 @@ export const describeField = (field: EntityField): string => {
   const details = [
     field.inputOptions.helpText,
     autoTimestamp && AUTO_TIMESTAMP_HINTS[autoTimestamp],
-    FORMAT_HINTS[type],
+    isMultiSelect(field) ? "A list of the options, each at most once." : FORMAT_HINTS[type],
   ].filter(Boolean);
   return details.length ? `${field.inputOptions.label}: ${details.join(" ")}` : field.inputOptions.label;
 };
 
 const dateString = () => z.string().refine((value) => !Number.isNaN(Date.parse(value)), { message: "Invalid date" });
 
-/** The Zod type of a column value as it appears in a JSON request body. */
+/** The values a select or multi-select field offers. */
+const optionValues = (field: EntityField): [string, ...string[]] | undefined => {
+  const options = field.inputOptions.selectOptions;
+  return options?.length ? (options.map((option) => option.value) as [string, ...string[]]) : undefined;
+};
+
+/**
+ * The Zod type of a column value as it appears in a JSON request body. jsonb values come out as parsed JSON;
+ * inputSchema turns them into JSON text for the database.
+ */
 const valueSchema = (field: EntityField): z.ZodTypeAny => {
   const { type } = field.dbConfig;
-  const options = field.inputOptions.selectOptions;
-  if (field.inputOptions.type === "select" && options?.length && STRING_TYPES.has(type)) {
-    return z.enum(options.map((option) => option.value) as [string, ...string[]]);
+  const values = optionValues(field);
+  if (field.inputOptions.type === "select" && values && STRING_TYPES.has(type)) {
+    return z.enum(values);
+  }
+  if (isMultiSelect(field) && values) {
+    // A JSON array of the chosen values, each once. assertValidEntities makes sure the column is jsonb.
+    const chosen = z.array(z.enum(values));
+    const required = field.inputOptions.required;
+    return (required ? chosen.min(1, { message: "Choose at least one option" }) : chosen).transform((list) => [
+      ...new Set(list),
+    ]);
   }
 
   switch (type) {
@@ -76,11 +94,7 @@ const valueSchema = (field: EntityField): z.ZodTypeAny => {
     case "uuid":
       return z.string().uuid();
     case "jsonb":
-      // node-postgres turns JS arrays into Postgres array literals, so send JSON text instead.
-      return z
-        .unknown()
-        .refine((value) => value !== undefined, { message: "Required" })
-        .transform((value) => JSON.stringify(value));
+      return z.unknown().refine((value) => value !== undefined, { message: "Required" });
     default:
       throw new Error(`unsupported type: ${type}`);
   }
@@ -112,6 +126,11 @@ const inputSchema = (field: EntityField): z.ZodTypeAny => {
   }
   if (transform) {
     schema = schema.transform((value) => transform(value));
+  }
+  if (field.dbConfig.type === "jsonb") {
+    // Last, so validate and transform see the parsed value. node-postgres would turn a JS array into a Postgres
+    // array literal, so the database gets JSON text.
+    schema = schema.transform((value) => JSON.stringify(value));
   }
   if (field.dbConfig.nullable) {
     schema = schema.nullable().optional();
@@ -148,11 +167,18 @@ const queryValueSchema = (field: EntityField): z.ZodTypeAny | null => {
   }
 };
 
+/** A column value as the API returns it. */
+const responseValueSchema = (field: EntityField): z.ZodTypeAny => {
+  const values = optionValues(field);
+  if (isMultiSelect(field) && values) return z.array(z.enum(values));
+  return field.dbConfig.type === "jsonb" ? z.unknown() : valueSchema(field);
+};
+
 /** Shape of a stored row, used for response documentation. */
 export const generateEntitySchema = (entity: IEntity) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
-    const schema = field.dbConfig.type === "jsonb" ? z.unknown() : valueSchema(field);
+    const schema = responseValueSchema(field);
     const described = (field.dbConfig.nullable ? schema.nullable() : schema).describe(describeField(field));
     shape[field.dbConfig.columnName] = isAutoTimestamp(field) ? described.openapi({ readOnly: true }) : described;
   }

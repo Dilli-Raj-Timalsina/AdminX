@@ -4,13 +4,26 @@ import { StatusCodes, getReasonPhrase } from "http-status-codes";
 import { z } from "zod";
 
 import { createApiResponse } from "@/api-docs/open-api-response-builders";
+import { FieldErrorsSchema } from "@/common/models/service-response";
 import { generateCrudModels } from "../crud-model";
 import { withArticle } from "./entity-utils";
 
 const CrudRegistry = new OpenAPIRegistry();
 
+// 400 and 409 responses can name the inputs at fault in responseObject.errors.
+const ERRORS_BY_FIELD = new Set<StatusCodes>([StatusCodes.BAD_REQUEST, StatusCodes.CONFLICT]);
+
 const errorResponses = (...statusCodes: StatusCodes[]) =>
-  Object.assign({}, ...statusCodes.map((code) => createApiResponse(z.null(), getReasonPhrase(code), code)));
+  Object.assign(
+    {},
+    ...statusCodes.map((code) =>
+      createApiResponse(
+        ERRORS_BY_FIELD.has(code) ? FieldErrorsSchema.nullable() : z.null(),
+        getReasonPhrase(code),
+        code,
+      ),
+    ),
+  );
 
 const jsonBody = (schema: z.ZodTypeAny) => ({
   content: { "application/json": { schema } },

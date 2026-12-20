@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useMemo } from "react";
+import { useForm, useFormState } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
-import { IEntity } from "@adminx/entities";
+import type { IEntity } from "@adminx/entities";
+
+import { FieldInput } from "@/components/admin/form/field-input";
 import { Button } from "@/components/ui/button";
 import {
   Form,
@@ -15,273 +16,119 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
+import type { ActionResult } from "@/lib/action-error";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
+  buildFormSchema,
+  type FormMode,
+  initialFormValues,
+  isEditable,
+  isShownInForm,
+} from "@/lib/entity-form";
 
 type FormBuilderProps = {
   entity: IEntity;
-  initialData?: Record<string, any>;
-  handleSubmit: (data: Record<string, any>) => Promise<void>;
+  /** "edit" starts from `initialData`, shows read-only fields too, and submits only the fields that changed. */
+  mode?: FormMode;
+  initialData?: Record<string, unknown>;
+  /**
+   * Saves the values, already converted to what the API takes. Return the server action's result, so that the
+   * API's messages about particular fields appear on those fields.
+   */
+  onSubmit: (values: Record<string, unknown>) => Promise<ActionResult | void>;
+  /** When editing: called instead of `onSubmit` if nothing changed. */
+  onUnchanged?: () => void;
+  submitLabel?: string;
 };
 
+/** The form for creating or editing a record of any entity, built from its field definitions. */
 export function FormBuilder({
   entity,
+  mode = "create",
   initialData,
-  handleSubmit,
+  onSubmit,
+  onUnchanged,
+  submitLabel = "Save",
 }: FormBuilderProps) {
-  const [loading, setLoading] = useState(false);
-
-  // Generate Zod schema from entity definition
-  const generateZodSchema = (fields: IEntity["fields"]) => {
-    const schema: Record<string, any> = {};
-
-    fields.forEach((field) => {
-      if (field.inputOptions.hidden || field.inputOptions.readOnly) return;
-
-      let fieldSchema: any = z.any();
-
-      switch (field.inputOptions.type) {
-        case "checkbox":
-          fieldSchema = z.boolean();
-          break;
-        case "text":
-          fieldSchema = z.string();
-          break;
-        case "textarea":
-          fieldSchema = z.string();
-          break;
-        case "select":
-          fieldSchema = z.string();
-          break;
-        case "multi-select":
-          fieldSchema = z.array(z.string());
-          break;
-        case "json":
-          fieldSchema = z.object({});
-          break;
-        case "number":
-          fieldSchema = z.number();
-          break;
-        case "date":
-          fieldSchema = z.date();
-          break;
-        case "uuid":
-          fieldSchema = z.string();
-          break;
-        default:
-          fieldSchema = z.string();
-      }
-
-      if (!field.inputOptions.required) {
-        fieldSchema = fieldSchema.optional();
-      } else if (fieldSchema instanceof z.ZodString) {
-        fieldSchema = fieldSchema.min(
-          1,
-          `${field.inputOptions.label} is required`
-        );
-      }
-
-      if (field.saveOptions?.validate) {
-        fieldSchema = fieldSchema.refine(
-          (value: any) => !field.saveOptions?.validate?.(value)?.error,
-          (value: any) => ({
-            message:
-              field.saveOptions?.validate?.(value)?.error || "Invalid value",
-          })
-        );
-      }
-
-      schema[field.dbConfig.columnName] = fieldSchema;
-    });
-
-    return z.object(schema);
-  };
-
-  // Unchecked checkboxes must still be sent as `false`: the API requires every non-nullable column.
-  const checkboxDefaults = Object.fromEntries(
-    entity.fields
-      .filter((field) => field.inputOptions.type === "checkbox")
-      .map((field) => [field.dbConfig.columnName, false])
+  const schema = useMemo(() => buildFormSchema(entity), [entity]);
+  const defaults = useMemo(
+    () => initialFormValues(entity, mode, initialData),
+    [entity, mode, initialData]
   );
-
-  const form = useForm({
-    resolver: zodResolver(generateZodSchema(entity.fields)),
-    defaultValues: { ...checkboxDefaults, ...initialData },
+  const form = useForm<Record<string, any>>({
+    resolver: zodResolver(schema),
+    defaultValues: defaults,
   });
+  // True from the click until onSubmit settles, validation included, so a second click can't save twice.
+  const { isSubmitting } = useFormState({ control: form.control });
 
-  const onSubmit = async (data: Record<string, any>) => {
-    setLoading(true);
-    try {
-      await handleSubmit(data);
-    } finally {
-      setLoading(false);
+  const handleValid = async (values: Record<string, unknown>) => {
+    // An edit sends only what changed, so values nobody touched can't fail rules added since they were saved.
+    const changed = (column: string) =>
+      JSON.stringify(form.getValues(column)) !== JSON.stringify(defaults[column]);
+    const data =
+      mode === "edit"
+        ? Object.fromEntries(Object.entries(values).filter(([column]) => changed(column)))
+        : values;
+    if (mode === "edit" && Object.keys(data).length === 0) {
+      onUnchanged?.();
+      return;
     }
-  };
 
-  const renderTextField = (entityField: IEntity["fields"][0]) => (
-    <FormField
-      key={entityField.key}
-      control={form.control}
-      name={entityField.dbConfig.columnName}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel>{entityField.inputOptions.label}</FormLabel>
-          <FormControl>
-            <Input
-              key={entityField.key}
-              {...field}
-              placeholder={entityField.inputOptions.placeholder}
-              disabled={loading}
-              value={field.value || ""}
-            />
-          </FormControl>
-          {entityField.inputOptions.helpText && (
-            <FormDescription>
-              {entityField.inputOptions.helpText}
-            </FormDescription>
-          )}
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-
-  const renderTextareaField = (entityField: IEntity["fields"][0]) => (
-    <FormField
-      key={entityField.key}
-      control={form.control}
-      name={entityField.dbConfig.columnName}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel>{entityField.inputOptions.label}</FormLabel>
-          <FormControl>
-            <Textarea
-              key={entityField.key}
-              {...field}
-              placeholder={entityField.inputOptions.placeholder}
-              disabled={loading}
-              value={field.value || ""}
-            />
-          </FormControl>
-          {entityField.inputOptions.helpText && (
-            <FormDescription>
-              {entityField.inputOptions.helpText}
-            </FormDescription>
-          )}
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-
-  const renderCheckboxField = (entityField: IEntity["fields"][0]) => (
-    <FormField
-      key={entityField.key}
-      control={form.control}
-      name={entityField.dbConfig.columnName}
-      render={({ field }) => (
-        <FormItem className="">
-          <div className="flex items-center justify-start gap-2">
-            <FormLabel>{entityField.inputOptions.label}</FormLabel>
-            <FormControl>
-              <Checkbox
-                key={entityField.key}
-                {...field}
-                checked={field.value || false}
-                onCheckedChange={(checked) => {
-                  field.onChange(checked === true);
-                }}
-                disabled={loading}
-              />
-            </FormControl>
-          </div>
-          {entityField.inputOptions.helpText && (
-            <FormDescription>
-              {entityField.inputOptions.helpText}
-            </FormDescription>
-          )}
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-
-  const renderSelectField = (entityField: IEntity["fields"][0]) => (
-    <FormField
-      key={entityField.key}
-      control={form.control}
-      name={entityField.dbConfig.columnName}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel>{entityField.inputOptions.label}</FormLabel>
-          <FormControl>
-            <Select
-              key={entityField.key}
-              value={field.value || ""}
-              onValueChange={field.onChange}
-              disabled={loading}
-            >
-              <SelectTrigger>
-                <SelectValue
-                  placeholder={entityField.inputOptions.placeholder}
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {entityField.inputOptions.selectOptions?.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormControl>
-          {entityField.inputOptions.helpText && (
-            <FormDescription>
-              {entityField.inputOptions.helpText}
-            </FormDescription>
-          )}
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-
-  const renderField = (entityField: IEntity["fields"][0]) => {
-    if (entityField.inputOptions.hidden || entityField.inputOptions.readOnly)
-      return null;
-    switch (entityField.inputOptions.type) {
-      case "text":
-        return renderTextField(entityField);
-      case "textarea":
-        return renderTextareaField(entityField);
-      case "checkbox":
-        return renderCheckboxField(entityField);
-      case "select":
-        return renderSelectField(entityField);
-
-      default:
-        return null;
-    }
+    const result = await onSubmit(data);
+    // Put the API's messages on their inputs, and bring the first one into view.
+    const fieldErrors = Object.entries(result?.fieldErrors ?? {}).filter(([column]) => column in values);
+    fieldErrors.forEach(([column, message], index) =>
+      form.setError(column, { type: "server", message }, { shouldFocus: index === 0 })
+    );
   };
 
   return (
-    <div className="max-w-lg mx-auto">
-      <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8 ">
-          {entity.fields.map(renderField)}
-          <Button type="submit" isLoading={loading}>
-            {loading ? "Saving..." : "Save"}
-          </Button>
-        </form>
-      </Form>
-    </div>
+    <Form {...form}>
+      <form noValidate onSubmit={form.handleSubmit(handleValid)} className="space-y-6">
+        {entity.fields
+          .filter((entityField) => isShownInForm(entityField, mode))
+          .map((entityField) => {
+            const { label, helpText, type } = entityField.inputOptions;
+            return (
+              <FormField
+                key={entityField.dbConfig.columnName}
+                control={form.control}
+                name={entityField.dbConfig.columnName}
+                render={({ field }) => {
+                  const input = (
+                    <FormControl>
+                      <FieldInput
+                        field={entityField}
+                        control={field}
+                        disabled={!isEditable(entityField)}
+                      />
+                    </FormControl>
+                  );
+                  return (
+                    <FormItem>
+                      {type === "checkbox" ? (
+                        <div className="flex items-center gap-2">
+                          {input}
+                          <FormLabel>{label}</FormLabel>
+                        </div>
+                      ) : (
+                        <>
+                          <FormLabel>{label}</FormLabel>
+                          {input}
+                        </>
+                      )}
+                      {helpText && <FormDescription>{helpText}</FormDescription>}
+                      <FormMessage />
+                    </FormItem>
+                  );
+                }}
+              />
+            );
+          })}
+        <Button type="submit" isLoading={isSubmitting} disabled={isSubmitting}>
+          {submitLabel}
+        </Button>
+      </form>
+    </Form>
   );
 }

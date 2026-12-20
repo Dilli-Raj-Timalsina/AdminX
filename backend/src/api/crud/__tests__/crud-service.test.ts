@@ -153,6 +153,26 @@ describe("CrudService", () => {
     expect((await crudService.create(ProductEntity, {})).statusCode).toBe(400);
   });
 
+  it("names the columns a constraint error is about", async () => {
+    const fail = (error: object) => {
+      query.mockRejectedValueOnce(Object.assign(new Error("constraint"), error));
+      return crudService.create(ProductEntity, { name: "Desk" });
+    };
+    const detail = "Key (sku, warehouse)=(D-1, A) already exists.";
+    expect((await fail({ code: "23505", detail })).responseObject).toEqual({
+      errors: [
+        { in: "body", path: ["sku"], message: detail },
+        { in: "body", path: ["warehouse"], message: detail },
+      ],
+    });
+    expect((await fail({ code: "23502", column: "name" })).responseObject).toEqual({
+      errors: [{ in: "body", path: ["name"], message: "constraint" }],
+    });
+    // An expression index names no column, and an error without a column names nothing.
+    expect((await fail({ code: "23505", detail: "Key (lower(sku))=(d-1) already exists." })).responseObject).toBeNull();
+    expect((await fail({ code: "22P02" })).responseObject).toBeNull();
+  });
+
   it("returns 500 for unexpected errors", async () => {
     query.mockRejectedValueOnce(new Error("connection refused"));
     expect((await crudService.findAll(ProductEntity, {})).statusCode).toBe(500);

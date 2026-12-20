@@ -2,7 +2,7 @@ import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { StatusCodes } from "http-status-codes";
 import type { ZodTypeAny } from "zod";
 
-import { ServiceResponse } from "@/common/models/service-response";
+import { type FieldError, ServiceResponse } from "@/common/models/service-response";
 
 export const handleServiceResponse = (serviceResponse: ServiceResponse<any>, response: Response) => {
   return response.status(serviceResponse.statusCode).send(serviceResponse);
@@ -13,6 +13,7 @@ type RequestSchemas = Partial<Record<"params" | "query" | "body", ZodTypeAny>>;
 /**
  * Validate request parts against Zod schemas. Handlers must read the parsed values from
  * `res.locals.validated` (unknown keys stripped, query strings coerced), never the raw request.
+ * A failure is a 400 whose message lists every problem, and whose `responseObject.errors` lists them one by one.
  */
 export const validateRequest =
   (schemas: RequestSchemas): RequestHandler =>
@@ -24,12 +25,11 @@ export const validateRequest =
 
       const result = schema.safeParse(req[part] ?? {});
       if (!result.success) {
-        const issues = result.error.issues.map((issue) =>
-          issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message,
-        );
+        const errors: FieldError[] = result.error.issues.map(({ path, message }) => ({ in: part, path, message }));
+        const summary = errors.map(({ path, message }) => (path.length ? `${path.join(".")}: ${message}` : message));
         const serviceResponse = ServiceResponse.failure(
-          `Invalid input: ${issues.join("; ")}`,
-          null,
+          `Invalid input: ${summary.join("; ")}`,
+          { errors },
           StatusCodes.BAD_REQUEST,
         );
         return handleServiceResponse(serviceResponse, res);

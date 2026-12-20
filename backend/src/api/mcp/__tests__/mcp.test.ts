@@ -57,7 +57,7 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
 
   it("offers describe_entities and five tools per entity", async () => {
     const { tools } = await client.listTools();
-    const expected = ["users", "posts", "insights"].flatMap((table) =>
+    const expected = ["users", "posts", "insights", "books"].flatMap((table) =>
       ["list", "get", "create", "update", "delete"].map((action) => `${table}_${action}`),
     );
     expect(tools.map((tool) => tool.name).sort()).toEqual(["describe_entities", ...expected].sort());
@@ -206,6 +206,35 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
       unique: false,
       options: ["admin", "user", "guest"],
     });
+  });
+
+  it("takes a multi-select as a list of its options and stores it as JSON text", async () => {
+    const result = await client.callTool({ name: "describe_entities", arguments: {} });
+    const { entities } = result.structuredContent as { entities: Array<Record<string, any>> };
+    const options = ["hardcover", "paperback", "ebook", "audiobook"];
+    expect(entities.find((entity) => entity.table === "books")?.fields).toContainEqual(
+      expect.objectContaining({ column: "formats", type: "jsonb", options, multiple: true }),
+    );
+
+    const { tools } = await client.listTools();
+    const create = tools.find((tool) => tool.name === "books_create");
+    expect(create?.inputSchema.properties?.formats).toMatchObject({ type: "array", items: { enum: options } });
+
+    const created = await client.callTool({
+      name: "books_create",
+      arguments: {
+        title: "SICP",
+        genre: "technology",
+        formats: ["ebook", "paperback", "ebook"],
+        price: 45,
+        in_print: true,
+      },
+    });
+    expect(created.isError).toBeFalsy();
+    expect(query).toHaveBeenCalledWith(
+      'INSERT INTO "books" ("title", "genre", "formats", "price", "in_print") VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      ["SICP", "technology", '["ebook","paperback"]', 45, true],
+    );
   });
 });
 

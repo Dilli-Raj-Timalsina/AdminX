@@ -54,12 +54,13 @@ An entity takes two edits, both in the `entities/` package that the API and the 
   | Short text, names, emails | `varchar` (255 characters at most) | `text` |
   | Long text | `text` | `textarea` |
   | One of a fixed set of values | `varchar` | `select`, with `selectOptions: [{ label, value }]` |
+  | Any number of a fixed set of values | `jsonb` | `multi-select`, with `selectOptions` |
   | Yes or no | `boolean` | `checkbox` |
   | Whole number | `integer` (or `smallint`) | `number` |
   | Decimal number, money | `float` | `number` |
   | Date, date and time | `date`, `timestamptz` | `date` |
   | Arbitrary JSON | `jsonb` | `json` |
-  | Reference to another record's id | `uuid` | `text` |
+  | Reference to another record's id | `uuid` | `uuid` |
 
 - **Required or optional:** every column is required on create unless it's `nullable: true`. Add `inputOptions.required: true` to text fields that mustn't be empty.
 - **Rules:** `unique: true` for values that must not repeat, such as emails or slugs (duplicates get 409). `indexed: true` for columns that are often filtered. `saveOptions: { trim: true }` for user-typed text, and `saveOptions.validate: (value) => (bad ? { error: "message" } : undefined)` for anything else.
@@ -75,7 +76,7 @@ An entity takes two edits, both in the `entities/` package that the API and the 
 2. With the backend running, `curl -s localhost:8080/api/<table>` returns `{"success":true,…}`.
 3. A valid `POST /api/<table>` returns 201. An invalid one returns 400 with a message naming each bad field.
 4. The entity appears in Swagger UI at http://localhost:8080/api-docs, and its tools appear in the MCP server's tool list.
-5. http://localhost:3000/admin/<table>/list shows it. The create form renders only text, textarea, checkbox and select inputs for now ([#10](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/10)).
+5. http://localhost:3000/admin/<table>/list shows it, and its create form has an input for every field that isn't read-only.
 
 ## Conventions
 
