@@ -1,0 +1,14 @@
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MAX_IDENTIFIER_LENGTH = 63; // Postgres truncates longer names
+
+/**
+ * Quote a table, column or index name for use in SQL text.
+ * Only plain identifiers are accepted, so a name can never break out of its quotes.
+ * Values must still be passed as query parameters ($1, $2, ...), never through this.
+ */
+export const quoteIdent = (name: string): string => {
+  if (typeof name !== "string" || !IDENTIFIER.test(name) || name.length > MAX_IDENTIFIER_LENGTH) {
+    throw new Error(`Invalid SQL identifier: ${JSON.stringify(name)}`);
+  }
+  return `"${name}"`;
+};

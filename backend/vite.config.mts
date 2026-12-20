@@ -1,7 +1,10 @@
-import tsconfigPaths from "vite-tsconfig-paths";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  resolve: {
+    // Resolve the "@/..." import alias from tsconfig.json
+    tsconfigPaths: true,
+  },
   test: {
     coverage: {
       exclude: ["**/node_modules/**", "**/index.ts"],
@@ -9,5 +12,4 @@ export default defineConfig({
     globals: true,
     restoreMocks: true,
   },
-  plugins: [tsconfigPaths()],
 });

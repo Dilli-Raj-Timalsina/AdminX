@@ -99,9 +99,9 @@ export default function Documentation() {
           <div className="flex items-center p-4 bg-amber-50 rounded-lg border border-amber-200">
             <Lightbulb className="h-8 w-8 text-amber-500 mr-3 flex-shrink-0" />
             <p className="text-sm text-amber-700">
-              Think of entities as the building blocks of your application's
-              data - like "Products", "Users", or "Orders". This system helps
-              you define how they're structured and how they relate to each
+              Think of entities as the building blocks of your application’s
+              data - like “Products”, “Users”, or “Orders”. This system helps
+              you define how they’re structured and how they relate to each
               other.
             </p>
           </div>
@@ -331,7 +331,7 @@ export default function Documentation() {
                       Step 1: Create a Category entity
                     </h3>
                     <p className="text-sm text-slate-600">
-                      Create an entity with key "categories" and fields for name
+                      Create an entity with key “categories” and fields for name
                       and description.
                     </p>
                   </div>
@@ -341,7 +341,7 @@ export default function Documentation() {
                       Step 2: Create a Product entity
                     </h3>
                     <p className="text-sm text-slate-600">
-                      Create an entity with key "products" and fields for name,
+                      Create an entity with key “products” and fields for name,
                       price, and image.
                     </p>
                   </div>
@@ -387,7 +387,7 @@ export default function Documentation() {
                   <AccordionContent>
                     <p className="text-slate-600">
                       An entity management system allows you to define,
-                      structure, and manage your application's data models
+                      structure, and manage your application’s data models
                       (entities) through a visual interface rather than writing
                       database code directly. It helps you create organized data
                       structures with proper relationships.
@@ -403,7 +403,7 @@ export default function Documentation() {
                     <p className="text-slate-600">
                       Yes! You can add new fields, modify existing ones, and
                       change relationships between entities after creation. Just
-                      visit the "Manage Entities" section to edit your existing
+                      visit the “Manage Entities” section to edit your existing
                       entity definitions.
                     </p>
                   </AccordionContent>

@@ -1,4 +1,4 @@
-import { IEntity } from "@/types/entity";
+import type { IEntity } from "@/types/entity";
 
 export const PostEntity: IEntity = {
   key: "posts",
@@ -26,7 +26,7 @@ export const PostEntity: IEntity = {
       inputOptions: {
         type: "text",
         label: "ID",
-        readOnly: false,
+        readOnly: true,
       },
     },
     {
@@ -61,7 +61,7 @@ export const PostEntity: IEntity = {
         required: true,
       },
     },
-  
+
     {
       key: "isPublished",
       dbConfig: {

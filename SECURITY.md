@@ -1,0 +1,23 @@
+# Security policy
+
+## Supported versions
+
+AdminX is in early development and has no releases yet. Security fixes land on `main`. Once releases start, the latest minor release will receive them too.
+
+## Reporting a vulnerability
+
+Please don't report security problems in public issues, pull requests or discussions.
+
+Report them privately through GitHub instead: open the repository's **Security** tab and choose **Report a vulnerability**, or use [this link](https://github.com/Dilli-Raj-Timalsina/AdminX/security/advisories/new). Please include:
+
+- what an attacker could do, and which part is affected (generated API, admin panel, tooling)
+- steps or a proof of concept to reproduce it
+- the commit or version you tested
+
+We aim to acknowledge reports within 7 days. Once a report is confirmed, we'll work on a fix with you, agree on when to disclose it, and credit you in the advisory unless you'd rather stay anonymous.
+
+## Scope
+
+AdminX generates database tables, an API and an admin panel from entity definitions. Problems in what it generates are in scope, for example SQL injection, validation bypasses, cross-site scripting in the admin panel, or unsafe defaults.
+
+AdminX has no authentication yet ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)), so the API and admin panel are meant for trusted networks only. That anyone who can reach them can change data is a known limitation, not a vulnerability, until authentication ships.

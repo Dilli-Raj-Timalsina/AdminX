@@ -1,54 +1,61 @@
-import { type Router } from "express";
-import { validateRequest } from "@/common/utils/http-handler";
-import { IEntity } from "@/types/entity";
+import { Router } from "express";
+
+import { asyncHandler, handleServiceResponse, validateRequest } from "@/common/utils/http-handler";
+import type { IEntity } from "@/types/entity";
 import { generateCrudModels } from "../crud-model";
 import { crudService } from "../crud-service";
 
-const generateCrudRoutes = (crudRouter: Router, entity: IEntity) => {
-  const {
-    EntitySchema,
-    GetEntitySchema,
-    GetAllEntitySchema,
-    PostEntitySchema,
-    PatchEntitySchema,
-    DeleteEntitySchema
-  } = generateCrudModels(entity);
-  
-  const tableName = entity.dbConfig.tableName;
+/** Build the CRUD router for one entity; it is mounted at /api/<tableName>. */
+const generateCrudRoutes = (entity: IEntity): Router => {
+  const router = Router();
+  const { CreateEntitySchema, UpdateEntitySchema, FilterEntitySchema, IdParamsSchema } = generateCrudModels(entity);
 
-  crudRouter.get(
+  router.get(
     "/",
-    validateRequest(null, GetAllEntitySchema.shape.query, null),
-    (req, res) => crudService.findAll(req, res, tableName)
+    validateRequest({ query: FilterEntitySchema }),
+    asyncHandler(async (_req, res) => {
+      const { query } = res.locals.validated;
+      handleServiceResponse(await crudService.findAll(entity, query), res);
+    }),
   );
 
-  crudRouter.get(
+  router.get(
     "/:id",
-    validateRequest(null, null, GetEntitySchema),
-    (req, res) => crudService.findById(req, res, tableName)
+    validateRequest({ params: IdParamsSchema }),
+    asyncHandler(async (_req, res) => {
+      const { params } = res.locals.validated;
+      handleServiceResponse(await crudService.findById(entity, params.id), res);
+    }),
   );
 
-  crudRouter.post(
+  router.post(
     "/",
-    validateRequest(PostEntitySchema.body.content["application/json"].schema, null, null),
-    (req, res) => crudService.create(req, res, tableName, entity)
+    validateRequest({ body: CreateEntitySchema }),
+    asyncHandler(async (_req, res) => {
+      const { body } = res.locals.validated;
+      handleServiceResponse(await crudService.create(entity, body), res);
+    }),
   );
 
-  crudRouter.patch(
+  router.patch(
     "/:id",
-    validateRequest(
-      PatchEntitySchema.body.content["application/json"].schema.partial(),
-      null,
-      GetEntitySchema
-    ),
-    (req, res) => crudService.update(req, res, tableName)
+    validateRequest({ params: IdParamsSchema, body: UpdateEntitySchema }),
+    asyncHandler(async (_req, res) => {
+      const { params, body } = res.locals.validated;
+      handleServiceResponse(await crudService.update(entity, params.id, body), res);
+    }),
   );
 
-  crudRouter.delete(
+  router.delete(
     "/:id",
-    validateRequest(null, null, GetEntitySchema),
-    (req, res) => crudService.delete(req, res, tableName)
+    validateRequest({ params: IdParamsSchema }),
+    asyncHandler(async (_req, res) => {
+      const { params } = res.locals.validated;
+      handleServiceResponse(await crudService.delete(entity, params.id), res);
+    }),
   );
+
+  return router;
 };
 
 export default generateCrudRoutes;

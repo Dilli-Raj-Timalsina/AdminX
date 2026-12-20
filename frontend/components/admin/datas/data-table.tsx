@@ -82,30 +82,21 @@ export function DataTable<TData, TValue>({
     },
   });
 
+  // Free-text filter on the second data column (the first is usually the id).
+  const dataColumns = table
+    .getAllLeafColumns()
+    .filter((column) => column.id !== "actions");
+  const filterColumn = dataColumns[1] ?? dataColumns[0];
+
   return (
     <div className="mx-10 my-2">
       <div className="flex items-center justify-between">
         <div className="flex items-center py-4">
           <Input
-            placeholder={`Filter ${
-              // @ts-ignore
-              columns[1] ? columns[1].accessorKey : column[0].accessorKey
-            }...`}
-            value={
-              (table
-                .getColumn(
-                  // @ts-ignore
-                  columns[1] ? columns[1].accessorKey : column[0].accessorKey
-                )
-                ?.getFilterValue() as string) ?? ""
-            }
+            placeholder={`Filter ${filterColumn?.id ?? ""}...`}
+            value={(filterColumn?.getFilterValue() as string) ?? ""}
             onChange={(event) =>
-              table
-                .getColumn(
-                  // @ts-ignore
-                  columns[1] ? columns[1].accessorKey : column[0].accessorKey
-                )
-                ?.setFilterValue(event.target.value)
+              filterColumn?.setFilterValue(event.target.value)
             }
             className="max-w-md md:w-72 w-44"
           />

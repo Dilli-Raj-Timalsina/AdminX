@@ -1,166 +1,117 @@
-import { type Request, type Response } from "express";
-import { Pool } from "pg";
 import { StatusCodes } from "http-status-codes";
-import { ServiceResponse } from "@/common/models/service-response";
-import { logger } from "@/server";
-import { generateTableDefinition } from "./helpers/generate-table-defination";
-import { IEntity } from "@/types/entity";
 
-const pool = new Pool({
-  user: process.env.DB_USERNAME,
-  host: process.env.DB_HOST,
-  database: process.env.DB_NAME,
-  password: process.env.DB_PASSWORD,
-  port: Number(process.env.DB_PORT),
-});
+import { ServiceResponse } from "@/common/models/service-response";
+import { pool } from "@/common/utils/db";
+import { env } from "@/common/utils/envConfig";
+import { logger } from "@/common/utils/logger";
+import { quoteIdent } from "@/common/utils/sql";
+import type { IEntity } from "@/types/entity";
+import { getPrimaryKeyField } from "./helpers/entity-utils";
+
+type Values = Record<string, unknown>;
+type PgError = Error & { code?: string; detail?: string };
+
+// https://www.postgresql.org/docs/current/errcodes-appendix.html
+const CONFLICT_CODES = new Set(["23505", "23503"]); // unique / foreign key violation
+const BAD_INPUT_CODES = new Set(["22001", "22003", "22007", "22008", "22P02", "23502", "23514"]);
+
+const tableOf = (entity: IEntity) => quoteIdent(entity.dbConfig.tableName);
+const primaryKeyOf = (entity: IEntity) => getPrimaryKeyField(entity).dbConfig.columnName;
+
+/**
+ * Keep only the entity's own columns. Request data has already been parsed by the entity's Zod
+ * schemas; this is a second line of defence so nothing else can reach the SQL text.
+ */
+const columnEntries = (entity: IEntity, data: Values, exclude?: string): Array<[string, unknown]> => {
+  const columns = new Set(entity.fields.map((field) => field.dbConfig.columnName));
+  return Object.entries(data).filter(([key, value]) => columns.has(key) && key !== exclude && value !== undefined);
+};
+
+const notFound = () => ServiceResponse.failure("Record not found", null, StatusCodes.NOT_FOUND);
+
+const toFailure = (operation: string, error: unknown) => {
+  const { code, detail, message } = error as PgError;
+  if (code && CONFLICT_CODES.has(code)) {
+    return ServiceResponse.failure(detail ?? message, null, StatusCodes.CONFLICT);
+  }
+  if (code && BAD_INPUT_CODES.has(code)) {
+    return ServiceResponse.failure(message, null, StatusCodes.BAD_REQUEST);
+  }
+  logger.error({ err: error }, `${operation} failed`);
+  return ServiceResponse.failure(
+    env.isProduction ? "Internal server error" : `${operation} failed: ${message}`,
+    null,
+    StatusCodes.INTERNAL_SERVER_ERROR,
+  );
+};
 
 export class CrudService {
-  async findAll(req: Request, res: Response, tableName: string) {
-    const query = req.query;
+  async findAll(entity: IEntity, filters: Values) {
+    const entries = columnEntries(entity, filters);
+    const where = entries.map(([column], i) => `${quoteIdent(column)} = $${i + 1}`);
+    const sql = `SELECT * FROM ${tableOf(entity)}${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
     try {
-         const tableCheckQuery = `
-        SELECT EXISTS (
-          SELECT FROM information_schema.tables 
-          WHERE table_name = $1
-        )
-      `;
-      const tableExistsResult = await pool.query(tableCheckQuery, [tableName]);
-      const tableExists = tableExistsResult.rows[0].exists;
-
-      if (!tableExists) {
-        return res
-          .status(StatusCodes.NOT_FOUND)
-          .json(ServiceResponse.failure("Table not found", null));
-      }
-      let sqlQuery = `SELECT * FROM ${tableName}`;
-      const queryParams: any[] = [];
-      if (Object.keys(query).length > 0) {
-        const whereClauses = Object.keys(query).map((key, index) => {
-          queryParams.push(query[key]);
-          return `${key} = $${index + 1}`;
-        });
-        sqlQuery += ` WHERE ${whereClauses.join(" AND ")}`;
-      }
-
-      const result = await pool.query(sqlQuery, queryParams);
-      return res.json(ServiceResponse.success("Records found", result.rows));
+      const { rows } = await pool.query(
+        sql,
+        entries.map(([, value]) => value),
+      );
+      return ServiceResponse.success("Records found", rows);
     } catch (error) {
-      logger.error(`Error in findAll: ${(error as Error).message}`);
-      return res
-        .status(StatusCodes.INTERNAL_SERVER_ERROR)
-        .json(ServiceResponse.failure(`Error in findAll: ${(error as Error).message}`, null));
+      return toFailure("findAll", error);
     }
   }
 
-  async findById(req: Request, res: Response, tableName: string) {
-    const { id } = req.params;
+  async findById(entity: IEntity, id: unknown) {
+    const sql = `SELECT * FROM ${tableOf(entity)} WHERE ${quoteIdent(primaryKeyOf(entity))} = $1`;
     try {
-      const result = await pool.query(
-        `SELECT * FROM ${tableName} WHERE id = $1`,
-        [id]
-      );
-      if (result.rows.length === 0) {
-        return res
-          .status(StatusCodes.NOT_FOUND)
-          .json(ServiceResponse.failure("Record not found", null));
-      }
-      return res.json(ServiceResponse.success("Record found", result.rows[0]));
+      const { rows } = await pool.query(sql, [id]);
+      return rows.length ? ServiceResponse.success("Record found", rows[0]) : notFound();
     } catch (error) {
-      logger.error(`Error in findById: ${(error as Error).message}`);
-      return res
-        .status(StatusCodes.INTERNAL_SERVER_ERROR)
-        .json(ServiceResponse.failure(`Error in findById: ${(error as Error).message}`, null));
+      return toFailure("findById", error);
     }
   }
 
-  async create(req: Request, res: Response, tableName: string, entity: IEntity) {
-    const data = req.body;
+  async create(entity: IEntity, data: Values) {
+    const entries = columnEntries(entity, data);
+    const sql = entries.length
+      ? `INSERT INTO ${tableOf(entity)} (${entries.map(([column]) => quoteIdent(column)).join(", ")}) VALUES (${entries
+          .map((_, i) => `$${i + 1}`)
+          .join(", ")}) RETURNING *`
+      : `INSERT INTO ${tableOf(entity)} DEFAULT VALUES RETURNING *`;
     try {
-      const tableCheckQuery = `
-        SELECT EXISTS (
-          SELECT FROM information_schema.tables 
-          WHERE table_name = $1
-        )
-      `;
-      const tableExistsResult = await pool.query(tableCheckQuery, [tableName]);
-      const tableExists = tableExistsResult.rows[0].exists;
-
-      if (!tableExists) {
-        const createTableQuery = generateTableDefinition(entity);
-        await pool.query(createTableQuery);
-      }
-
-      const columns = Object.keys(data);
-      const values = Object.values(data);
-      const placeholders = values.map((_, i) => `$${i + 1}`).join(", ");
-
-      const result = await pool.query(
-        `INSERT INTO ${tableName} (${columns.join(
-          ", "
-        )}) VALUES (${placeholders}) RETURNING *`,
-        values
+      const { rows } = await pool.query(
+        sql,
+        entries.map(([, value]) => value),
       );
-      return res
-        .status(StatusCodes.CREATED)
-        .json(ServiceResponse.success("Record created", result));
+      return ServiceResponse.success("Record created", rows[0], StatusCodes.CREATED);
     } catch (error) {
-      logger.error(`Error in create: ${(error as Error).message}`);
-      return res
-        .status(StatusCodes.INTERNAL_SERVER_ERROR)
-        .json(ServiceResponse.failure(`Error in create: ${(error as Error).message}`, null));
+      return toFailure("create", error);
     }
   }
 
-  async update(req: Request, res: Response, tableName: string) {
-    const { id } = req.params;
-    const data = req.body;
+  async update(entity: IEntity, id: unknown, data: Values) {
+    const primaryKey = primaryKeyOf(entity);
+    const entries = columnEntries(entity, data, primaryKey);
+    if (entries.length === 0) {
+      return ServiceResponse.failure("Provide at least one field to update", null, StatusCodes.BAD_REQUEST);
+    }
+    const assignments = entries.map(([column], i) => `${quoteIdent(column)} = $${i + 1}`).join(", ");
+    const sql = `UPDATE ${tableOf(entity)} SET ${assignments} WHERE ${quoteIdent(primaryKey)} = $${entries.length + 1} RETURNING *`;
     try {
-      const setClause = Object.keys(data)
-        .map((key, i) => `${key} = $${i + 1}`)
-        .join(", ");
-      const values = [...Object.values(data), id];
-
-      const result = await pool.query(
-        `UPDATE ${tableName} SET ${setClause} WHERE id = $${values.length} RETURNING *`,
-        values
-      );
-
-      if (result.rows.length === 0) {
-        return res
-          .status(StatusCodes.NOT_FOUND)
-          .json(ServiceResponse.failure("Record not found", null));
-      }
-      console.log('res success')
-      return res.json(
-        ServiceResponse.success("Record updated", result.rows[0])
-      );
+      const { rows } = await pool.query(sql, [...entries.map(([, value]) => value), id]);
+      return rows.length ? ServiceResponse.success("Record updated", rows[0]) : notFound();
     } catch (error) {
-      logger.error(`Error in update: ${(error as Error).message}`);
-      return res
-        .status(StatusCodes.INTERNAL_SERVER_ERROR)
-        .json(ServiceResponse.failure(`Error in update: ${(error as Error).message}`, null));
+      return toFailure("update", error);
     }
   }
 
-  async delete(req: Request, res: Response, tableName: string) {
-    const { id } = req.params;
+  async delete(entity: IEntity, id: unknown) {
+    const sql = `DELETE FROM ${tableOf(entity)} WHERE ${quoteIdent(primaryKeyOf(entity))} = $1 RETURNING *`;
     try {
-    
-      const result = await pool.query(
-        `DELETE FROM ${tableName} WHERE id = $1 RETURNING *`,
-        [id]
-      );
-      if (result.rows.length === 0) {
-        return res
-          .status(StatusCodes.NOT_FOUND)
-          .json(ServiceResponse.failure("Record not found", null));
-      }
-      return res.json(ServiceResponse.success("Record deleted", null));
+      const { rows } = await pool.query(sql, [id]);
+      return rows.length ? ServiceResponse.success("Record deleted", null) : notFound();
     } catch (error) {
-      logger.error(`Error in delete: ${(error as Error).message}`);
-      return res
-        .status(StatusCodes.INTERNAL_SERVER_ERROR)
-        .json(ServiceResponse.failure(`Error in delete: ${(error as Error).message}`, null));
+      return toFailure("delete", error);
     }
   }
 }

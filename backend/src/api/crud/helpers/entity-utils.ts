@@ -1,0 +1,51 @@
+import { quoteIdent } from "@/common/utils/sql";
+import type { IDbColumnType, IEntity, IEntityField } from "@/types/entity";
+
+export type EntityField = IEntityField<IDbColumnType>;
+
+/** Every entity needs a field with key "id"; it becomes the table's primary key and the `:id` route param. */
+export const getPrimaryKeyField = (entity: IEntity): EntityField => {
+  const field = entity.fields.find((f) => f.key === "id");
+  if (!field) {
+    throw new Error(`Entity "${entity.key}" must define a field with key "id" (its primary key)`);
+  }
+  return field;
+};
+
+/** Postgres fills in uuid (gen_random_uuid) and integer (identity) primary keys, so clients may omit them. */
+export const hasGeneratedPrimaryKey = (field: EntityField): boolean =>
+  field.dbConfig.type === "uuid" || field.dbConfig.type === "integer" || field.dbConfig.type === "smallint";
+
+/** Index definitions may name fields by key or by column name. */
+export const resolveColumnName = (entity: IEntity, name: string): string => {
+  const field = entity.fields.find((f) => f.key === name || f.dbConfig.columnName === name);
+  if (!field) {
+    throw new Error(`Entity "${entity.key}" has an index on unknown field "${name}"`);
+  }
+  return field.dbConfig.columnName;
+};
+
+/** Fail fast at boot on definitions that would otherwise break at request time. */
+export const assertValidEntities = (entities: IEntity[]): void => {
+  const tableNames = new Set<string>();
+  for (const entity of entities) {
+    const { tableName } = entity.dbConfig;
+    quoteIdent(tableName);
+    if (tableNames.has(tableName)) {
+      throw new Error(`Two entities use the table name "${tableName}"`);
+    }
+    tableNames.add(tableName);
+
+    getPrimaryKeyField(entity);
+
+    const columnNames = new Set<string>();
+    for (const field of entity.fields) {
+      const { columnName } = field.dbConfig;
+      quoteIdent(columnName);
+      if (columnNames.has(columnName)) {
+        throw new Error(`Entity "${entity.key}" has two fields using the column "${columnName}"`);
+      }
+      columnNames.add(columnName);
+    }
+  }
+};

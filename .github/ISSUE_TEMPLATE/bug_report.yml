@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in AdminX doesn't work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please check the [open issues](https://github.com/Dilli-Raj-Timalsina/AdminX/issues) first.
+
+        **Security problems don't belong here.** Report them privately as described in [SECURITY.md](https://github.com/Dilli-Raj-Timalsina/AdminX/blob/main/SECURITY.md).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Generated API (backend)
+        - Admin panel (frontend)
+        - Table generation (database)
+        - Tooling, CI or docs
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the problem. Include the entity definition if it matters.
+      placeholder: |
+        1. Define an entity with ...
+        2. Run `pnpm dev`
+        3. Send POST /api/... with ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and responses
+      description: Error messages, API responses or browser console output. This is formatted as code automatically.
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      placeholder: main at abc1234
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Node.js version (`node -v`), Postgres version, and browser if relevant.
+      placeholder: macOS 15, Node 24.1, Postgres 17 (Docker), Chrome 131

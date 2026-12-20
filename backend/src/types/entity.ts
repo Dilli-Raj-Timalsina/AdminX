@@ -12,29 +12,28 @@ export type IDbColumnType =
   | "jsonb"
   | "uuid";
 
-type IEntityInputFieldType<ColType extends IDbColumnType> =
-  ColType extends "boolean"
-    ? "checkbox"
-    : ColType extends "char" | "varchar"
+type IEntityInputFieldType<ColType extends IDbColumnType> = ColType extends "boolean"
+  ? "checkbox"
+  : ColType extends "char" | "varchar"
     ? "text"
     : ColType extends "text"
-    ? "textarea"
-    : ColType extends "smallint" | "integer" | "float"
-    ? "number"
-    : ColType extends "date" | "timestamp" | "timestamptz"
-    ? "date"
-    : ColType extends "jsonb"
-    ? "json"
-    : ColType extends "uuid"
-    ? "uuid"
-    : ColType extends "select"
-    ? "select"
-    : never;
+      ? "textarea"
+      : ColType extends "smallint" | "integer" | "float"
+        ? "number"
+        : ColType extends "date" | "timestamp" | "timestamptz"
+          ? "date"
+          : ColType extends "jsonb"
+            ? "json"
+            : ColType extends "uuid"
+              ? "uuid"
+              : ColType extends "select"
+                ? "select"
+                : never;
 
 export interface IEntityField<
   ColType extends IDbColumnType,
   InputType extends IEntityInputFieldType<ColType> = IEntityInputFieldType<ColType>,
-  OtherInputType = "select" | "multi-select" | InputType
+  OtherInputType = "select" | "multi-select" | InputType,
 > {
   key: string;
 

@@ -1,9 +1,10 @@
 "use server";
 
 import { revalidateTag } from "next/cache";
-import axios, { type AxiosError } from "axios";
+import axios from "axios";
+import { type ActionResult, toActionError } from "@/lib/action-error";
 
-export const createEntity = async (entity_name: string, data: any) => {
+export const createEntity = async (entity_name: string, data: any): Promise<ActionResult> => {
   try {
     const res = await axios({
       method: "POST",
@@ -18,12 +19,7 @@ export const createEntity = async (entity_name: string, data: any) => {
       data: res.data,
       status: res.status,
     };
-  } catch (error: AxiosError | any) {
-    return {
-      error: error?.response?.data?.message || {
-        message: "An error occurred!",
-      },
-      status: error?.response?.data?.statusCode || 500,
-    };
+  } catch (error) {
+    return toActionError(error);
   }
 };

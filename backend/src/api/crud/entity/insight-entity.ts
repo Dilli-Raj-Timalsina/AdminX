@@ -1,4 +1,4 @@
-import { IEntity } from "@/types/entity";
+import type { IEntity } from "@/types/entity";
 
 export const InsightEntity: IEntity = {
   key: "insights",
@@ -26,7 +26,7 @@ export const InsightEntity: IEntity = {
       inputOptions: {
         type: "text",
         label: "ID",
-        readOnly: false,
+        readOnly: true,
       },
     },
     {
@@ -71,7 +71,7 @@ export const InsightEntity: IEntity = {
       inputOptions: {
         type: "text",
         label: "Created By",
-          readOnly: false,
+        readOnly: false,
       },
     },
     {

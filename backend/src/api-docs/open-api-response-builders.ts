@@ -3,11 +3,7 @@ import type { z } from "zod";
 
 import { ServiceResponseSchema } from "@/common/models/service-response";
 
-export function createApiResponse(
-  schema: z.ZodTypeAny,
-  description: string,
-  statusCode = StatusCodes.OK
-) {
+export function createApiResponse(schema: z.ZodTypeAny, description: string, statusCode = StatusCodes.OK) {
   return {
     [statusCode]: {
       description,

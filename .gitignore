@@ -1,0 +1,4 @@
+# Per-app ignores (env files, build output) live in backend/.gitignore and frontend/.gitignore.
+node_modules/
+.DS_Store
+coverage/

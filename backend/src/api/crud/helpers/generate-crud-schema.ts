@@ -1,71 +1,161 @@
-import { IEntity, IDbColumnType } from "@/types/entity";
 import { z } from "zod";
 
-export const generateCrudSchema = (entity: IEntity): z.ZodObject<any> => {
-  const { fields } = entity;
+import type { IEntity } from "@/types/entity";
+import { type EntityField, getPrimaryKeyField, hasGeneratedPrimaryKey } from "./entity-utils";
 
-  const fieldSchemas = fields.reduce((acc, field) => {
-    const { dbConfig, inputOptions } = field;
-    let fieldSchema = mapFieldTypeToZod(
-      dbConfig.type,
-      dbConfig.nullable,
-      inputOptions?.required
-    );
+type Shape = Record<string, z.ZodTypeAny>;
 
-    acc[field.dbConfig.columnName] = fieldSchema;
-    return acc;
-  }, {} as Record<string, z.ZodTypeAny>);
+const STRING_TYPES = new Set(["char", "varchar", "text"]);
 
-  return z.object(fieldSchemas);
-};
+const dateString = () => z.string().refine((value) => !Number.isNaN(Date.parse(value)), { message: "Invalid date" });
 
-const mapFieldTypeToZod = (
-  type: IDbColumnType,
-  nullable?: boolean,
-  required?: boolean
-): z.ZodTypeAny => {
-  let schema: z.ZodTypeAny;
+/** The Zod type of a column value as it appears in a JSON request body. */
+const valueSchema = (field: EntityField): z.ZodTypeAny => {
+  const { type } = field.dbConfig;
+  const options = field.inputOptions.selectOptions;
+  if (field.inputOptions.type === "select" && options?.length && STRING_TYPES.has(type)) {
+    return z.enum(options.map((option) => option.value) as [string, ...string[]]);
+  }
+
   switch (type) {
-    case "varchar":
     case "char":
-      schema = z.string();
-      break;
+      return z.string().max(1);
+    case "varchar":
+      return z.string().max(255);
     case "text":
-      schema = z.string();
-      break;
-    case "jsonb":
-      schema = z.any().transform((val) => JSON.stringify(val));
-      break;
+      return z.string();
     case "smallint":
+      return z.number().int().min(-32_768).max(32_767);
     case "integer":
+      return z.number().int().min(-2_147_483_648).max(2_147_483_647);
     case "float":
-      schema = z.number();
-      break;
+      return z.number();
     case "boolean":
-      schema = z.boolean();
-      break;
+      return z.boolean();
     case "date":
     case "timestamp":
     case "timestamptz":
-      schema = z.string().refine((val) => !isNaN(Date.parse(val)), {
-        message: "invalid date format",
-      });
-      break;
+      return dateString();
     case "uuid":
-      schema = z.string();
-      break;
+      return z.string().uuid();
+    case "jsonb":
+      // node-postgres turns JS arrays into Postgres array literals, so send JSON text instead.
+      return z
+        .unknown()
+        .refine((value) => value !== undefined, { message: "Required" })
+        .transform((value) => JSON.stringify(value));
     default:
       throw new Error(`unsupported type: ${type}`);
   }
+};
 
-  return schema.refine(
-    (val) => {
-      if (!nullable && (val === null || val === undefined)) return false;
-      if (required && val === "") return false;
-      return true;
-    },
-    {
-      message: "value validation failed",
-    }
+/** A column value in a create/update body, with the field's required/saveOptions rules applied. */
+const inputSchema = (field: EntityField): z.ZodTypeAny => {
+  let schema = valueSchema(field);
+
+  const { label, required } = field.inputOptions;
+  if (required && schema instanceof z.ZodString) {
+    schema = schema.min(1, { message: `${label} is required` });
+  }
+
+  const { trim, validate, transform } = field.saveOptions ?? {};
+  if (trim) {
+    schema = z.preprocess((value) => (typeof value === "string" ? value.trim() : value), schema);
+  }
+  if (validate) {
+    schema = schema.superRefine((value, ctx) => {
+      let error: string | undefined;
+      try {
+        error = validate(value)?.error;
+      } catch {
+        error = "Invalid value";
+      }
+      if (error) ctx.addIssue({ code: z.ZodIssueCode.custom, message: error });
+    });
+  }
+  if (transform) {
+    schema = schema.transform((value) => transform(value));
+  }
+  if (field.dbConfig.nullable) {
+    schema = schema.nullable().optional();
+  }
+  return schema;
+};
+
+/** A filter value from the query string, where everything arrives as text. */
+const queryValueSchema = (field: EntityField): z.ZodTypeAny | null => {
+  switch (field.dbConfig.type) {
+    case "boolean":
+      return z.enum(["true", "false"]).transform((value) => value === "true");
+    case "smallint":
+    case "integer":
+      return z
+        .string()
+        .regex(/^-?\d+$/, "Expected an integer")
+        .transform(Number);
+    case "float":
+      return z
+        .string()
+        .refine((value) => value.trim() !== "" && Number.isFinite(Number(value)), "Expected a number")
+        .transform(Number);
+    case "uuid":
+      return z.string().uuid();
+    case "date":
+    case "timestamp":
+    case "timestamptz":
+      return dateString();
+    case "jsonb":
+      return null; // not filterable by plain equality
+    default:
+      return z.string();
+  }
+};
+
+/** Shape of a stored row, used for response documentation. */
+export const generateEntitySchema = (entity: IEntity) => {
+  const shape: Shape = {};
+  for (const field of entity.fields) {
+    const schema = field.dbConfig.type === "jsonb" ? z.unknown() : valueSchema(field);
+    shape[field.dbConfig.columnName] = field.dbConfig.nullable ? schema.nullable() : schema;
+  }
+  return z.object(shape);
+};
+
+/**
+ * POST body. Keys that aren't entity columns are stripped when parsing.
+ * A uuid or integer primary key is optional because Postgres generates it.
+ */
+export const generateCreateSchema = (entity: IEntity) => {
+  const primaryKey = getPrimaryKeyField(entity);
+  const shape: Shape = {};
+  for (const field of entity.fields) {
+    const schema = inputSchema(field);
+    shape[field.dbConfig.columnName] =
+      field === primaryKey && hasGeneratedPrimaryKey(field) ? schema.optional() : schema;
+  }
+  return z.object(shape);
+};
+
+/** PATCH body: any subset of the create fields. The primary key can't be changed. */
+export const generateUpdateSchema = (entity: IEntity) => {
+  const primaryKey = getPrimaryKeyField(entity).dbConfig.columnName;
+  const shape: Shape = Object.fromEntries(
+    Object.entries(generateCreateSchema(entity).shape).filter(([column]) => column !== primaryKey),
   );
+  return z
+    .object(shape)
+    .partial()
+    .refine((data) => Object.values(data).some((value) => value !== undefined), {
+      message: "Provide at least one field to update",
+    });
+};
+
+/** GET list query: equality filters on columns. Unknown keys are rejected so typos don't silently match everything. */
+export const generateFilterSchema = (entity: IEntity) => {
+  const shape: Shape = {};
+  for (const field of entity.fields) {
+    const schema = queryValueSchema(field);
+    if (schema) shape[field.dbConfig.columnName] = schema.optional();
+  }
+  return z.object(shape).strict();
 };

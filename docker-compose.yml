@@ -1,0 +1,23 @@
+name: adminx
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: adminx
+      POSTGRES_PASSWORD: adminx
+      POSTGRES_DB: adminx
+    ports:
+      # Host port defaults to 5433 so it doesn't collide with a locally installed Postgres on 5432.
+      - "${ADMINX_DB_PORT:-5433}:5432"
+    volumes:
+      - adminx-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U adminx -d adminx"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  adminx-pgdata:
