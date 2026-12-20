@@ -1,0 +1,45 @@
+{
+  "name": "create-adminx",
+  "version": "0.3.1",
+  "description": "Create an AdminX project: define your data model once and get Postgres tables, a validated REST API, OpenAPI docs, an admin panel and MCP tools.",
+  "keywords": [
+    "adminx",
+    "create",
+    "scaffold",
+    "express",
+    "api-generator",
+    "crud",
+    "rest-api",
+    "postgres",
+    "openapi",
+    "admin-panel",
+    "mcp"
+  ],
+  "homepage": "https://github.com/Dilli-Raj-Timalsina/AdminX#readme",
+  "bugs": {
+    "url": "https://github.com/Dilli-Raj-Timalsina/AdminX/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dilli-Raj-Timalsina/AdminX.git",
+    "directory": "create-adminx"
+  },
+  "license": "MIT",
+  "author": "Dilli Raj Timalsina",
+  "type": "module",
+  "bin": {
+    "create-adminx": "index.js"
+  },
+  "files": [
+    "index.js",
+    "template"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "pack-template": "node scripts/pack-template.mjs",
+    "prepack": "node scripts/pack-template.mjs",
+    "test": "node scripts/pack-template.mjs && node --test \"test/*.test.mjs\""
+  }
+}

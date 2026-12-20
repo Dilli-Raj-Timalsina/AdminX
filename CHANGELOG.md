@@ -6,16 +6,29 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Added
 
+- `npm create adminx@latest my-app` creates a new AdminX project: it copies the app, names it after the folder, writes `backend/.env`, runs `git init` and `pnpm install`. The [create-adminx](https://www.npmjs.com/package/create-adminx) package ([source](create-adminx/)) is packed from this repository, so each version creates the matching AdminX release.
+- The backend logs each HTTP request with pino-http: method, URL, status and response time, with the `authorization` and `cookie` headers redacted. Each response carries an `X-Request-Id` header, which reuses the request's own `X-Request-Id` when it sends one ([#17](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/17)).
+
+## [0.3.1] - 2026-12-20
+
+### Fixed
+
+- In the MCP list and aggregate tools' `where`, a bare `null` matches NULL in JSON (`jsonb`) columns again, as it did in 0.2, such as `{ "details": null }`. 0.3.0 refused it, and needed `{ "details": { "null": true } }`, which still works.
+
+## [0.3.0] - 2026-12-20
+
+### Added
+
 - Guides to the backend and the admin panel, in `backend/README.md` and `frontend/README.md`: how each app works, file by file, and how to extend it.
-- List filters take operators: `?price[gte]=10&price[lt]=20`, `?role[in]=admin,user`, `?title[contains]=dune`, `?published_on[null]=true`, and `?formats[has]=ebook` for multi-selects. A bare value still matches exactly. The MCP `<table>_list` tools take the same operators in `where`, such as `{ "price": { "gte": 10 } }`, and `describe_entities` lists each field's operators. An operator a column doesn't take returns 400 with the ones it does ([#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36)).
+- List filters take operators: `?price[gte]=10&price[lt]=20`, `?role[in]=admin,user`, `?title[contains]=dune`, `?published_on[null]=true`, and `?formats[has]=ebook` for multi-selects. A bare value still matches exactly, and means `has` for a multi-select. The MCP `<table>_list` tools take the same operators in `where`, such as `{ "price": { "gte": 10 } }`, and `describe_entities` lists each field's operators. An operator a column doesn't take returns 400 with the ones it does ([#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36)).
 - Each entity gets an aggregate endpoint, `GET /api/<table>/aggregate`, and an MCP tool, `<table>_aggregate`: row counts, and sums, averages, minimums and maximums of columns, grouped by up to 3 columns or by a date's year, quarter, month, week or day, with the list's filters, sorting and a limit. Agents can answer "how many" and "how much" without listing rows ([#42](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/42)).
 - `/llms.txt` summarizes the API in markdown for language models: how responses, filters and aggregates work, links to the OpenAPI document and the MCP endpoint, and each entity's fields, filter operators and tools ([#28](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/28)).
-- Each operation in the OpenAPI document has an `operationId`, the name of the matching MCP tool, such as `users_list`.
-- The backend logs each HTTP request with pino-http: method, URL, status and response time, with the `authorization` and `cookie` headers redacted. Each response carries an `X-Request-Id` header, which reuses the request's own `X-Request-Id` when it sends one ([#17](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/17)).
+- Each operation in the OpenAPI document has an `operationId`, the name of the matching MCP tool, such as `users_list`. Clients generated from the document name their methods after it, so regenerating a client renames its methods.
 
 ### Changed
 
-- The API docs list a query parameter for each column filter operator, such as `price[gte]` and `role[in]`, and document numeric filters as numbers. In the MCP list tools' input schemas, each `where` column is an object of operators; a bare value is still accepted.
+- **Breaking:** in the MCP list tools' `where`, JSON (`jsonb`) columns are no longer compared with `=`. A multi-select takes a list of options and matches rows that have all of them, and a nullable JSON column matches NULL with `{ "null": true }` instead of `null`. Other JSON columns can't be filtered by value. The REST API never filtered JSON columns, so it isn't affected.
+- The API docs list a query parameter for each column filter operator, such as `price[gte]` and `role[in]`, and document numeric filters as numbers. In the MCP list tools' input schemas, each `where` column is an object of operators, and a bare value stands for `eq`, or `has` for a multi-select.
 
 ## [0.2.0] - 2026-12-20
 
@@ -84,6 +97,8 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - The entity management page failed to build.
 - API docs said "a" before names that start with a vowel, such as "Create a Insight".
 
-[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/releases/tag/v0.1.0
