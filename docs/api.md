@@ -3,13 +3,16 @@
 Each entity gets six endpoints under `/api/<tableName>`. Every request is validated against the entity's definition, and every endpoint appears in the OpenAPI docs.
 
 - Swagger UI: http://localhost:8080/api-docs
-- OpenAPI document: http://localhost:8080/api-docs/swagger.json
+- OpenAPI document: http://localhost:8080/api-docs/openapi.json (also served as `swagger.json`)
+- A static copy of both, plus a Markdown reference: `adminx generate docs`
+
+The paths here are the defaults. `api.path`, `docs.path` and the others in the [configuration](configuration.md#options) change them, and so does the path you mount AdminX at in your own app.
 
 AI agents can call the same operations as MCP tools, with the same validation: see the [MCP guide](mcp.md).
 
 ### For language models
 
-- `/llms.txt` is a markdown summary of the API in the [llms.txt](https://llmstxt.org) format: how responses, filters and aggregates work, links to the OpenAPI document and the MCP endpoint, and a table of each entity's fields with their types, whether they're required, their filter operators and their allowed values. It's built from the entity definitions at startup, so a new entity appears on its own.
+- `/llms.txt` is a markdown summary of the API in the [llms.txt](https://llmstxt.org) format: how responses, filters and aggregates work, links to the OpenAPI document and the MCP endpoint, and a table of each entity's fields with their types, whether they're required, their filter operators and their allowed values. It's built from the entity definitions, so a new entity appears on its own, and its links follow the configured paths. `llmsTxt: false` turns it off.
 - Each operation's `operationId` in the OpenAPI document is the name of the MCP tool that does the same thing: `<table>_list`, `<table>_aggregate`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`, and `health_check`. Clients generated from the document, and models given it as function definitions, use the same names as agents over MCP.
 
 ## Endpoints

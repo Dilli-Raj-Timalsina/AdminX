@@ -1,0 +1,76 @@
+name: Release
+
+# Publishes adminxjs to npm when a GitHub release is published. The release's tag must be v<version>, matching
+# "version" in packages/adminx/package.json. CONTRIBUTING.md describes the steps.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Pack and check everything, but don't publish
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # npm provenance, and trusted publishing once it's set up on npmjs.com
+
+jobs:
+  publish:
+    name: Publish adminxjs to npm
+    runs-on: ubuntu-latest
+    environment: npm
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: adminx
+          POSTGRES_PASSWORD: adminx
+          POSTGRES_DB: adminx
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U adminx -d adminx"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - name: Check that the tag matches the package version
+        if: github.event_name == 'release'
+        run: |
+          version=$(node -p "require('./packages/adminx/package.json').version")
+          if [ "${{ github.event.release.tag_name }}" != "v$version" ]; then
+            echo "::error::The release tag ${{ github.event.release.tag_name }} doesn't match the package version v$version."
+            exit 1
+          fi
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm pack:adminx
+
+      - name: Smoke test the tarball
+        run: node scripts/smoke-test.mjs dist/adminxjs-*.tgz
+        env:
+          DATABASE_URL: postgres://adminx:adminx@localhost:5432/adminx
+
+      # pnpm pack has already replaced the workspace: versions, so npm publishes the tarball as it is. A prerelease
+      # version, such as 0.3.0-beta.1, goes to the "next" tag instead of "latest".
+      - name: Publish
+        run: |
+          version=$(node -p "require('./packages/adminx/package.json').version")
+          tag=latest
+          case "$version" in *-*) tag=next ;; esac
+          npm publish dist/adminxjs-*.tgz --access public --provenance --tag "$tag" ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry-run' || '' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

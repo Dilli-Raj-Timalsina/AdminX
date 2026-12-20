@@ -2,20 +2,23 @@
 
 **Define your data model once. Get Postgres tables, a validated REST API, OpenAPI docs, an admin panel and tools for AI agents.**
 
+[![npm](https://img.shields.io/npm/v/adminxjs?logo=npm)](https://www.npmjs.com/package/adminxjs)
 [![CI](https://github.com/Dilli-Raj-Timalsina/AdminX/actions/workflows/ci.yml/badge.svg)](https://github.com/Dilli-Raj-Timalsina/AdminX/actions/workflows/ci.yml)
 [![npm: create-adminx](https://img.shields.io/npm/v/create-adminx?label=npm%20create%20adminx&logo=npm)](https://www.npmjs.com/package/create-adminx)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933?logo=nodedotjs&logoColor=white)](.nvmrc)
-[![PostgreSQL 13+](https://img.shields.io/badge/postgres-13%2B-4169E1?logo=postgresql&logoColor=white)](docs/configuration.md#development-database)
+[![PostgreSQL 13+](https://img.shields.io/badge/postgres-13%2B-4169E1?logo=postgresql&logoColor=white)](docs/configuration.md#database)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-AdminX is an API generator for the Express ecosystem. Describe each entity in TypeScript (its columns, validation rules and form inputs) and AdminX:
+AdminX is an npm package for Node.js and Postgres. Describe each entity in TypeScript (its columns, validation rules and form inputs), install AdminX in your project, and it:
 
 - creates the Postgres table, with its primary key, constraints and indexes
-- serves list, get, create, update and delete endpoints, validated with Zod and backed by parameterized SQL
-- documents every endpoint in OpenAPI, browsable in Swagger UI
-- renders a Next.js admin panel with forms and tables for each entity
+- serves list, aggregate, get, create, update and delete endpoints, validated with Zod and backed by parameterized SQL
+- documents every endpoint in OpenAPI, browsable in Swagger UI, and as Markdown with `adminx generate docs`
+- serves an admin panel with a dashboard, tables and forms for each entity
 - gives AI agents tools for every entity over [MCP](docs/mcp.md), with the same validation as the API
+
+Run it as a server with one command, or mount it in the Express app you already have.
 
 ![The AdminX admin panel listing users](docs/images/admin-panel.png)
 
@@ -24,72 +27,97 @@ AdminX is an API generator for the Express ecosystem. Describe each entity in Ty
 
 ## Quick start
 
-You need Node.js 22 or later (24 recommended, see [`.nvmrc`](.nvmrc)), pnpm (`corepack enable` provides the pinned version) and Docker.
+You need Node.js 22 or later and a Postgres database.
 
-Create a project with [create-adminx](https://www.npmjs.com/package/create-adminx), the package on npm ([source](create-adminx/)):
+Start a new project with [create-adminx](https://www.npmjs.com/package/create-adminx) ([source](create-adminx/)). It writes the config, an example entity, a Docker Compose database and an `AGENTS.md` for coding agents, then installs `adminxjs`:
 
 ```sh
 npm create adminx@latest my-app        # or: pnpm create adminx my-app
 cd my-app
-pnpm db:up                             # Postgres 17 on localhost:5433
-pnpm dev                               # API and admin panel together
+npm run db:up                          # Postgres 17 on localhost:5433, with Docker
+npm run dev                            # http://localhost:8080/admin
 ```
 
-To work on AdminX itself, clone the repository instead:
+Or add AdminX to a project you already have:
 
 ```sh
-git clone https://github.com/Dilli-Raj-Timalsina/AdminX.git
-cd AdminX
-pnpm install
-cp backend/.env.example backend/.env   # defaults match docker-compose.yml
-pnpm db:up                             # Postgres 17 on localhost:5433
-pnpm dev                               # API and admin panel together
+npm install adminxjs
+npx adminxjs init
+```
+
+`init` writes `adminx.config.ts`, an example entity in `entities/products.ts`, and a `.env` with a `DATABASE_URL` to point at your database. No database yet? Start one with Docker:
+
+```sh
+docker run -d --name adminx-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17
+```
+
+Then start AdminX. It creates the tables on startup and restarts when you change a definition:
+
+```sh
+npx adminx dev
 ```
 
 | Open | URL |
 | --- | --- |
-| Admin panel | http://localhost:3000/admin |
-| REST API | http://localhost:8080/api/users |
+| Admin panel | http://localhost:8080/admin |
+| REST API | http://localhost:8080/api/products |
 | Swagger UI | http://localhost:8080/api-docs |
 | MCP endpoint, for AI agents | http://localhost:8080/mcp |
+| API summary for language models | http://localhost:8080/llms.txt |
 | Health check | http://localhost:8080/health-check |
 
-The database uses host port 5433 so it doesn't clash with a Postgres already on 5432. To use your own Postgres, point the `DB_*` variables in `backend/.env` at it ([configuration](docs/configuration.md)).
+pnpm, Yarn and Bun work the same way, such as `pnpm add adminxjs` and then `pnpm adminx init`.
+
+## Add it to an Express app
+
+`adminx()` returns Express middleware. Mount it at the root or under any path; your own routes keep working.
+
+```ts
+import express from "express";
+import { adminx } from "adminxjs";
+import config from "./adminx.config.js";
+
+const app = express();
+app.use("/internal", adminx(config)); // /internal/api, /internal/admin, /internal/api-docs, ...
+app.listen(3000);
+```
+
+It works with Express 4 and 5, from ESM or CommonJS. Pass your app's own `pg` pool as `database` to share connections, put your authentication middleware in front of it, and turn off the parts you don't want. The [configuration reference](docs/configuration.md) lists every option.
 
 ## Define an entity
 
-An entity is a TypeScript object. This one becomes a `products` table and the endpoints under `/api/products`:
+An entity is a TypeScript object. `defineEntity` fills in what follows from the rest: table and column names in snake_case, labels, form inputs and a generated `id` primary key. This one becomes a `products` table and the endpoints under `/api/products`:
 
 ```ts
-import type { IEntity } from "./types";
+import { defineEntity } from "adminxjs";
 
-export const ProductEntity: IEntity = {
+export const products = defineEntity({
   key: "products",
-  dbConfig: { tableName: "products", timestamps: true }, // adds created_at and updated_at
-  display: { singularName: "Product", pluralName: "Products" },
+  dbConfig: { timestamps: true }, // adds created_at and updated_at
   fields: [
     {
-      key: "id",
-      dbConfig: { columnName: "id", type: "uuid" }, // generated by Postgres
-      inputOptions: { type: "uuid", label: "ID", readOnly: true },
-    },
-    {
       key: "name",
-      dbConfig: { columnName: "name", type: "varchar", unique: true },
-      inputOptions: { type: "text", label: "Name", required: true },
+      dbConfig: { type: "varchar", unique: true },
+      inputOptions: { required: true },
       saveOptions: { trim: true },
     },
-    {
-      key: "in_stock",
-      dbConfig: { columnName: "in_stock", type: "boolean" },
-      inputOptions: { type: "checkbox", label: "In stock" },
-    },
+    { key: "price", dbConfig: { type: "float" } },
+    { key: "inStock", dbConfig: { type: "boolean" } }, // the in_stock column, labelled "In stock"
   ],
-  relations: [],
-};
+});
 ```
 
-Save it as `entities/product-entity.ts`, add it to `entityList` in [`entities/index.ts`](entities/index.ts), and restart. The API and the admin panel both read it from there.
+Add it to the `entities` array in `adminx.config.ts`:
+
+```ts
+import { defineConfig } from "adminxjs";
+import { products } from "./entities/products.js";
+
+export default defineConfig({
+  entities: [products],
+  admin: { title: "Shop admin" },
+});
+```
 
 The [entity reference](docs/entities.md) covers every option, column type and validation rule.
 
@@ -107,14 +135,14 @@ The [entity reference](docs/entities.md) covers every option, column type and va
 ```sh
 curl -X POST http://localhost:8080/api/products \
   -H 'Content-Type: application/json' \
-  -d '{"name": "Desk", "in_stock": true}'
+  -d '{"name": "Desk", "price": 120, "in_stock": true}'
 ```
 
 ```json
 {
   "success": true,
   "message": "Record created",
-  "responseObject": { "id": "5b0d4c1e-…", "name": "Desk", "in_stock": true },
+  "responseObject": { "id": "5b0d4c1e-…", "name": "Desk", "price": 120, "in_stock": true },
   "statusCode": 201
 }
 ```
@@ -123,11 +151,25 @@ curl -X POST http://localhost:8080/api/products \
 
 Invalid input gets a 400 that names every problem, duplicates of unique values get a 409, and unknown ids get a 404. The [API guide](docs/api.md) has the details.
 
-Also included: Helmet security headers, CORS, rate limiting, structured logging with pino, and a database-aware health check.
+The server that `adminx dev` and `adminx start` run also sets Helmet security headers, limits the request rate and, if you configure it, allows CORS. A health check reports whether the database answers.
+
+## The CLI
+
+| Command | Does |
+| --- | --- |
+| `adminx init` | Write `adminx.config.ts`, an example entity and `.env` |
+| `adminx dev` | Run the server, and restart it when a file changes |
+| `adminx start` | Run the server, for production |
+| `adminx check` | Validate the entity definitions without a database |
+| `adminx generate openapi` | Write the OpenAPI document to `openapi.json`, for client generators |
+| `adminx generate docs` | Write a static API docs site to `api-docs/`: Swagger UI and a Markdown reference |
+| `adminx generate sql` | Print the `CREATE TABLE` statements, for your migration tool |
+
+Run `adminx --help` for the options, or read the [CLI reference](docs/cli.md).
 
 ## Use it with AI agents
 
-**Let an agent operate your data.** Every entity gets MCP tools (`products_list`, `products_aggregate`, `products_get`, `products_create`, `products_update`, `products_delete`), plus `describe_entities`. Connect Claude Code, Cursor, VS Code or any MCP client:
+**Let an agent operate your data.** Every entity gets MCP tools (`products_list`, `products_aggregate`, `products_get`, `products_create`, `products_update`, `products_delete`), plus `describe_entities`. Connect Claude Code, Cursor, VS Code or any MCP client. The admin panel's **Connect an AI client** page shows the commands for your server:
 
 ```sh
 claude mcp add --transport http adminx http://localhost:8080/mcp
@@ -135,62 +177,56 @@ claude mcp add --transport http adminx http://localhost:8080/mcp
 
 Then ask it to *"list the products that are out of stock"* or *"how many products did we add each month this year?"*. Tool calls are validated exactly like API requests, and invalid input comes back as an error the agent can correct. See the [MCP guide](docs/mcp.md).
 
-**Let an agent read your API.** `/llms.txt` summarizes the API in markdown for language models ([llms.txt](https://llmstxt.org)): every entity, its fields, filters and tools. Each operation's `operationId` in the OpenAPI document is its MCP tool's name, such as `products_list`, so generated clients and agents name operations alike.
+**Let an agent read your API.** `/llms.txt` summarizes the API in Markdown for language models ([llms.txt](https://llmstxt.org)): every entity, its fields, filters and tools. Each operation's `operationId` in the OpenAPI document is its MCP tool's name, such as `products_list`, so generated clients and agents name operations alike.
 
-**Let an agent build your API.** [`AGENTS.md`](AGENTS.md) tells coding agents how this repository works and how to add an entity. In Claude Code, one command does it end to end:
+**Let an agent build your API.** Entity definitions are typed TypeScript objects, which coding agents write reliably. In this repository, [`AGENTS.md`](AGENTS.md) tells them how, and in Claude Code one command adds an entity end to end:
 
 ```text
 /add-entity tasks with a title, a status (todo, doing or done) and a due date
 ```
 
-The agent writes the definition, registers it in `entities/index.ts` and checks the result. The backend creates the table, the endpoints, the docs, the admin pages and the MCP tools. [AdminX and AI agents](docs/ai.md) explains the direction and what's next.
-
-## Scripts
-
-Run these from the repository root.
-
-| Command | Does |
-| --- | --- |
-| `pnpm dev` | Run the API (with reload) and the admin panel together |
-| `pnpm dev:backend` / `pnpm dev:frontend` | Run one of them |
-| `pnpm check` | Lint, typecheck, test and build everything, as CI does |
-| `pnpm lint` / `pnpm typecheck` / `pnpm test` / `pnpm build` | Run a single step |
-| `pnpm db:up` / `pnpm db:down` | Start or stop the database |
-| `pnpm db:reset` | Delete the database's data and start fresh |
-
-## Project structure
-
-```text
-entities/                       entity definitions: define your models here
-  index.ts                      entityList registers them
-  types.ts                      the IEntity type
-backend/                        Express API generator
-  src/api/crud/helpers/         table DDL, Zod schemas, routes and OpenAPI paths
-  src/api/crud/crud-service.ts  parameterized SQL for each operation
-  src/api/mcp/                  the MCP server for AI agents
-frontend/                       Next.js admin panel
-  app/admin/                    admin pages
-  components/admin/             the form builder, its inputs and the data table
-docs/                           documentation
-AGENTS.md                       instructions for AI coding agents
-.claude/skills/add-entity/      the /add-entity skill for Claude Code
-docker-compose.yml              Postgres for local development
-```
+[AdminX and AI agents](docs/ai.md) explains the direction and what's next.
 
 ## Documentation
 
 - [Entity definitions](docs/entities.md): options, column types, validation, indexes
-- [Generated API](docs/api.md): endpoints, filters, responses, errors
+- [Configuration](docs/configuration.md): `adminx.config.ts`, environment variables, mounting, security
+- [CLI](docs/cli.md): every command and option
+- [Generated API](docs/api.md): endpoints, filters, aggregates, responses, errors
 - [MCP server](docs/mcp.md): connect AI agents, tools, results and security
 - [AdminX and AI agents](docs/ai.md): what agents can do today, principles and roadmap
-- [Configuration](docs/configuration.md): environment variables, ports, database, proxies
 - [Architecture](docs/architecture.md): how the pieces fit together
-- [Backend guide](backend/README.md): how the API works, file by file, and how to extend it
-- [Admin panel guide](frontend/README.md): pages, data flow, forms and tables, and how to extend them
+
+<!-- not-on-npm -->
+## Develop AdminX
+
+This repository is a pnpm workspace. To work on AdminX itself:
+
+```sh
+git clone https://github.com/Dilli-Raj-Timalsina/AdminX.git
+cd AdminX
+pnpm install
+cp playground/.env.example playground/.env   # defaults match docker-compose.yml
+pnpm db:up                                   # Postgres 17 on localhost:5433
+pnpm dev                                     # the playground API on :8080, the admin panel with hot reload on :3000
+```
+
+```text
+packages/adminx/      the adminxjs package: middleware, CLI, SQL, schemas, OpenAPI, MCP
+packages/admin-ui/    the admin panel, a Vite and React app that is built into adminxjs
+playground/           an example project that uses adminxjs, with sample entities
+create-adminx/        npm create adminx: creates a new project that uses adminxjs
+docs/                 documentation
+AGENTS.md             instructions for AI coding agents
+```
+
+`pnpm check` lints, typechecks, tests and builds everything, as CI does. The [contributing guide](CONTRIBUTING.md) explains the rest, and the [library guide](packages/adminx/GUIDE.md) and [admin panel guide](packages/admin-ui/README.md) walk through the code file by file.
+
+<!-- /not-on-npm -->
 
 ## Roadmap
 
-Next up: Zod 4, integration and browser tests, relations, migrations and authentication. On the AI side: a JSON Schema for definitions, generating entities from a description, and authenticated MCP. The [roadmap](ROADMAP.md) lists everything by milestone.
+Next up: Zod 4, relations, migrations and authentication. On the AI side: a JSON Schema for definitions, generating entities from a description, and authenticated MCP. The [roadmap](ROADMAP.md) lists everything by milestone.
 
 ## Contributing
 

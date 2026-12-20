@@ -1,0 +1,26 @@
+{
+  "name": "adminx-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "adminx dev",
+    "start": "adminx start",
+    "check": "adminx check && tsc --noEmit",
+    "docs": "adminx generate docs",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait"
+  },
+  "dependencies": {
+    "adminxjs": "set by scripts/pack-template.mjs",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.4.4"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

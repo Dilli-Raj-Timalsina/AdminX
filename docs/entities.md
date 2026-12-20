@@ -2,7 +2,8 @@
 
 An entity describes one table: its columns, how each column is validated, and how it appears in the admin panel. AdminX generates the table, the API and the admin pages from it.
 
-- [Where entities live](#where-entities-live)
+- [Defining an entity](#defining-an-entity)
+- [Defaults](#defaults)
 - [Entity options](#entity-options)
 - [Field options](#field-options)
 - [Column types](#column-types)
@@ -14,21 +15,51 @@ An entity describes one table: its columns, how each column is validated, and ho
 - [Changing an entity](#changing-an-entity)
 - [Full example](#full-example)
 
-## Where entities live
+## Defining an entity
 
-Entities live in the [`entities/`](../entities/) workspace package. The API and the admin panel both import it, so each entity is defined once.
+Write each entity with `defineEntity`, usually one file per entity, and list them in the `entities` array of `adminx.config.ts`:
 
-| File | Purpose |
-| --- | --- |
-| `entities/*-entity.ts` | One file per entity. Drives the tables, validation, routes, API docs, MCP tools and admin pages. |
-| `entities/index.ts` | Registers the entities in `entityList`. |
-| `entities/types.ts` | The `IEntity` type. |
+```ts
+// entities/products.ts
+import { defineEntity } from "adminxjs";
 
-To add an entity:
+export const products = defineEntity({
+  key: "products",
+  display: { description: "Items in the catalogue" },
+  fields: [
+    { key: "name", dbConfig: { type: "varchar", unique: true }, inputOptions: { required: true } },
+    { key: "price", dbConfig: { type: "float" } },
+  ],
+});
+```
 
-1. Create a file such as `entities/product-entity.ts` that exports an `IEntity` (see the [full example](#full-example)).
-2. Add it to `entityList` in `entities/index.ts`.
-3. Restart the backend, or let `pnpm dev` restart it when you save. The backend creates the table at startup and serves `/api/<tableName>`, and the admin panel lists the entity in its sidebar.
+```ts
+// adminx.config.ts
+import { defineConfig } from "adminxjs";
+import { products } from "./entities/products.js";
+
+export default defineConfig({ entities: [products] });
+```
+
+`adminx dev` restarts when you save either file. AdminX creates the table at startup, serves `/api/<tableName>`, and the admin panel lists the entity in its sidebar.
+
+## Defaults
+
+`defineEntity` returns a complete entity (the `IEntity` type below), filling in whatever the definition leaves out:
+
+| Left out | Becomes | Example |
+| --- | --- | --- |
+| `dbConfig.tableName` | `key` in snake_case | `blogPosts` → `blog_posts` |
+| `display.pluralName` | `key` in words | `blog_posts` → "Blog posts" |
+| `display.singularName` | the plural name without its plural ending. Set it when the guess is wrong. | "Categories" → "Category" |
+| a field with key `id` | a `uuid` primary key that Postgres generates, read-only in the admin panel | |
+| `dbConfig.columnName` | the field's `key` in snake_case | `inStock` → `in_stock` |
+| `inputOptions.label` | the field's `key` in words, with `ID`, `URL`, `ISBN` and similar in capitals | `authorId` → "Author ID" |
+| `inputOptions.type` | the input for the column type, from the [column types](#column-types) table. With `selectOptions`, `select` for text columns and `multi-select` for `jsonb`. | `boolean` → `checkbox` |
+| `inputOptions.readOnly` on a `uuid`, `integer` or `smallint` `id` | `true`, since Postgres generates it | |
+| `relations` | `[]` | |
+
+A complete `IEntity` written out in full is a valid definition too, and `defineEntity` leaves what it sets alone.
 
 ## Entity options
 
@@ -51,12 +82,12 @@ interface IEntity {
 | `dbConfig.tableName` | The Postgres table name. It's also the URL segment: `/api/<tableName>` and `/admin/<tableName>/list`. |
 | `dbConfig.indexes` | Composite indexes. See [Indexes](#indexes). |
 | `dbConfig.timestamps` | Adds `created_at` and `updated_at` columns that the database fills in. See [Timestamps](#timestamps). |
-| `display.singularName`, `display.pluralName` | Labels in the admin panel, such as "Create User" and "Users". |
-| `display.description` | Shown in the entity viewer. |
+| `display.singularName`, `display.pluralName` | Labels in the admin panel, such as "New user" and "Users", and in the API docs. |
+| `display.description` | Shown on the dashboard, in the entity viewer and in the API docs. |
 | `fields` | The columns. See [Field options](#field-options). |
 | `relations` | Declared links to other entities. Not created yet; see [Relations](#relations). |
 
-Table and column names must be plain identifiers: letters, digits and underscores, not starting with a digit, and at most 63 characters. The backend refuses to start, with a message naming the problem, if a name is invalid, two entities share a table name, two fields share a column name, or an entity has no `id` field.
+Table and column names must be plain identifiers: letters, digits and underscores, not starting with a digit, and at most 63 characters. AdminX refuses to start, and `adminx check` fails, with a message naming the problem, if a name is invalid, two entities share a table name, two fields share a column name, or an entity has no `id` field.
 
 ## Field options
 
@@ -77,11 +108,11 @@ Table and column names must be plain identifiers: letters, digits and underscore
 | `inputOptions.hidden` | Left out of admin forms. |
 | `inputOptions.selectOptions` | `{ label, value }` choices for a `select` or `multi-select` input. The API accepts only these values, and admin tables show their labels. |
 | `saveOptions.trim` | Trims string input before it's validated. |
-| `saveOptions.validate` | `(value) => ({ error: "message" })` or `undefined`. A returned error rejects the request with 400. It runs in the API and, before a form is sent, in the admin panel, so it must not depend on server-only code. |
+| `saveOptions.validate` | `(value) => ({ error: "message" })` or `undefined`. A returned error rejects the request with 400. It runs on the server, for REST and MCP requests alike, and the admin panel shows its message on the input. |
 | `saveOptions.transform` | `(value) => newValue`. Runs on the server after validation, before the value is saved. |
-| `displayOptions.format` | `(value) => display`. Formats the value in admin tables. |
+| `displayOptions.format` | Deprecated: the admin panel runs in the browser and no longer receives functions, so it has no effect. Admin tables show dates, numbers, booleans and select labels in a readable form on their own. |
 
-The admin panel's create form and edit dialog show an input for each field, chosen by `inputOptions.type`, and check each value against the column type, `required`, `nullable` and `saveOptions.validate` before sending it. An empty input becomes `null` in a nullable column. The edit dialog shows read-only fields too, and sends only the fields that changed. When the API rejects a value, such as a duplicate, its message appears on that input.
+The admin panel's create form and edit dialog show an input for each field, chosen by `inputOptions.type`, and check each value against the column type, `required` and `nullable` before sending it. An empty input becomes `null` in a nullable column. The edit dialog shows read-only fields too, and sends only the fields that changed. When the API rejects a value, such as a duplicate, its message appears on that input.
 
 ## Column types
 
@@ -129,11 +160,15 @@ A `multi-select` input stores any number of `selectOptions` values, as a JSON ar
 },
 ```
 
-The API accepts an array of the listed values, such as `["ebook", "hardcover"]`, keeps each value once, and returns the array. An empty array is allowed unless the field has `inputOptions.required`. The admin panel shows a checkbox per option. The backend refuses to start if a `multi-select` field's column isn't `jsonb` or it has no `selectOptions`.
+The API accepts an array of the listed values, such as `["ebook", "hardcover"]`, keeps each value once, and returns the array. An empty array is allowed unless the field has `inputOptions.required`. The admin panel shows a checkbox per option. AdminX refuses to start if a `multi-select` field's column isn't `jsonb` or it has no `selectOptions`.
 
 ## Primary keys
 
-Every entity needs a field with key `id`. It becomes the table's primary key and the `:id` in `/api/<tableName>/:id`.
+Every entity has a field with key `id`, which `defineEntity` adds as a generated `uuid` if the definition has none. It becomes the table's primary key and the `:id` in `/api/<tableName>/:id`. To use another type, define the field yourself:
+
+```ts
+{ key: "id", dbConfig: { type: "integer" } }, // GENERATED BY DEFAULT AS IDENTITY, read-only in the admin panel
+```
 
 | `id` column type | Generated by Postgres | Sent by clients on create |
 | --- | --- | --- |
@@ -141,14 +176,14 @@ Every entity needs a field with key `id`. It becomes the table's primary key and
 | `integer`, `smallint` | `GENERATED BY DEFAULT AS IDENTITY` | Optional, normally omitted |
 | any other type | No | Required |
 
-PATCH can't change the primary key. Mark generated ids `readOnly: true` so the admin panel doesn't ask for them.
+PATCH can't change the primary key. `defineEntity` marks generated ids `readOnly: true` so the admin panel doesn't ask for them.
 
 ## Timestamps
 
 Set `dbConfig.timestamps: true` to record when each row was created and last changed:
 
 ```ts
-dbConfig: { tableName: "products", timestamps: true },
+dbConfig: { timestamps: true },
 ```
 
 This adds two `timestamptz` columns, `created_at` and `updated_at`, which default to `now()`. Every update sets `updated_at` to the current time. Responses include both columns, but clients can't set them: REST request bodies drop them, the MCP tools reject them, and the admin panel shows them read-only.
@@ -189,7 +224,7 @@ A request that fails validation gets a 400 listing every problem:
 Invalid input: role: Invalid enum value. Expected 'admin' | 'user' | 'guest', received 'owner'; email: Required
 ```
 
-The admin panel's forms check input before sending it, but the API's validation is the one that counts.
+The admin panel's forms check types and required values before sending them, and show the API's messages, such as those from `saveOptions.validate`, on the inputs they concern.
 
 ## Indexes
 
@@ -223,48 +258,38 @@ The types are `many-to-one`, `one-to-one`, `one-to-many` and `many-to-many`.
 
 ## Changing an entity
 
-Tables are created with `CREATE TABLE IF NOT EXISTS` and never altered, so changing a definition doesn't change a table that already exists. When a definition has columns its table lacks, the backend logs a warning at startup naming them.
+Tables are created with `CREATE TABLE IF NOT EXISTS` and never altered, so changing a definition doesn't change a table that already exists. When a definition has columns its table lacks, AdminX logs a warning at startup naming them.
 
 Until migrations exist ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)), either:
 
 - alter the table yourself, for example `ALTER TABLE products ADD COLUMN price DOUBLE PRECISION NOT NULL DEFAULT 0;`, or
-- in development, drop the table and restart the backend, or wipe the whole database with `pnpm db:reset`.
+- in development, drop the table and restart AdminX.
+
+`adminx generate sql` prints the `CREATE TABLE` statement AdminX expects, to compare with the table you have.
 
 ## Full example
 
 ```ts
-import type { IEntity } from "./types";
+import { defineEntity } from "adminxjs";
 
-export const ProductEntity: IEntity = {
+export const products = defineEntity({
   key: "products",
   dbConfig: {
-    tableName: "products",
     indexes: [{ fields: ["category", "name"], unique: true }],
     timestamps: true,
   },
-  display: {
-    singularName: "Product",
-    pluralName: "Products",
-    description: "Items in the catalogue",
-  },
+  display: { description: "Items in the catalogue" },
   fields: [
     {
-      key: "id",
-      dbConfig: { columnName: "id", type: "uuid" },
-      inputOptions: { type: "uuid", label: "ID", readOnly: true },
-    },
-    {
       key: "name",
-      dbConfig: { columnName: "name", type: "varchar" },
-      inputOptions: { type: "text", label: "Name", required: true },
+      dbConfig: { type: "varchar" },
+      inputOptions: { required: true },
       saveOptions: { trim: true },
     },
     {
       key: "category",
-      dbConfig: { columnName: "category", type: "varchar", indexed: true },
+      dbConfig: { type: "varchar", indexed: true },
       inputOptions: {
-        type: "select",
-        label: "Category",
         selectOptions: [
           { label: "Furniture", value: "furniture" },
           { label: "Lighting", value: "lighting" },
@@ -273,25 +298,21 @@ export const ProductEntity: IEntity = {
     },
     {
       key: "price",
-      dbConfig: { columnName: "price", type: "float" },
-      inputOptions: { type: "number", label: "Price" },
+      dbConfig: { type: "float" },
       saveOptions: {
         validate: (value) => (value < 0 ? { error: "Price can't be negative" } : undefined),
       },
     },
     {
       key: "description",
-      dbConfig: { columnName: "description", type: "text", nullable: true },
-      inputOptions: { type: "textarea", label: "Description" },
+      dbConfig: { type: "text", nullable: true },
     },
     {
-      key: "in_stock",
-      dbConfig: { columnName: "in_stock", type: "boolean" },
-      inputOptions: { type: "checkbox", label: "In stock" },
+      key: "inStock",
+      dbConfig: { type: "boolean" },
     },
   ],
-  relations: [],
-};
+});
 ```
 
 At startup, this creates:

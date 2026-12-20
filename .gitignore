@@ -1,4 +1,6 @@
-# Per-app ignores (env files, build output) live in backend/.gitignore and frontend/.gitignore.
+# Per-package ignores (env files, build output) live in each package's .gitignore.
 node_modules/
 .DS_Store
 coverage/
+# pnpm pack:adminx
+/dist/

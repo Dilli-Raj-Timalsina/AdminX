@@ -1,52 +1,59 @@
 # Architecture
 
-AdminX is a pnpm workspace with two apps and the entity definitions they share:
+AdminX is a library, [`adminxjs`](../packages/adminx/), that turns entity definitions into tables, validation schemas, routes, OpenAPI docs, an admin panel and MCP tools. This repository is a pnpm workspace with three parts, plus the project generator:
 
-- **[`entities/`](../entities/)**: the entity definitions and their `IEntity` type, a TypeScript package that both apps import
-- **[`backend/`](../backend/)**: an Express API that turns entity definitions into tables, validation schemas, routes, OpenAPI docs and MCP tools
-- **[`frontend/`](../frontend/)**: a Next.js admin panel that renders forms and tables from the same definitions
+- **[`packages/adminx/`](../packages/adminx/)**: the `adminxjs` package: the `adminx()` middleware, the `adminx` CLI, and everything they generate from definitions
+- **[`packages/admin-ui/`](../packages/admin-ui/)**: the admin panel, a Vite and React app. Its build is copied into `adminxjs` and served by it, so it isn't published on its own.
+- **[`playground/`](../playground/)**: a project that uses `adminxjs` the way any project would, with sample entities, for developing AdminX
+- **[`create-adminx/`](../create-adminx/)**: `npm create adminx`, which creates a new project that depends on `adminxjs`. It's published on its own and isn't part of the workspace.
 
 ```mermaid
 flowchart LR
-  defs["Entity definitions<br/>entities/"] --> startup
-  defs --> panel
+  config["adminx.config.ts<br/>entity definitions"] --> mw
 
-  subgraph api["Express API (backend)"]
-    startup["Startup:<br/>validate entities,<br/>create tables and indexes"]
-    routes["Generated routes<br/>/api/&lt;table&gt;"]
-    docs["OpenAPI and Swagger UI<br/>/api-docs"]
+  subgraph app["Your Express app, or adminx start"]
+    mw["adminx(config)"]
+    routes["REST API<br/>/api/&lt;table&gt;"]
+    docs["OpenAPI, Swagger UI<br/>and llms.txt"]
+    admin["Admin panel<br/>/admin"]
     mcp["MCP tools<br/>/mcp"]
+    mw --> routes & docs & admin & mcp
   end
 
-  startup --> db[(Postgres)]
-  routes --> db
+  routes --> db[(Postgres)]
   mcp --> db
   agent((AI agent)) -- MCP --> mcp
-  panel["Admin panel (Next.js)<br/>server actions"] -- HTTP --> routes
-  browser((Browser)) --> panel
+  browser((Browser)) --> admin
+  admin -- fetch --> routes
   browser --> docs
 ```
 
 ## Startup
 
-[`backend/src/index.ts`](../backend/src/index.ts) boots the API in three steps:
+`adminx(config)` does the work that needs no database at once, and the rest on the first request:
 
-1. **Check the definitions.** `assertValidEntities` runs when `server.ts` loads. It rejects invalid table or column names, duplicate tables or columns, and entities without an `id` field.
-2. **Prepare the tables.** `syncEntityTables` runs `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` for every entity, then compares each table's columns with its definition and warns about missing ones. If Postgres can't be reached, the process exits with a hint to run `pnpm db:up`.
-3. **Listen.** On SIGINT or SIGTERM the server ends open MCP streams, stops accepting connections and closes the database pool.
+1. **Resolve and check the definitions.** [`resolveConfig`](../packages/adminx/src/config.ts) fills in each entity's defaults with [`resolveEntity`](../packages/adminx/src/entities/define.ts), checks the paths, and runs `assertValidEntities`, which rejects invalid table or column names, duplicate tables or columns, and entities without an `id` field. A bad definition throws here, before the app starts listening. `adminx check` runs the same step on its own.
+2. **Build what doesn't change.** The database pool (or the pool you passed), the `CrudService`, the OpenAPI document and the routers are built once.
+3. **Prepare the tables, on first use.** `ready()` runs `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` for every entity, then compares each table's columns with its definition and warns about missing ones. Requests to the API and the MCP endpoint wait for it. If Postgres can't be reached they get a 503, and the next request tries again. `adminx start` and `startServer()` call `ready()` before listening, so they fail at once instead.
+
+`close()` ends open MCP streams and the pool AdminX opened. A pool you passed in stays open.
+
+## The CLI
+
+[`packages/adminx/src/cli/`](../packages/adminx/src/cli/) is the `adminx` command. It loads `.env` with Node's `process.loadEnvFile`, then `adminx.config.ts` with [jiti](https://github.com/unjs/jiti), so TypeScript config and entity files need no build step. `start` runs [`startServer`](../packages/adminx/src/server.ts), which wraps the middleware in an Express app with Helmet, a rate limit and optional CORS. `dev` runs `start` in a child process and restarts it when a file changes. The `generate` commands call the same generators as the middleware, without a database.
 
 ## Request lifecycle
 
 ```mermaid
 sequenceDiagram
   participant C as Client
-  participant M as Middleware
+  participant R as adminx() router
   participant V as validateRequest
   participant S as CrudService
   participant P as Postgres
-  C->>M: PATCH /api/users/:id
-  M->>M: CORS, Helmet, rate limit, JSON body
-  M->>V: router for the users entity
+  C->>R: PATCH /api/users/:id
+  R->>R: wait for the tables, parse the JSON body
+  R->>V: router for the users entity
   V->>V: parse params, query and body with Zod
   alt invalid input
     V-->>C: 400 listing every problem
@@ -58,64 +65,64 @@ sequenceDiagram
   end
 ```
 
-- **Middleware** ([`server.ts`](../backend/src/server.ts)): CORS from `CORS_ORIGIN`, Helmet, the rate limiter, then JSON and form body parsing. The MCP endpoint is mounted before the body parsers because it reads request bodies itself.
-- **Routes** ([`generate-crud-routes.ts`](../backend/src/api/crud/helpers/generate-crud-routes.ts)): one Express router per entity, mounted at `/api/<tableName>`.
-- **Validation** ([`http-handler.ts`](../backend/src/common/utils/http-handler.ts)): `validateRequest` parses each part of the request with the entity's Zod schemas and stores the result in `res.locals.validated`. Handlers read only from there, never from `req.body` or `req.query`.
-- **Service** ([`crud-service.ts`](../backend/src/api/crud/crud-service.ts)): builds the SQL, runs it on the shared `pg` pool and returns a `ServiceResponse`. Postgres errors become HTTP statuses: unique and foreign key violations are 409, invalid values 400, and anything else 500.
-- **Errors** ([`error-handler.ts`](../backend/src/common/middleware/error-handler.ts)): unknown routes get a JSON 404, and uncaught errors become JSON responses that hide details for 5xx statuses.
+- **The router** ([`adminx.ts`](../packages/adminx/src/adminx.ts)): mounts the MCP endpoint first, because it reads request bodies itself, then the API with its own JSON body parser, the health check, the docs, llms.txt and the admin panel. Each is skipped when it's turned off. Requests that match none of them go on to the app's next handler.
+- **Routes** ([`crud-routes.ts`](../packages/adminx/src/http/crud-routes.ts)): one Express router per entity, mounted at `<api path>/<tableName>`.
+- **Validation** ([`http-handler.ts`](../packages/adminx/src/http/http-handler.ts)): `validateRequest` parses each part of the request with the entity's Zod schemas and stores the result in `res.locals.validated`. Handlers read only from there, never from `req.body` or `req.query`. It parses the query string itself ([`query.ts`](../packages/adminx/src/http/query.ts)), so filters such as `price[gte]=10` read the same whatever query parser the host app uses.
+- **Service** ([`crud-service.ts`](../packages/adminx/src/core/crud-service.ts)): builds the SQL, runs it on the database it was given and returns a `ServiceResponse`. Postgres errors become HTTP statuses: unique and foreign key violations are 409, invalid values 400, and anything else 500.
+- **Errors** ([`error-handler.ts`](../packages/adminx/src/http/error-handler.ts)): unknown paths under the API get a JSON 404, and errors in AdminX's routes become JSON responses that hide details for 5xx statuses.
 
 ## MCP endpoint
 
-[`backend/src/api/mcp/`](../backend/src/api/mcp/) serves the [MCP server](mcp.md) at `/mcp`. It builds six tools per entity from the same generators as the routes, and each tool calls `CrudService`:
+[`packages/adminx/src/mcp/`](../packages/adminx/src/mcp/) serves the [MCP server](mcp.md). It builds six tools per entity from the same generators as the routes, and each tool calls `CrudService`:
 
 - Tool arguments are parsed by the entity's Zod schemas, so they follow the same rules as request bodies, except that unknown fields are rejected instead of dropped.
 - Tool input schemas are converted to JSON Schema with zod-to-openapi, like the OpenAPI document.
 - Host and Origin validation run before the SDK's handler, which serves each request with a fresh server and keeps no sessions.
 
+## Admin panel
+
+The admin panel ([`packages/admin-ui/`](../packages/admin-ui/)) is a single-page React app. `pnpm build` builds it with Vite, and [`copy-assets.mjs`](../packages/adminx/scripts/copy-assets.mjs) copies the result into `adminxjs`'s `dist/admin/`.
+
+[`admin-ui.ts`](../packages/adminx/src/http/admin-ui.ts) serves it. Every page path gets `index.html` with a `<base href>` for the path it's mounted at, so deep links and any mount prefix work. The app then loads `config.json` from the same place: the title, the absolute path of each part, and the resolved entities as JSON. Functions in definitions, such as `saveOptions.validate`, don't survive JSON, so they run only on the server, which reports their errors per field.
+
+The pages call the REST API with `fetch`:
+
+- `/` shows each entity with its record count.
+- `<table>/list` renders a data table that loads one page at a time, sorted and searched by the API, with editing and deleting.
+- `<table>/create`, and the edit dialog on the list page, render a form from the entity's fields, with an input for each `inputOptions.type`. An edit sends only the fields that changed. When the API names inputs in `responseObject.errors`, the form shows each message on its input.
+- `entities` shows the definitions, `designer` drafts a new one as code, and `connect` shows how to connect MCP clients.
+
 ## Keeping SQL safe
 
 Request data never becomes part of the SQL text:
 
-- Table and column names come only from entity definitions. They pass through `quoteIdent()`, which accepts plain identifiers only and quotes them, and they're checked again at startup.
+- Table and column names come only from entity definitions. They pass through `quoteIdent()`, which accepts plain identifiers only and quotes them, and they're checked when AdminX starts.
 - Values are always bound parameters (`$1`, `$2`, and so on).
 - Before building a query, the service drops any key that isn't one of the entity's columns, even though validation has already removed them.
 
 ## Code map
 
-The [backend guide](../backend/README.md) and the [admin panel guide](../frontend/README.md) go through each app file by file.
+The [library guide](../packages/adminx/GUIDE.md) and the [admin panel guide](../packages/admin-ui/README.md) go through each part file by file.
 
-| Path | Responsibility |
+| Path in `packages/adminx/src/` | Responsibility |
 | --- | --- |
-| `entities/` | Entity definitions, registered in `index.ts`, the `IEntity` type in `types.ts`, and the rules both apps share, such as which columns a list can sort and search |
-| `backend/src/index.ts` | Startup and shutdown |
-| `backend/src/server.ts` | The Express app: middleware and route mounting |
-| `backend/src/api/crud/helpers/entity-utils.ts` | Primary key helpers and startup checks |
-| `backend/src/api/crud/helpers/generate-table-definition.ts` | DDL for tables and indexes |
-| `backend/src/api/crud/helpers/sync-entity-tables.ts` | Runs the DDL at startup |
-| `backend/src/api/crud/helpers/generate-crud-schema.ts` | Zod schemas for create, update, list queries and rows |
-| `backend/src/api/crud/crud-model.ts` | Groups each entity's schemas, plus the `:id` schema |
-| `backend/src/api/crud/helpers/generate-crud-routes.ts` | Express routes |
-| `backend/src/api/crud/helpers/generate-crud-paths.ts` | OpenAPI paths |
-| `backend/src/api/crud/crud-service.ts` | SQL for each operation |
-| `backend/src/api-docs/` | The OpenAPI document and Swagger UI |
-| `backend/src/api/mcp/` | The MCP server: tools, schema adapter and the `/mcp` route |
-| `backend/src/common/` | Environment config, logger, database pool, SQL helpers, middleware |
-| `frontend/app/admin/` | Admin pages: dashboard, create and list pages per entity, entity viewer and designer |
-| `frontend/server/entity/` | Server actions that call the API |
-| `frontend/components/admin/` | The form builder, its inputs and the data table |
-| `frontend/lib/entity-form.ts` | A form's starting values and its Zod schema, from an entity's fields |
-
-## Admin panel
-
-The admin panel is a Next.js App Router app. Its pages are client components that load and save data through the server actions in [`frontend/server/entity/`](../frontend/server/entity/), which call the API with axios at `NEXT_PUBLIC_API_URL`. The browser never calls the API itself.
-
-- `/admin/<table>/create`, and the edit dialog on the list page, render a form from the entity's fields ([`form-builder.tsx`](../frontend/components/admin/form/form-builder.tsx)), with an input for each `inputOptions.type` ([`field-input.tsx`](../frontend/components/admin/form/field-input.tsx)). [`lib/entity-form.ts`](../frontend/lib/entity-form.ts) builds a Zod schema from the same definition, which checks each value by column type, `required`, `nullable` and `saveOptions.validate`, and turns the inputs' text into the values the API takes. An edit sends only the fields that changed. When the API names inputs in `responseObject.errors`, the form shows each message on its input.
-- `/admin/<table>/list` renders a data table ([`components/admin/datas/`](../frontend/components/admin/datas/)) that loads one page at a time from the API, which also sorts and searches. It has column visibility, editing and deleting.
-- `/admin/entity/manage-entity-definition` shows the registered definitions, and `/admin/create-entity-definition` builds a new definition and copies its code.
+| `index.ts`, `entities/index.ts` | The public API: `adminxjs` and the browser-safe `adminxjs/entities` |
+| `adminx.ts` | The `adminx()` middleware: builds and mounts every part |
+| `config.ts` | `defineConfig`, the options and their defaults |
+| `server.ts` | `startServer()`: the standalone Express app the CLI runs |
+| `cli/` | The `adminx` command |
+| `entities/` | The `IEntity` type, `defineEntity` and its defaults, and the rules every part shares, such as which columns a list can sort, search and filter |
+| `core/database.ts` | The database: a connection string, pool options or your own pool |
+| `core/table-definition.ts`, `core/sync-tables.ts` | DDL for tables and indexes, and running it |
+| `core/crud-schema.ts`, `core/aggregate-schema.ts`, `core/crud-model.ts` | Zod schemas for create, update, list and aggregate queries and rows |
+| `core/crud-service.ts` | SQL for each operation |
+| `http/` | Express routes, request validation, request logging, errors, the health check and the admin panel's files |
+| `openapi/` | The OpenAPI document, Swagger UI, llms.txt and the Markdown reference |
+| `mcp/` | The MCP server: tools, schema adapter and the endpoint |
 
 ## Known limitations
 
 These are tracked on the [roadmap](../ROADMAP.md):
 
 - Relations aren't created ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)), and changed definitions aren't migrated ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)).
-- There's no authentication ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)).
+- There's no authentication ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)): put your own in front of AdminX.

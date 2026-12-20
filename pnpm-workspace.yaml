@@ -1,7 +1,6 @@
 packages:
-  - backend
-  - frontend
-  - entities
+  - packages/*
+  - playground
 
 # pnpm only runs dependency install scripts that are explicitly allowed here.
 allowBuilds:

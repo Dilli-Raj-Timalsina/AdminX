@@ -1,37 +1,138 @@
 # Configuration
 
-## Backend
+AdminX takes one configuration object. The CLI loads it from `adminx.config.ts` (or `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`) in the current folder; in your own Express app you pass it to `adminx()`.
 
-The backend reads `backend/.env`. Copy it from [`backend/.env.example`](../backend/.env.example), whose values work with the Compose database. Every variable without a default is required: the backend lists any missing or invalid ones and exits.
+```ts
+import { defineConfig } from "adminxjs";
+import { orders } from "./entities/orders.js";
+import { products } from "./entities/products.js";
 
-| Variable | Example | Description |
+export default defineConfig({
+  entities: [products, orders],
+  database: process.env.DATABASE_URL,
+  admin: { title: "Shop admin" },
+  docs: { title: "Shop API", version: "2.1.0" },
+  mcp: { allowedHosts: ["localhost", "admin.example.com"] },
+});
+```
+
+`defineConfig` only adds types. The config file may also export a function that returns the config, or a promise of one, for settings that are worked out at startup.
+
+## Options
+
+| Option | Default | Description |
 | --- | --- | --- |
-| `NODE_ENV` | `development` | `development`, `production` or `test`. In production, unexpected errors return a generic message instead of details. |
-| `HOST` | `localhost` | Host name used in the URLs printed at startup. The server listens on all interfaces. |
-| `PORT` | `8080` | Port the API listens on. |
-| `CORS_ORIGIN` | `http://localhost:3000` | Origins that browsers may call the API from: `*`, or a comma-separated list. |
-| `COMMON_RATE_LIMIT_WINDOW_MS` | `60000` | Length of the rate-limit window, in milliseconds. |
-| `COMMON_RATE_LIMIT_MAX_REQUESTS` | `1000` | Requests allowed per IP address in each window. |
-| `DB_TYPE` | `postgres` | Only `postgres` is supported. |
-| `DB_HOST` | `localhost` | Postgres host. |
-| `DB_PORT` | `5433` | Postgres port. The Compose database uses 5433. |
-| `DB_USERNAME` | `adminx` | Postgres user. |
-| `DB_PASSWORD` | `adminx` | Postgres password. |
-| `DB_NAME` | `adminx` | Database name. |
-| `MCP_ENABLED` | `true` | Serve the [MCP endpoint](mcp.md) at `/mcp`. Defaults to `true`. |
-| `MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Hostnames `/mcp` answers to, comma-separated. Defaults to the localhost names; add any other name the backend is reached under. See [MCP security](mcp.md#security). |
+| `entities` | required | The entities to serve: from [`defineEntity`](entities.md), or plain objects in the same format. |
+| `database` | `DATABASE_URL` | The Postgres database. See [Database](#database). |
+| `syncTables` | `true` | Create missing tables and indexes before the first request is served. Turn it off when a migration tool manages the schema; `adminx generate sql` prints the statements to start from. |
+| `api.path` | `"/api"` | Where the REST API is served: `<path>/<table>` for each entity. |
+| `api.bodyLimit` | `"100kb"` | The largest request body the API and the MCP endpoint accept: a number of bytes, or a size such as `"1mb"`. |
+| `docs` | on | The OpenAPI document and Swagger UI. `false` turns them off. |
+| `docs.path` | `"/api-docs"` | Swagger UI is at `<path>/`, and the document at `<path>/openapi.json`. |
+| `docs.title` | `"AdminX API"` | The API's title in the docs and in llms.txt. |
+| `docs.version` | `"1.0.0"` | Your API's version, shown in the docs. |
+| `docs.description` | a sentence about AdminX | Shown at the top of the docs. |
+| `admin` | on | The admin panel. `false` turns it off. |
+| `admin.path` | `"/admin"` | Where the admin panel is served. |
+| `admin.title` | `"AdminX"` | Shown in the sidebar and the browser tab. |
+| `mcp` | on | The [MCP endpoint](mcp.md) for AI agents. `false` turns it off. |
+| `mcp.path` | `"/mcp"` | Where the MCP endpoint is served. |
+| `mcp.allowedHosts` | `MCP_ALLOWED_HOSTS`, or `localhost`, `127.0.0.1` and `[::1]` | Hostnames the endpoint answers to. Add the name your server is reached under. See [MCP security](mcp.md#security). |
+| `llmsTxt` | on | A Markdown summary of the API for language models. `false` turns it off. |
+| `llmsTxt.path` | `"/llms.txt"` | Where it's served. |
+| `health` | on | A health check that reports whether the database answers. `false` turns it off. |
+| `health.path` | `"/health-check"` | Where it's served. |
+| `logger` | the console | An object with `info`, `warn` and `error` methods, such as a pino or winston logger, or `false` for no logging. |
+| `exposeErrors` | `true`, unless `NODE_ENV` is `production` | Put the database's error message in 500 responses. Leave it off in production, where it could reveal internals. |
+| `server` | | Options for the standalone server only. See [The standalone server](#the-standalone-server). |
 
-## Admin panel
+Paths start with `/` and can't repeat each other. They are relative to where AdminX is mounted.
 
-The admin panel reads `frontend/.env`.
+## Database
 
-| Variable | Example | Description |
+AdminX needs Postgres 13 or later: uuid primary keys use `gen_random_uuid()`, which is built in from 13. `database` can be:
+
+| Value | Example | Notes |
 | --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `http://127.0.0.1:8080` | Base URL of the API. The admin panel's server actions use it, so the browser never calls the API directly. Restart the dev server, or rebuild a production build, after changing it. |
+| A connection string | `"postgres://user:password@localhost:5432/shop"` | AdminX opens a connection pool, and `close()` ends it. |
+| node-postgres pool options | `{ host: "db", database: "shop", max: 20, ssl: true }` | The same as `new pg.Pool(options)`. |
+| A pool your app already has | `pool` | AdminX runs its queries on it and never ends it. Anything with a node-postgres `query()` works. |
+| Nothing | | The `DATABASE_URL` environment variable, or else the `PGHOST` and `PGDATABASE` family that node-postgres reads. |
+
+AdminX reads `DATE` columns as text, such as `2026-05-01`, without changing how your own queries on a shared pool read them.
+
+Tables are created, never altered: adding a field to an existing entity doesn't add its column ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)). In development, drop the table and restart. Elsewhere, alter the table yourself, using `adminx generate sql` to see the column definitions AdminX expects.
+
+## Environment variables
+
+The CLI loads `.env` from the current folder, if there is one (or the file `--env-file` names), before it loads the config. Variables that are already set win over the file.
+
+| Variable | Used for |
+| --- | --- |
+| `DATABASE_URL` | The database, when the config doesn't set `database` |
+| `PORT` | The standalone server's port, when neither `--port` nor `server.port` is set. Default: 8080. |
+| `HOST` | The interface the standalone server listens on, when neither `--host` nor `server.host` is set. Default: `localhost`. Set `0.0.0.0` in a container. |
+| `CORS_ORIGIN` | Origins that browsers may call the API from, comma-separated or `*`, when `server.cors` isn't set |
+| `MCP_ALLOWED_HOSTS` | Hostnames the MCP endpoint answers to, comma-separated, when `mcp.allowedHosts` isn't set |
+| `NODE_ENV` | `production` turns off `exposeErrors`. `adminx dev` sets `development` unless it's set. |
+
+## Mounting in an Express app
+
+`adminx(config)` returns an Express router. It works in Express 4 and 5, from ESM and CommonJS.
+
+```ts
+import express from "express";
+import { adminx } from "adminxjs";
+import config from "./adminx.config.js";
+
+const app = express();
+const admin = adminx(config);
+
+app.use("/internal", requireStaff, admin); // your authentication first
+await admin.ready(); // optional: create the tables now, and fail fast if the database is unreachable
+app.listen(3000);
+```
+
+- **Mount path.** Every part is served under the path you mount it at: `/internal/api/products`, `/internal/admin`, and so on. The admin panel, the docs and llms.txt link to the right places.
+- **Startup.** Tables are created before the first request is served. Until the database answers, AdminX's routes return 503, and each new request tries again. Call `await admin.ready()` to do it up front instead.
+- **Body parsing.** AdminX parses its own JSON bodies and query strings, so it works whatever parsers your app uses, before or after it.
+- **Errors.** Errors inside AdminX's routes get AdminX's JSON error responses. Requests that match none of its routes go on to your app's next handler.
+- **Shutdown.** `await admin.close()` ends the connection pool AdminX opened, if it opened one.
+- **Other properties.** `admin.entities` has the resolved entity definitions, and `admin.openapi` the OpenAPI document.
+
+AdminX has no authentication of its own yet ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can reach it can read and change every record, so put your own authentication middleware in front of it before you expose it.
+
+## The standalone server
+
+`adminx dev`, `adminx start` and `startServer(config)` run AdminX in an Express app of its own, which adds:
+
+- [Helmet](https://helmetjs.github.io/) security headers on every response
+- a rate limit per client IP address
+- CORS, only if you configure it
+- a redirect from `/` to the admin panel, or to the docs if the panel is off
+
+Its options go in `server`:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `server.port` | `PORT`, or 8080 | The port. `--port` overrides it. |
+| `server.host` | `HOST`, or `localhost` | The interface to listen on. `--host` overrides it. |
+| `server.cors` | `CORS_ORIGIN`, or none | Origins that browsers may call the API from, such as `["https://app.example.com"]`, or `"*"`. The admin panel and the docs are on the same origin and don't need it. |
+| `server.rateLimit` | 1000 requests a minute | `{ windowMs, limit }`, or `false` to turn it off. |
+| `server.trustProxy` | `"loopback"` | Which proxies to trust for the client's IP address, as Express's [`trust proxy`](https://expressjs.com/en/guide/behind-proxies.html) setting. |
+| `server.requestLog` | `true` | Log one line per request through `logger`, such as `GET /api/products?page=2 200 4ms 9b1d…`: method, URL, status, response time and request id. `false` turns it off. |
+
+Each response carries its request id in an `X-Request-Id` header, which also ends the request's log line. A request that arrives with an `X-Request-Id` of up to 128 letters, digits, `_`, `-`, `.` or `:`, such as one set by a proxy, keeps it; any other value is replaced with a new UUID. Headers aren't logged, so credentials and cookies never reach the log.
+
+### Behind a reverse proxy
+
+By default the server trusts `X-Forwarded-For` only from a proxy on the same machine, so the rate limiter sees each client's real IP address. Behind a load balancer on another host, set `server.trustProxy` to the number of proxy hops, such as `1`, or to the proxy's address.
+
+Don't set it to `true`: clients could then send any `X-Forwarded-For` value and get a fresh rate limit on every request.
 
 ## Development database
 
-[`docker-compose.yml`](../docker-compose.yml) runs Postgres 17 with the user, password and database all set to `adminx`, and keeps the data in the `adminx-pgdata` volume.
+This repository's [`docker-compose.yml`](../docker-compose.yml) runs Postgres 17 for working on AdminX itself, with the user, password and database all set to `adminx`, and keeps the data in the `adminx-pgdata` volume.
 
 | Command | Does |
 | --- | --- |
@@ -39,24 +140,4 @@ The admin panel reads `frontend/.env`.
 | `pnpm db:down` | Stop it and keep the data |
 | `pnpm db:reset` | Delete the data and start fresh |
 
-It listens on host port 5433, so it doesn't clash with a Postgres already using 5432. To use another port, set `ADMINX_DB_PORT` when starting it (`ADMINX_DB_PORT=5434 pnpm db:up`) and update `DB_PORT` in `backend/.env` to match.
-
-To use your own Postgres instead, point the `DB_*` variables at it. Version 13 or later works: uuid primary keys use `gen_random_uuid()`, which is built in from Postgres 13.
-
-## Ports
-
-| Service | Default port | Where to change it |
-| --- | --- | --- |
-| API | 8080 | `PORT` in `backend/.env` |
-| Admin panel | 3000 | `next dev --port` in `frontend/package.json` |
-| Postgres | 5433 | `ADMINX_DB_PORT` and `DB_PORT` |
-
-## Behind a reverse proxy
-
-The backend trusts `X-Forwarded-For` only from a proxy on the same machine (`app.set("trust proxy", "loopback")` in [`backend/src/server.ts`](../backend/src/server.ts)), so the rate limiter sees each client's real IP address. Behind a load balancer on another host, change the setting to the number of proxy hops or the proxy's address; see [Express behind proxies](https://expressjs.com/en/guide/behind-proxies.html).
-
-Don't set it to `true`: clients could then send any `X-Forwarded-For` value and get a fresh rate limit on every request.
-
-## CORS and security headers
-
-[Helmet](https://helmetjs.github.io/) sets standard security headers on every response. `CORS_ORIGIN` only matters for browsers calling the API directly. The admin panel calls it from its server, so the panel works whatever `CORS_ORIGIN` is set to.
+It listens on host port 5433, so it doesn't clash with a Postgres already using 5432. To use another port, set `ADMINX_DB_PORT` when starting it (`ADMINX_DB_PORT=5434 pnpm db:up`) and change `DATABASE_URL` in `playground/.env` to match.

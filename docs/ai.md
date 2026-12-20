@@ -19,7 +19,7 @@ The goal is that a person describes what they need, reviews what an agent propos
 
 ## Try it
 
-With [Claude Code](https://claude.com/claude-code) and the backend running (`pnpm dev`):
+In a project that uses AdminX, with [Claude Code](https://claude.com/claude-code) and `npx adminx dev` running:
 
 1. Connect the MCP server:
 
@@ -33,7 +33,9 @@ With [Claude Code](https://claude.com/claude-code) and the backend running (`pnp
    /add-entity tasks with a title, a status (todo, doing or done) and a due date
    ```
 
-   The agent writes the definition, registers it in `entities/index.ts`, runs the checks, and calls the new endpoints. The backend reloads and creates the `tasks` table.
+   The agent writes the definition, adds it to `adminx.config.ts`, runs `adminx check`, and calls the new endpoints. `adminx dev` restarts and creates the `tasks` table.
+
+   The `/add-entity` skill lives in this repository's [`.claude/skills/`](../.claude/skills/add-entity/SKILL.md). Copy it into your project's `.claude/skills/` to use it there; without it, ask for the same thing in plain words.
 
 3. Reconnect the MCP server so the agent sees the new `tasks_*` tools, then ask it to *"add three sample tasks due next week"*.
 

@@ -2,7 +2,7 @@
 # each major update gets its own, since it may need code changes.
 version: 2
 updates:
-  # The pnpm workspace: backend, frontend and entities share the root pnpm-lock.yaml.
+  # The pnpm workspace: packages/adminx, packages/admin-ui and playground share the root pnpm-lock.yaml.
   - package-ecosystem: npm
     directory: /
     schedule:

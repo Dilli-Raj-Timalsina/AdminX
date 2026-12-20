@@ -9,6 +9,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   check:
     name: Lint, typecheck, test, build
@@ -29,3 +32,56 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  package:
+    name: Install the package and use it (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: adminx
+          POSTGRES_PASSWORD: adminx
+          POSTGRES_DB: adminx
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U adminx -d adminx"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm pack:adminx
+
+      # Installs the tarball in an empty project with npm, runs init, check and generate, starts the server, and
+      # calls the API, the admin panel, the docs and the MCP endpoint.
+      - name: Smoke test the tarball
+        run: node scripts/smoke-test.mjs dist/adminxjs-*.tgz
+        env:
+          DATABASE_URL: postgres://adminx:adminx@localhost:5432/adminx
+
+      # Creates a project with create-adminx, installs the tarball into it in place of the published adminxjs, then
+      # checks its entities and type-checks its config against the package's types.
+      - name: Create a project with create-adminx and check it
+        run: |
+          tarball="$(pwd)/$(ls dist/adminxjs-*.tgz)"
+          node create-adminx/scripts/pack-template.mjs
+          node create-adminx/index.js "$RUNNER_TEMP/app" --no-install --no-git
+          cd "$RUNNER_TEMP/app"
+          npm install --no-audit --no-fund "$tarball"
+          npm run check

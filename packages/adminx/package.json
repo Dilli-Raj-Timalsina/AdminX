@@ -1,0 +1,117 @@
+{
+  "name": "adminxjs",
+  "version": "0.3.1",
+  "description": "Define your data model once. Get Postgres tables, a validated REST API, OpenAPI docs, an admin panel and MCP tools for AI agents, in any Express app.",
+  "keywords": [
+    "express",
+    "express-middleware",
+    "api-generator",
+    "crud",
+    "rest-api",
+    "postgres",
+    "openapi",
+    "swagger",
+    "admin-panel",
+    "admin-dashboard",
+    "mcp",
+    "ai-agents",
+    "zod",
+    "typescript"
+  ],
+  "homepage": "https://github.com/Dilli-Raj-Timalsina/AdminX#readme",
+  "bugs": {
+    "url": "https://github.com/Dilli-Raj-Timalsina/AdminX/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dilli-Raj-Timalsina/AdminX.git",
+    "directory": "packages/adminx"
+  },
+  "license": "MIT",
+  "author": "Dilli Raj Timalsina",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./entities": {
+      "import": {
+        "types": "./dist/entities.d.ts",
+        "default": "./dist/entities.js"
+      },
+      "require": {
+        "types": "./dist/entities.d.cts",
+        "default": "./dist/entities.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "adminx": "./dist/cli.js",
+    "adminxjs": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "rimraf dist && tsup && node scripts/copy-assets.mjs",
+    "clean": "rimraf dist coverage",
+    "lint": "biome check src/ scripts/",
+    "lint:fix": "biome check src/ scripts/ --write",
+    "format": "biome format src/ scripts/ --write",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepack": "node scripts/prepack.mjs"
+  },
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^7.0.0",
+    "@modelcontextprotocol/express": "^2.0.3",
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "cors": "^2.8.5",
+    "express-rate-limit": "^7.2.0",
+    "helmet": "^8.0.0",
+    "http-status-codes": "^2.3.0",
+    "jiti": "^2.4.2",
+    "pg": "^8.13.1",
+    "zod": "^3.22.4"
+  },
+  "peerDependencies": {
+    "express": "^4.18.0 || ^5.0.0"
+  },
+  "devDependencies": {
+    "@adminx/admin-ui": "workspace:*",
+    "@biomejs/biome": "1.9.4",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.11.10",
+    "express": "^5.1.0",
+    "rimraf": "^6.0.0",
+    "swagger-ui-dist": "^5.36.0",
+    "tsup": "^8.0.2",
+    "tsx": "^4.7.2",
+    "typescript": "^5.4.4",
+    "vitest": "^5.1.2"
+  },
+  "lint-staged": {
+    "{src,scripts}/**/*.{js,mjs,ts,json}": [
+      "biome check --write --no-errors-on-unmatched"
+    ]
+  }
+}

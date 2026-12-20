@@ -1,0 +1,125 @@
+import { type Request, Router } from "express";
+
+import { LIST_PAGE_SIZE } from "@/core/crud-schema";
+import type { IEntity } from "@/entities";
+import { describeEntity } from "@/mcp/server";
+
+export type LlmsTxtOptions = {
+  /** The file's heading. Default: "AdminX API". */
+  title?: string;
+  /** The REST API's path. Default: "/api". */
+  apiPath?: string;
+  /** Swagger UI's path, or null when the docs are turned off. Default: "/api-docs". */
+  docsPath?: string | null;
+  /** The MCP endpoint's path, or null when it's turned off. Default: "/mcp". */
+  mcpPath?: string | null;
+};
+
+/** A value for a markdown table cell, which can't hold a pipe or a line break. */
+const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+
+const code = (text: string) => `\`${text}\``;
+
+/**
+ * The API as an llms.txt file (https://llmstxt.org): a short markdown summary that language models read before the
+ * longer OpenAPI document. It describes every entity the way describe_entities does, so a newly registered entity
+ * appears on its own. Links are paths on this server, so the file never repeats a Host header back.
+ */
+export const generateLlmsTxt = (
+  entities: IEntity[],
+  { title = "AdminX API", apiPath = "/api", docsPath = "/api-docs", mcpPath = "/mcp" }: LlmsTxtOptions = {},
+): string => {
+  const mcp = mcpPath !== null;
+  const described = entities.map((entity) => describeEntity(entity, { apiPath }));
+  const lines: string[] = [
+    `# ${title}`,
+    "",
+    `> A REST API over a Postgres database, generated from entity definitions: ${described.map(({ pluralName }) => pluralName).join(", ")}. Each entity can be listed, aggregated, read, created, updated and deleted${mcp ? ", over REST or as MCP tools," : ""} with the same validation.`,
+    "",
+    "Paths are relative to this server, and requests and responses are JSON.",
+    "",
+    "- Every response is `{ success, message, responseObject, statusCode }`. A 400 or 409 lists the inputs at fault in `responseObject.errors`, each with the request part, the field and a message.",
+    `- List: \`GET ${apiPath}/<table>?page=1&pageSize=25&sort=-created_at,name&search=text\` returns \`{ rows, total, page, pageSize }\`. \`pageSize\` is ${LIST_PAGE_SIZE.max} at most, and a leading \`-\` sorts descending.`,
+    "- Filter a list or an aggregate by column: `?column=value` matches exactly, and `?column[operator]=value` compares with `ne`, `gt`, `gte`, `lt`, `lte`, `in` (values separated by commas), `contains` (text, ignoring case), `has` (multi-select options) or `null` (`true` or `false`). The tables below list each field's operators.",
+    `- Aggregate: \`GET ${apiPath}/<table>/aggregate?groupBy=column,date_column:month&sum=column&avg=column&min=column&max=column&sort=-count\` returns \`{ groups: [{ group, count, sum, avg, min, max }], hasMore }\`. Date columns group by year, quarter, month, week or day.`,
+    `- Create with \`POST ${apiPath}/<table>\` and a JSON body, change with \`PATCH ${apiPath}/<table>/{id}\` and only the fields to change, and delete with \`DELETE ${apiPath}/<table>/{id}\`.`,
+  ];
+  if (docsPath !== null || mcp) lines.push("", "## Docs", "");
+  if (docsPath !== null) {
+    lines.push(
+      `- [OpenAPI document](${docsPath}/openapi.json): every endpoint, parameter and schema. Each operation's operationId is <table>_<action>, such as \`users_list\`${mcp ? ", the name of the matching MCP tool" : ""}.`,
+      `- [Swagger UI](${docsPath}/): the same document, to try requests in a browser`,
+    );
+  }
+  if (mcp) {
+    lines.push(
+      `- [MCP endpoint](${mcpPath}): Streamable HTTP, with a tool for each operation below. Call \`describe_entities\` first.`,
+    );
+  }
+  lines.push("", "## Entities");
+
+  for (const { pluralName, description, table, tools, fields } of described) {
+    lines.push("", `### ${pluralName}`, "");
+    if (description) lines.push(description, "");
+    const rest = `${apiPath}/${table}`;
+    lines.push(`- REST: ${[rest, `${rest}/aggregate`, `${rest}/{id}`].map(code).join(", ")}`);
+    if (mcp) lines.push(`- MCP tools: ${tools.map(code).join(", ")}`);
+    lines.push("", "| Field | Label | Type | On create | Filters | Notes |", "| --- | --- | --- | --- | --- | --- |");
+    for (const field of fields) {
+      const onCreate = field.generated ? "generated" : field.requiredOnCreate ? "required" : "optional";
+      const notes = [
+        field.primaryKey && "primary key",
+        field.unique && !field.primaryKey && "unique",
+        field.nullable && "can be null",
+        field.options && `${field.multiple ? "a list of" : "one of"} ${field.options.join(", ")}`,
+        field.helpText,
+      ].filter(Boolean);
+      const row = [
+        code(field.column),
+        field.label,
+        field.type,
+        onCreate,
+        (field.operators ?? []).join(", "),
+        notes.join("; "),
+      ];
+      lines.push(`| ${row.map(cell).join(" | ")} |`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+};
+
+const MAX_CACHED_MOUNTS = 100;
+
+/**
+ * Serves the llms.txt file. Its links include the path AdminX is mounted at, so the file is built once for each
+ * mount path, the first time it's asked for there.
+ */
+export const createLlmsTxtRouter = (
+  entities: IEntity[],
+  { path, apiPath, docsPath, mcpPath, title }: Required<LlmsTxtOptions> & { path: string },
+): Router => {
+  // One copy for each mount path. A mount path with parameters, such as "/:tenant", has many, so the cache is cleared
+  // when it fills up rather than growing without bound.
+  const built = new Map<string, string>();
+  const forMount = (req: Request) => {
+    const mount = req.baseUrl;
+    let body = built.get(mount);
+    if (body === undefined) {
+      const prefix = (value: string | null) => (value === null ? null : `${mount}${value}`);
+      body = generateLlmsTxt(entities, {
+        title,
+        apiPath: `${mount}${apiPath}`,
+        docsPath: prefix(docsPath),
+        mcpPath: prefix(mcpPath),
+      });
+      if (built.size >= MAX_CACHED_MOUNTS) built.clear();
+      built.set(mount, body);
+    }
+    return body;
+  };
+  const router = Router();
+  router.get(path, (req, res) => {
+    res.type("text/markdown; charset=utf-8").send(forMount(req));
+  });
+  return router;
+};

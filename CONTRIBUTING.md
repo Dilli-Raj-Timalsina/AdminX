@@ -8,7 +8,7 @@ By taking part, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). R
 
 - **Report a bug or suggest a feature** with the [issue forms](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/new/choose).
 - **Pick up an issue.** [Good first issues](https://github.com/Dilli-Raj-Timalsina/AdminX/labels/good%20first%20issue) are small and spelled out step by step. [Help wanted](https://github.com/Dilli-Raj-Timalsina/AdminX/labels/help%20wanted) issues are larger but ready to build. Issues labelled [needs design](https://github.com/Dilli-Raj-Timalsina/AdminX/labels/needs%20design) need an agreed approach first, so comment with a proposal before writing code.
-- **Improve the docs** in [`README.md`](README.md), [`docs/`](docs/), and the [backend](backend/README.md) and [admin panel](frontend/README.md) guides.
+- **Improve the docs** in [`README.md`](README.md), [`docs/`](docs/), and the [library](packages/adminx/GUIDE.md) and [admin panel](packages/admin-ui/README.md) guides.
 
 Comment on an issue before you start, so two people don't build the same thing. For a larger change that has no issue yet, open one first to discuss it.
 
@@ -24,21 +24,25 @@ You need:
 git clone https://github.com/<your-username>/AdminX.git
 cd AdminX
 pnpm install
-cp backend/.env.example backend/.env
+cp playground/.env.example playground/.env
 pnpm db:up   # Postgres 17 on localhost:5433
-pnpm dev     # API on http://localhost:8080, admin panel on http://localhost:3000/admin
+pnpm dev     # the playground's API on http://localhost:8080, the admin panel with hot reload on http://localhost:3000/admin/
 ```
 
 `pnpm install` also installs a pre-commit hook that formats and lints the files you stage.
+
+`pnpm dev` runs the library from source, so changes to `packages/adminx/src` restart the API and changes to `packages/admin-ui/src` reload the page. The playground's API also serves the built admin panel at http://localhost:8080/admin once you've run `pnpm build`.
 
 ## Project layout
 
 | Path | Contents |
 | --- | --- |
-| [`entities/`](entities/) | Entity definitions, shared by the API and the admin panel |
-| [`backend/`](backend/) | The API generator: tables, validation, routes, OpenAPI docs, MCP tools and SQL. Its [guide](backend/README.md) explains it file by file. |
-| [`frontend/`](frontend/) | The Next.js admin panel. Its [guide](frontend/README.md) explains it file by file. |
+| [`packages/adminx/`](packages/adminx/) | The `adminxjs` package: the middleware, the CLI, tables, validation, routes, OpenAPI docs, MCP tools and SQL. Its [guide](packages/adminx/GUIDE.md) explains it file by file. |
+| [`packages/admin-ui/`](packages/admin-ui/) | The admin panel, a Vite and React app that the build copies into `adminxjs`. Its [guide](packages/admin-ui/README.md) explains it file by file. |
+| [`playground/`](playground/) | A project that uses `adminxjs`, with sample entities, for trying changes |
+| [`create-adminx/`](create-adminx/) | `npm create adminx`, published on its own. `project/` is the project it creates; `npm test` in that folder packs and tests it. |
 | [`docs/`](docs/) | Documentation |
+| [`scripts/smoke-test.mjs`](scripts/smoke-test.mjs) | Installs a packed `adminxjs` into a new project and checks it works |
 | [`docker-compose.yml`](docker-compose.yml) | The development database |
 
 [docs/architecture.md](docs/architecture.md) explains how an entity definition becomes a table, a validated API and an admin page.
@@ -50,29 +54,38 @@ Working with an AI coding agent? [AGENTS.md](AGENTS.md) gives it the commands, c
 1. Fork the repository and create a branch from `main`, named for the change: `feat/pagination`, `fix/delete-dialog`, `docs/api-filters`.
 2. Make your change, with tests where they make sense (see below).
 3. Run `pnpm check`. It runs the same lint, typecheck, test and build steps as CI.
-4. Write commit messages in the [Conventional Commits](https://www.conventionalcommits.org/) style, for example `feat(backend): add a sort parameter to list endpoints` or `fix(frontend): keep filters when paginating`.
+4. Write commit messages in the [Conventional Commits](https://www.conventionalcommits.org/) style, for example `feat(adminx): add a sort parameter to list endpoints` or `fix(admin-ui): keep filters when paginating`.
    - Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `style`
-   - Scopes: `backend`, `frontend`, `docs`, `ci`
+   - Scopes: `adminx`, `admin-ui`, `playground`, `create-adminx`, `docs`, `ci`
 5. Open a pull request against `main`, fill in the template, and link the issue it resolves (`Closes #12`).
 
 Keep each pull request to one change. Small pull requests are quicker to review and safer to revert.
 
 ### Code style
 
-- **Backend:** [Biome](https://biomejs.dev) formats and lints `backend/src`. `pnpm --filter @adminx/backend lint:fix` applies its fixes.
-- **Frontend:** ESLint with the Next.js rules. Run `pnpm --filter @adminx/frontend lint`.
+- [Biome](https://biomejs.dev) formats and lints every package. `pnpm --filter adminxjs lint:fix` and `pnpm --filter @adminx/admin-ui lint:fix` apply its fixes.
 - TypeScript in strict mode everywhere. In new code, prefer real types to `any`.
 - Never build SQL from request data. Table and column names come from entity definitions through `quoteIdent()`, and values are always bound as `$n` parameters.
 
 ### Tests
 
-- Backend unit tests use [Vitest](https://vitest.dev) and live in `__tests__` folders next to the code they test. Run `pnpm test`, or `pnpm --filter @adminx/backend test:watch` while you work.
-- Tests for SQL generation assert the exact query and parameters. [`crud-service.test.ts`](backend/src/api/crud/__tests__/crud-service.test.ts) shows the pattern.
+- The library's unit tests use [Vitest](https://vitest.dev) and live in `__tests__` folders next to the code they test. Run `pnpm test`, or `pnpm --filter adminxjs test:watch` while you work.
+- Tests for SQL generation assert the exact query and parameters. [`crud-service.test.ts`](packages/adminx/src/core/__tests__/crud-service.test.ts) shows the pattern. HTTP tests mount `adminx()` on a fake database with `createTestApp` from [`helpers.ts`](packages/adminx/src/__tests__/helpers.ts).
+- For changes to packaging, the CLI or the admin panel's assets, run `pnpm pack:adminx` and then `DATABASE_URL=… node scripts/smoke-test.mjs dist/adminxjs-<version>.tgz`, which installs the tarball in an empty project and uses it as a user would. CI runs it on every pull request.
 - Integration tests against Postgres ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)) and browser tests ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)) are planned.
 
 ### Changelog
 
 For changes users will notice, add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
+
+## Releases
+
+Maintainers release from `main`:
+
+1. Move the **Unreleased** notes in [CHANGELOG.md](CHANGELOG.md) under the new version, and set `version` in [`packages/adminx/package.json`](packages/adminx/package.json) and the other `package.json` files, [`create-adminx/package.json`](create-adminx/package.json) included: they keep the same version.
+2. Merge that, then publish a GitHub release whose tag is `v<version>`, such as `v0.3.0`.
+3. The [release workflow](.github/workflows/release.yml) checks that the tag matches the package version, runs `pnpm check` and the smoke test, and publishes `adminxjs` to npm with provenance. It needs an `NPM_TOKEN` secret in the `npm` environment, or [trusted publishing](https://docs.npmjs.com/trusted-publishers) set up for the package on npmjs.com. Without either, publish the tarball from `pnpm pack:adminx` by hand with `npm publish dist/adminxjs-<version>.tgz`.
+4. [`publish-github-packages.yml`](.github/workflows/publish-github-packages.yml) publishes a copy of `create-adminx` to GitHub Packages. Publish it to npm by hand once `adminxjs` is there, since the projects it creates install that version: `npm publish` in `create-adminx/`.
 
 ## Reviews
 
