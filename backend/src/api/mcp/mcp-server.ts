@@ -7,13 +7,17 @@ import {
   getPrimaryKeyField,
   hasGeneratedPrimaryKey,
   isAutoTimestamp,
+  searchableColumns,
+  sortableColumns,
   withArticle,
 } from "@/api/crud/helpers/entity-utils";
 import {
+  MAX_SORT_KEYS,
   generateCreateSchema,
   generateIdSchema,
   generateUpdateSchema,
   generateWhereSchema,
+  searchSchema,
 } from "@/api/crud/helpers/generate-crud-schema";
 import type { ServiceResponse } from "@/common/models/service-response";
 import { version } from "../../../package.json";
@@ -104,6 +108,8 @@ const entityTools = (entity: IEntity): Registration[] => {
   const { singularName, pluralName, description } = entity.display;
   const about = description ? ` (${description})` : "";
   const id = generateIdSchema(entity);
+  const sortable = sortableColumns(entity) as [string, ...string[]];
+  const searchable = searchableColumns(entity).length > 0;
 
   const listInput = toolSchema(
     z
@@ -111,6 +117,19 @@ const entityTools = (entity: IEntity): Registration[] => {
         where: generateWhereSchema(entity)
           .optional()
           .describe("Keep only rows whose columns equal these values. null matches empty (NULL) values."),
+        ...(searchable && { search: searchSchema(entity) }),
+        sort: z
+          .array(
+            z
+              .object({
+                column: z.enum(sortable).describe("A column to sort by."),
+                descending: z.boolean().default(false).describe("Sort from the highest or latest value down."),
+              })
+              .strict(),
+          )
+          .max(MAX_SORT_KEYS)
+          .optional()
+          .describe("Columns to sort by, most important first. Rows are then ordered by primary key."),
         limit: z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT).describe("The most rows to return."),
         offset: z
           .number()
@@ -135,16 +154,26 @@ const entityTools = (entity: IEntity): Registration[] => {
         `${tableName}_list`,
         {
           title: `List ${pluralName}`,
-          description: `List ${pluralName}${about}, ordered by primary key. Returns { rows, hasMore }, plus nextOffset when more rows match.`,
+          description: `List ${pluralName}${about}. Narrow the rows with where${searchable ? " and search" : ""}, and order them with sort; without it they're ordered by primary key. Returns { rows, hasMore }, plus nextOffset when more rows match.`,
           inputSchema: listInput,
           annotations: READ_ONLY,
         },
-        async ({ where, limit, offset }) =>
-          // Ask for one extra row to learn whether another page exists.
-          respond(await crudService.findAll(entity, where ?? {}, { limit: limit + 1, offset }), (rows: Row[]) => {
-            const hasMore = rows.length > limit;
-            return { rows: rows.slice(0, limit), hasMore, ...(hasMore && { nextOffset: offset + limit }) };
-          }),
+        async ({ where, search, sort, limit, offset }) =>
+          // Ask for one extra row to learn whether another page exists. The schema has `search` only for entities
+          // with text columns, which is why its type is unknown here; it's a string when present.
+          respond(
+            await crudService.findAll(entity, {
+              filters: where,
+              search: search as string | undefined,
+              sort,
+              limit: limit + 1,
+              offset,
+            }),
+            (rows: Row[]) => {
+              const hasMore = rows.length > limit;
+              return { rows: rows.slice(0, limit), hasMore, ...(hasMore && { nextOffset: offset + limit }) };
+            },
+          ),
       ),
 
     (server) =>

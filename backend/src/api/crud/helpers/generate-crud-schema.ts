@@ -2,7 +2,14 @@ import type { IDbColumnType, IEntity } from "@adminx/entities";
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 
-import { type EntityField, getPrimaryKeyField, hasGeneratedPrimaryKey, isAutoTimestamp } from "./entity-utils";
+import {
+  type EntityField,
+  getPrimaryKeyField,
+  hasGeneratedPrimaryKey,
+  isAutoTimestamp,
+  searchableColumns,
+  sortableColumns,
+} from "./entity-utils";
 
 // For .openapi({ readOnly }) below. Extending twice is a no-op.
 extendZodWithOpenApi(z);
@@ -184,13 +191,100 @@ export const generateUpdateSchema = (entity: IEntity, { strict = false } = {}) =
   );
 };
 
-/** GET list query: equality filters on columns. Unknown keys are rejected so typos don't silently match everything. */
+/** Page sizes of the REST list endpoint. */
+const LIST_PAGE_SIZE = { default: 25, max: 100 } as const;
+
+/** Query parameters of the REST list endpoint that aren't column filters. */
+const LIST_PARAMS = ["page", "pageSize", "sort", "search"] as const;
+const RESERVED_LIST_PARAMS = new Set<string>(LIST_PARAMS);
+
+export const MAX_SORT_KEYS = 5;
+const MAX_SEARCH_LENGTH = 200;
+
+/**
+ * Equality filters on columns, as query-string values. Unknown keys are rejected so typos don't silently match
+ * everything. A column named like a list parameter (see LIST_PARAMS) can't be filtered in the query string.
+ */
 export const generateFilterSchema = (entity: IEntity) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
+    const { columnName } = field.dbConfig;
     const schema = queryValueSchema(field);
-    if (schema) shape[field.dbConfig.columnName] = schema.optional().describe(describeField(field));
+    if (schema && !RESERVED_LIST_PARAMS.has(columnName)) {
+      shape[columnName] = schema.optional().describe(describeField(field));
+    }
   }
+  return z.object(shape).strict();
+};
+
+/** `sort` in the query string: column names separated by commas, each prefixed with `-` to sort descending. */
+const sortSchema = (entity: IEntity) => {
+  const sortable = sortableColumns(entity);
+  const allowed = new Set(sortable);
+  const primaryKey = getPrimaryKeyField(entity).dbConfig.columnName;
+  const [first = primaryKey, second] = sortable.filter((column) => column !== primaryKey);
+  const example = second ? `-${first},${second}` : `-${first}`;
+  return z
+    .string()
+    .transform((value, ctx) => {
+      const keys = value
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((name) => (name.startsWith("-") ? { column: name.slice(1), descending: true } : { column: name }));
+      const unknown = keys.find((key) => !allowed.has(key.column));
+      if (unknown) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Can't sort by "${unknown.column}". Sortable columns: ${sortable.join(", ")}`,
+        });
+        return z.NEVER;
+      }
+      if (keys.length > MAX_SORT_KEYS) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Sort by at most ${MAX_SORT_KEYS} columns` });
+        return z.NEVER;
+      }
+      return keys;
+    })
+    .optional()
+    .describe(
+      `Columns to sort by, separated by commas, such as ${example}. A leading - sorts that column in descending order. Rows are then ordered by primary key. Sortable columns: ${sortable.join(", ")}.`,
+    );
+};
+
+/**
+ * `search`, for entities with text columns: text that one of them must contain. Empty text, as an HTML form sends
+ * for an empty box, searches for nothing, like an empty `sort`.
+ */
+export const searchSchema = (entity: IEntity) =>
+  z
+    .string()
+    .trim()
+    .max(MAX_SEARCH_LENGTH)
+    .transform((text) => text || undefined)
+    .optional()
+    .describe(
+      `Case-insensitive text that one of these columns must contain: ${searchableColumns(entity).join(", ")}. Empty text matches every row.`,
+    );
+
+/**
+ * GET list query: the column filters, plus `page`, `pageSize`, `sort` and, when the entity has text columns,
+ * `search`. Unknown keys are rejected.
+ */
+export const generateListQuerySchema = (entity: IEntity) => {
+  const shape: Shape = {
+    ...generateFilterSchema(entity).shape,
+    page: z.coerce.number().int().min(1).default(1).describe("The page to return, counting from 1."),
+    pageSize: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(LIST_PAGE_SIZE.max)
+      .default(LIST_PAGE_SIZE.default)
+      .describe("How many rows a page holds."),
+    sort: sortSchema(entity),
+  };
+  if (searchableColumns(entity).length) shape.search = searchSchema(entity);
   return z.object(shape).strict();
 };
 

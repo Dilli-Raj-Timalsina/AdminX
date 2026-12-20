@@ -85,7 +85,7 @@ The [entity reference](docs/entities.md) covers every option, column type and va
 
 | Method | Endpoint | Does |
 | --- | --- | --- |
-| `GET` | `/api/products` | List records, with filters such as `?in_stock=true` |
+| `GET` | `/api/products` | List records a page at a time, with filters, sorting and search, such as `?in_stock=true&sort=-price` |
 | `GET` | `/api/products/:id` | Get one record |
 | `POST` | `/api/products` | Create a record (201) |
 | `PATCH` | `/api/products/:id` | Update some fields |

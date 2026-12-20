@@ -18,26 +18,103 @@ describe("CrudService", () => {
   });
 
   it("builds parameterised equality filters", async () => {
-    await crudService.findAll(ProductEntity, { is_active: true, stock: 3, "1=1 OR id": "x" });
-    expect(query).toHaveBeenCalledWith('SELECT * FROM "products" WHERE "is_active" = $1 AND "stock" = $2', [true, 3]);
+    await crudService.findAll(ProductEntity, { filters: { is_active: true, stock: 3, "1=1 OR id": "x" } });
+    expect(query).toHaveBeenCalledWith(
+      'SELECT * FROM "products" WHERE "is_active" = $1 AND "stock" = $2 ORDER BY "id"',
+      [true, 3],
+    );
   });
 
-  it("lists everything when there are no filters", async () => {
-    await crudService.findAll(ProductEntity, {});
-    expect(query).toHaveBeenCalledWith('SELECT * FROM "products"', []);
+  it("lists everything, by primary key, when there are no filters", async () => {
+    await crudService.findAll(ProductEntity);
+    expect(query).toHaveBeenCalledWith('SELECT * FROM "products" ORDER BY "id"', []);
   });
 
   it("matches a null filter with IS NULL", async () => {
-    await crudService.findAll(ProductEntity, { price: null, stock: 3 });
-    expect(query).toHaveBeenCalledWith('SELECT * FROM "products" WHERE "price" IS NULL AND "stock" = $1', [3]);
+    await crudService.findAll(ProductEntity, { filters: { price: null, stock: 3 } });
+    expect(query).toHaveBeenCalledWith(
+      'SELECT * FROM "products" WHERE "price" IS NULL AND "stock" = $1 ORDER BY "id"',
+      [3],
+    );
   });
 
-  it("orders by primary key when asked for a page", async () => {
-    await crudService.findAll(ProductEntity, { is_active: true }, { limit: 10, offset: 20 });
+  it("passes LIMIT and OFFSET as parameters", async () => {
+    await crudService.findAll(ProductEntity, { filters: { is_active: true }, limit: 10, offset: 20 });
     expect(query).toHaveBeenCalledWith(
       'SELECT * FROM "products" WHERE "is_active" = $1 ORDER BY "id" LIMIT $2 OFFSET $3',
       [true, 10, 20],
     );
+  });
+
+  it("sorts by sortable columns only, then by primary key", async () => {
+    await crudService.findAll(ProductEntity, {
+      sort: [
+        { column: "stock", descending: true },
+        { column: "name" },
+        { column: "metadata" },
+        { column: '"id"; DROP TABLE products; --' },
+      ],
+    });
+    expect(query).toHaveBeenCalledWith('SELECT * FROM "products" ORDER BY "stock" DESC, "name", "id"', []);
+  });
+
+  it("doesn't add the primary key again when the sort names it", async () => {
+    await crudService.findAll(ProductEntity, { sort: [{ column: "id", descending: true }] });
+    expect(query).toHaveBeenCalledWith('SELECT * FROM "products" ORDER BY "id" DESC', []);
+  });
+
+  it("searches every text column with one parameter, its wildcards escaped", async () => {
+    await crudService.findAll(ProductEntity, { filters: { stock: 3 }, search: "50%_off\\" });
+    expect(query).toHaveBeenCalledWith(
+      `SELECT * FROM "products" WHERE "stock" = $1 AND ("name" ILIKE $2 ESCAPE '\\' OR "sku" ILIKE $2 ESCAPE '\\' OR "warehouse" ILIKE $2 ESCAPE '\\' OR "status" ILIKE $2 ESCAPE '\\') ORDER BY "id"`,
+      [3, "%50\\%\\_off\\\\%"],
+    );
+  });
+
+  it("matches nothing when no column can be searched, without an unused parameter", async () => {
+    const fields = ProductEntity.fields.filter((field) => !["char", "varchar", "text"].includes(field.dbConfig.type));
+    await crudService.findAll({ ...ProductEntity, fields }, { search: "desk" });
+    expect(query).toHaveBeenCalledWith('SELECT * FROM "products" WHERE FALSE ORDER BY "id"', []);
+  });
+
+  it("counts the rows that match the filters and search", async () => {
+    query.mockResolvedValue({ rows: [{ total: "42" }] });
+    const response = await crudService.count(ProductEntity, { filters: { is_active: true }, search: "desk" });
+    expect(query).toHaveBeenCalledWith(
+      `SELECT COUNT(*) AS total FROM "products" WHERE "is_active" = $1 AND ("name" ILIKE $2 ESCAPE '\\' OR "sku" ILIKE $2 ESCAPE '\\' OR "warehouse" ILIKE $2 ESCAPE '\\' OR "status" ILIKE $2 ESCAPE '\\')`,
+      [true, "%desk%"],
+    );
+    expect(response.responseObject).toBe(42);
+  });
+
+  it("returns a page of rows with the number of matching rows on all pages", async () => {
+    const rows = [{ id: "row-11" }, { id: "row-12" }];
+    query.mockImplementation(async (sql: string) =>
+      sql.startsWith("SELECT COUNT") ? { rows: [{ total: "12" }] } : { rows },
+    );
+    const response = await crudService.findPage(ProductEntity, {
+      filters: { is_active: true },
+      sort: [{ column: "name" }],
+      page: 2,
+      pageSize: 10,
+    });
+    expect(query).toHaveBeenCalledWith(
+      'SELECT * FROM "products" WHERE "is_active" = $1 ORDER BY "name", "id" LIMIT $2 OFFSET $3',
+      [true, 10, 10],
+    );
+    expect(query).toHaveBeenCalledWith('SELECT COUNT(*) AS total FROM "products" WHERE "is_active" = $1', [true]);
+    expect(response.statusCode).toBe(200);
+    expect(response.responseObject).toEqual({ rows, total: 12, page: 2, pageSize: 10 });
+  });
+
+  it("fails the page when counting fails", async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("SELECT COUNT")) throw new Error("connection lost");
+      return { rows: [] };
+    });
+    const response = await crudService.findPage(ProductEntity, { page: 1, pageSize: 10 });
+    expect(response.success).toBe(false);
+    expect(response.statusCode).toBe(500);
   });
 
   it("never updates the primary key", async () => {

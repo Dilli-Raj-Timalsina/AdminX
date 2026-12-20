@@ -1,7 +1,7 @@
 "use client";
 import { ColumnDef } from "@tanstack/react-table";
-import { ArrowUpDown } from "lucide-react";
-import { IEntity } from "@adminx/entities";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { IEntity, isSortable } from "@adminx/entities";
 import { Button } from "@/components/ui/button";
 import { EditDialog } from "@/components/edit-dialog";
 
@@ -24,15 +24,25 @@ export function generateColumns(
 ): ColumnDef<any>[] {
   const columns: ColumnDef<any>[] = entity.fields.map((field) => ({
     accessorKey: field.dbConfig.columnName,
+    // The API sorts, so only offer what it accepts: every column but jsonb.
+    enableSorting: isSortable(field),
     header: ({ column }) => {
+      const label = <span className="whitespace-nowrap">{field.inputOptions.label}</span>;
+      if (!column.getCanSort()) {
+        return <div className="text-left text-base font-medium text-gray-800">{label}</div>;
+      }
+      const sorted = column.getIsSorted();
+      const SortIcon = sorted === "asc" ? ArrowUp : sorted === "desc" ? ArrowDown : ArrowUpDown;
       return (
-        <div
-          className="text-left text-base font-medium text-gray-800 hover:text-gray-500 flex flex-row items-center justify-start "
-          onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+        <button
+          type="button"
+          className="text-left text-base font-medium text-gray-800 hover:text-gray-500 flex flex-row items-center justify-start"
+          onClick={column.getToggleSortingHandler()}
+          title="Sort by this column. Shift-click to add it to the sort."
         >
-          <span className="whitespace-nowrap">{field.inputOptions.label}</span>
-          <ArrowUpDown className="ml-2 h-4 w-4 cursor-pointer hover:text-blue-700" />
-        </div>
+          {label}
+          <SortIcon className={`ml-2 h-4 w-4 ${sorted ? "text-blue-700" : ""}`} aria-hidden />
+        </button>
       );
     },
     cell: ({ row }) => {
@@ -49,6 +59,7 @@ export function generateColumns(
   columns.push({
     id: "actions",
     enableHiding: false,
+    enableSorting: false,
     header: () => {
       return (
         <div className="text-left text-base font-medium text-gray-800 hover:text-gray-500 flex items-center justify-start ">

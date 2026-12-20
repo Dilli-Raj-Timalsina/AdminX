@@ -1,0 +1,69 @@
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { app } from "@/server";
+
+const query = vi.fn();
+vi.mock("@/common/utils/db", () => ({ pool: { query: (...args: unknown[]) => query(...args) } }));
+
+const ada = { id: "9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b", name: "Ada Lovelace", role: "admin" };
+
+let server: Server;
+let baseUrl: string;
+
+beforeAll(async () => {
+  server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+beforeEach(() => {
+  query.mockReset();
+  query.mockImplementation(async (sql: string) =>
+    sql.startsWith("SELECT COUNT") ? { rows: [{ total: "31" }] } : { rows: [ada] },
+  );
+});
+
+const get = async (path: string) => {
+  const response = await fetch(`${baseUrl}${path}`);
+  return { status: response.status, body: await response.json() };
+};
+
+describe("GET /api/<table>", () => {
+  it("returns the first page of 25 rows, by primary key, with the total", async () => {
+    const { status, body } = await get("/api/users");
+    expect(status).toBe(200);
+    expect(body.responseObject).toEqual({ rows: [ada], total: 31, page: 1, pageSize: 25 });
+    expect(query).toHaveBeenCalledWith('SELECT * FROM "users" ORDER BY "id" LIMIT $1 OFFSET $2', [25, 0]);
+    expect(query).toHaveBeenCalledWith('SELECT COUNT(*) AS total FROM "users"', []);
+  });
+
+  it("filters, searches, sorts and pages through parameters", async () => {
+    const { status, body } = await get("/api/users?is_active=true&search=ada&sort=-name,email&page=3&pageSize=10");
+    expect(status).toBe(200);
+    expect(body.responseObject).toMatchObject({ total: 31, page: 3, pageSize: 10 });
+    const where = `WHERE "is_active" = $1 AND ("name" ILIKE $2 ESCAPE '\\' OR "role" ILIKE $2 ESCAPE '\\' OR "email" ILIKE $2 ESCAPE '\\')`;
+    expect(query).toHaveBeenCalledWith(
+      `SELECT * FROM "users" ${where} ORDER BY "name" DESC, "email", "id" LIMIT $3 OFFSET $4`,
+      [true, "%ada%", 10, 20],
+    );
+    expect(query).toHaveBeenCalledWith(`SELECT COUNT(*) AS total FROM "users" ${where}`, [true, "%ada%"]);
+  });
+
+  it.each([
+    ["/api/users?sort=password", 'sort: Can\'t sort by "password". Sortable columns: id, name, role, email, is_active'],
+    ["/api/users?pageSize=500", "pageSize: Number must be less than or equal to 100"],
+    ["/api/users?page=0", "page: Number must be greater than or equal to 1"],
+    ["/api/users?limit=10", "Unrecognized key(s) in object: 'limit'"],
+  ])("answers %s with 400 and the reason, without querying", async (path, reason) => {
+    const { status, body } = await get(path);
+    expect(status).toBe(400);
+    expect(body.message).toBe(`Invalid input: ${reason}`);
+    expect(query).not.toHaveBeenCalled();
+  });
+});

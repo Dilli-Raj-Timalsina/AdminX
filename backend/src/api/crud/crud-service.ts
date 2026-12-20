@@ -5,14 +5,28 @@ import { ServiceResponse } from "@/common/models/service-response";
 import { pool } from "@/common/utils/db";
 import { env } from "@/common/utils/envConfig";
 import { logger } from "@/common/utils/logger";
-import { quoteIdent } from "@/common/utils/sql";
-import { getPrimaryKeyField, isAutoTimestamp } from "./helpers/entity-utils";
+import { escapeLike, quoteIdent } from "@/common/utils/sql";
+import { getPrimaryKeyField, isAutoTimestamp, searchableColumns, sortableColumns } from "./helpers/entity-utils";
 
 type Values = Record<string, unknown>;
 type PgError = Error & { code?: string; detail?: string };
 
-/** A slice of a list, for callers that can't take a whole table at once. */
-export type Page = { limit: number; offset: number };
+/** Sort by a column, ascending unless `descending`. */
+export type SortKey = { column: string; descending?: boolean };
+
+/** Which rows to list: those matching every filter and the search, in `sort` order, skipping `offset`, at most `limit`. */
+export type ListQuery = {
+  /** Equality filters by column name; `null` matches NULL. */
+  filters?: Values;
+  /** Case-insensitive text that at least one text column must contain. */
+  search?: string;
+  sort?: SortKey[];
+  limit?: number;
+  offset?: number;
+};
+
+/** One page of a list, counting pages from 1, with the number of matching rows on all pages. */
+export type PageQuery = Omit<ListQuery, "limit" | "offset"> & { page: number; pageSize: number };
 
 // https://www.postgresql.org/docs/current/errcodes-appendix.html
 const CONFLICT_CODES = new Set(["23505", "23503"]); // unique / foreign key violation
@@ -37,6 +51,38 @@ const columnEntries = (
   return Object.entries(data).filter(([key, value]) => columns.has(key) && key !== exclude && value !== undefined);
 };
 
+/** The WHERE clause for a list's filters and search. Their values are appended to `params`. */
+const whereClause = (entity: IEntity, { filters = {}, search }: ListQuery, params: unknown[]): string => {
+  const conditions = columnEntries(entity, filters).map(([column, value]) => {
+    if (value === null) return `${quoteIdent(column)} IS NULL`;
+    params.push(value);
+    return `${quoteIdent(column)} = $${params.length}`;
+  });
+  if (search) {
+    const columns = searchableColumns(entity);
+    if (columns.length) {
+      // One parameter, used by every column, so that Postgres gets exactly as many parameters as the text names.
+      params.push(`%${escapeLike(search)}%`);
+      const placeholder = `$${params.length}`;
+      conditions.push(
+        `(${columns.map((column) => `${quoteIdent(column)} ILIKE ${placeholder} ESCAPE '\\'`).join(" OR ")})`,
+      );
+    } else {
+      conditions.push("FALSE"); // no text column can contain it
+    }
+  }
+  return conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
+};
+
+/** ORDER BY the sort keys, then the primary key, so consecutive pages neither overlap nor skip rows. */
+const orderClause = (entity: IEntity, sort: SortKey[] = []): string => {
+  const sortable = new Set(sortableColumns(entity));
+  const primaryKey = primaryKeyOf(entity);
+  const keys = sort.filter((key) => sortable.has(key.column));
+  if (!keys.some((key) => key.column === primaryKey)) keys.push({ column: primaryKey });
+  return ` ORDER BY ${keys.map((key) => `${quoteIdent(key.column)}${key.descending ? " DESC" : ""}`).join(", ")}`;
+};
+
 const notFound = () => ServiceResponse.failure("Record not found", null, StatusCodes.NOT_FOUND);
 
 const toFailure = (operation: string, error: unknown) => {
@@ -56,21 +102,13 @@ const toFailure = (operation: string, error: unknown) => {
 };
 
 export class CrudService {
-  /**
-   * Rows whose columns equal every filter value; a `null` filter matches NULL. With a page, rows are
-   * ordered by primary key so consecutive pages neither overlap nor skip rows.
-   */
-  async findAll(entity: IEntity, filters: Values, page?: Page) {
+  /** Rows that match the query's filters and search, ordered by its sort keys and then by primary key. */
+  async findAll(entity: IEntity, query: ListQuery = {}) {
     const params: unknown[] = [];
-    const where = columnEntries(entity, filters).map(([column, value]) => {
-      if (value === null) return `${quoteIdent(column)} IS NULL`;
-      params.push(value);
-      return `${quoteIdent(column)} = $${params.length}`;
-    });
-    let sql = `SELECT * FROM ${tableOf(entity)}${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
-    if (page) {
-      params.push(page.limit, page.offset);
-      sql += ` ORDER BY ${quoteIdent(primaryKeyOf(entity))} LIMIT $${params.length - 1} OFFSET $${params.length}`;
+    let sql = `SELECT * FROM ${tableOf(entity)}${whereClause(entity, query, params)}${orderClause(entity, query.sort)}`;
+    if (query.limit !== undefined) {
+      params.push(query.limit, query.offset ?? 0);
+      sql += ` LIMIT $${params.length - 1} OFFSET $${params.length}`;
     }
     try {
       const { rows } = await pool.query(sql, params);
@@ -78,6 +116,34 @@ export class CrudService {
     } catch (error) {
       return toFailure("findAll", error);
     }
+  }
+
+  /** How many rows match the query's filters and search. */
+  async count(entity: IEntity, query: Pick<ListQuery, "filters" | "search"> = {}) {
+    const params: unknown[] = [];
+    const sql = `SELECT COUNT(*) AS total FROM ${tableOf(entity)}${whereClause(entity, query, params)}`;
+    try {
+      const { rows } = await pool.query(sql, params);
+      return ServiceResponse.success("Records counted", Number(rows[0].total));
+    } catch (error) {
+      return toFailure("count", error);
+    }
+  }
+
+  /** One page of rows, plus the number of matching rows on all pages: what the REST list endpoint returns. */
+  async findPage(entity: IEntity, { page, pageSize, ...query }: PageQuery) {
+    const [rows, total] = await Promise.all([
+      this.findAll(entity, { ...query, limit: pageSize, offset: (page - 1) * pageSize }),
+      this.count(entity, query),
+    ]);
+    if (!rows.success) return rows;
+    if (!total.success) return total;
+    return ServiceResponse.success("Records found", {
+      rows: rows.responseObject,
+      total: total.responseObject,
+      page,
+      pageSize,
+    });
   }
 
   async findById(entity: IEntity, id: unknown) {

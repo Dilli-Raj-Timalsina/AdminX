@@ -12,3 +12,9 @@ export const quoteIdent = (name: string): string => {
   }
   return `"${name}"`;
 };
+
+/**
+ * Escape LIKE/ILIKE wildcards (% and _) and the escape character itself, so user text matches literally.
+ * Use with `ESCAPE '\'`, and still pass the result as a query parameter.
+ */
+export const escapeLike = (text: string): string => text.replace(/[\\%_]/g, (char) => `\\${char}`);

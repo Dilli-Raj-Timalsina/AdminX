@@ -1,26 +1,56 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { DataTable } from "@/components/admin/datas/data-table";
+import type {
+  OnChangeFn,
+  PaginationState,
+  SortingState,
+} from "@tanstack/react-table";
+import { DataTable, type SearchBox } from "@/components/admin/datas/data-table";
 import { generateColumns } from "@/components/admin/datas/columns";
 import DeleteConfirmationDialog from "@/components/delete-confirmation-dialog";
 import { toast } from "sonner";
-import { getAllEntities } from "@/server/entity/get-all-entity";
+import { getAllEntities, type ListParams } from "@/server/entity/get-all-entity";
 import { deleteEntity } from "@/server/entity/delete-entity";
-import { entityList } from "@adminx/entities";
+import { entityList, isSearchable, type IEntity } from "@adminx/entities";
 import { useParams } from "next/navigation";
+
+const DEFAULT_PAGE_SIZE = 25;
+/** How long typing must pause before the search runs. */
+const SEARCH_DELAY_MS = 300;
+
+type Row = Record<string, any>;
+/** A page of rows and the request it answers. */
+type Result = { request: string; rows: Row[]; total: number };
 
 export default function ListPage() {
   const { entity: entityName } = useParams<{ entity: string }>();
   const entity = entityList.find((e) => e.dbConfig.tableName === entityName);
-  const [data, setData] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+
+  if (!entity) {
+    return <div className="p-10 text-slate-600">Unknown entity “{entityName}”.</div>;
+  }
+  // Keyed, so each entity starts on its first page, unsorted and unsearched.
+  return <EntityList key={entityName} entity={entity} />;
+}
+
+function EntityList({ entity }: { entity: IEntity }) {
+  const entityName = entity.dbConfig.tableName;
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: DEFAULT_PAGE_SIZE,
+  });
+  const [sorting, setSorting] = useState<SortingState>([]);
+  // What's typed in the search box, and the search that runs once typing pauses.
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+
   // The row waiting for delete confirmation; one dialog for the whole table.
-  const [pendingDelete, setPendingDelete] = useState<Record<string, any> | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Row | null>(null);
   // Kept after the dialog closes so the title doesn't change during its closing animation.
   const [deleteLabel, setDeleteLabel] = useState("this item");
 
-  const requestDelete = useCallback((row: Record<string, any>) => {
+  const requestDelete = useCallback((row: Row) => {
     setDeleteLabel(row.name || row.title || "this item");
     setPendingDelete(row);
   }, []);
@@ -29,10 +59,41 @@ export default function ListPage() {
   const [reloadCount, setReloadCount] = useState(0);
   const reload = useCallback(() => setReloadCount((count) => count + 1), []);
 
+  // A new sort shows its first page.
+  const handleSortingChange: OnChangeFn<SortingState> = useCallback((updater) => {
+    setSorting(updater);
+    setPagination((current) => ({ ...current, pageIndex: 0 }));
+  }, []);
+
   useEffect(() => {
-    // Ignore a response that arrives after the entity changed or the page unmounted.
+    const text = searchText.trim();
+    if (text === search) return;
+    const timer = setTimeout(() => {
+      setSearch(text);
+      setPagination((current) => ({ ...current, pageIndex: 0 }));
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searchText, search]);
+
+  const params = useMemo<ListParams>(
+    () => ({
+      page: pagination.pageIndex + 1,
+      pageSize: pagination.pageSize,
+      ...(sorting.length > 0 && {
+        sort: sorting.map(({ id, desc }) => `${desc ? "-" : ""}${id}`).join(","),
+      }),
+      ...(search && { search }),
+    }),
+    [pagination, sorting, search]
+  );
+  // Identifies the request for the rows to show, so the table can tell when the rows on screen are out of date.
+  const request = JSON.stringify([params, reloadCount]);
+  const [result, setResult] = useState<Result | null>(null);
+
+  useEffect(() => {
+    // Ignore a response that arrives after a newer request started or the page unmounted.
     let ignore = false;
-    getAllEntities(entityName).then((res) => {
+    getAllEntities(entityName, params).then((res) => {
       if (ignore) return;
       if (res.error) {
         toast.error(res.error, {
@@ -40,13 +101,21 @@ export default function ListPage() {
           duration: 5000,
         });
       }
-      setData(Array.isArray(res.data?.responseObject) ? res.data.responseObject : []);
-      setLoading(false);
+      const page = res.data?.responseObject;
+      const rows: Row[] = Array.isArray(page?.rows) ? page.rows : [];
+      const total = typeof page?.total === "number" ? page.total : 0;
+      // Past the last page, as after deleting the only row on it: show the last page instead.
+      const lastPageIndex = Math.max(Math.ceil(total / params.pageSize) - 1, 0);
+      if (rows.length === 0 && lastPageIndex < params.page - 1) {
+        setPagination((current) => ({ ...current, pageIndex: lastPageIndex }));
+        return;
+      }
+      setResult({ request, rows, total });
     });
     return () => {
       ignore = true;
     };
-  }, [entityName, reloadCount]);
+  }, [entityName, params, request]);
 
   const handleConfirmDelete = async () => {
     if (!pendingDelete) return;
@@ -67,18 +136,21 @@ export default function ListPage() {
   };
 
   const columns = useMemo(
-    () =>
-      entity
-        ? generateColumns(entity, { onUpdated: reload, onDelete: requestDelete })
-        : [],
+    () => generateColumns(entity, { onUpdated: reload, onDelete: requestDelete }),
     [entity, reload, requestDelete]
   );
 
-  if (!entity) {
-    return <div className="p-10 text-slate-600">Unknown entity “{entityName}”.</div>;
-  }
+  const searchFields = entity.fields.filter(isSearchable);
+  const searchBox: SearchBox | undefined = searchFields.length
+    ? {
+        value: searchText,
+        onChange: setSearchText,
+        placeholder: `Search ${entity.display.pluralName.toLowerCase()}…`,
+        hint: `Finds text in ${searchFields.map((field) => field.inputOptions.label).join(", ")}`,
+      }
+    : undefined;
 
-  if (loading) {
+  if (result === null) {
     return (
       <div className="flex justify-center items-center min-h-[300px]">
         <div className="text-center">
@@ -91,7 +163,17 @@ export default function ListPage() {
 
   return (
     <div>
-      <DataTable columns={columns} data={data} />
+      <DataTable
+        columns={columns}
+        data={result.rows}
+        rowCount={result.total}
+        pagination={pagination}
+        onPaginationChange={setPagination}
+        sorting={sorting}
+        onSortingChange={handleSortingChange}
+        search={searchBox}
+        loading={result.request !== request}
+      />
       <DeleteConfirmationDialog
         isOpen={pendingDelete !== null}
         onClose={() => setPendingDelete(null)}

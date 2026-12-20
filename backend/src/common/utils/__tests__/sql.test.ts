@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { quoteIdent } from "../sql";
+import { escapeLike, quoteIdent } from "../sql";
 
 describe("quoteIdent", () => {
   it("quotes plain identifiers", () => {
@@ -19,5 +19,15 @@ describe("quoteIdent", () => {
     "a".repeat(64),
   ])("rejects %j", (name) => {
     expect(() => quoteIdent(name)).toThrow("Invalid SQL identifier");
+  });
+});
+
+describe("escapeLike", () => {
+  it("escapes the LIKE wildcards and the escape character, so text matches literally", () => {
+    expect(escapeLike("50%_off\\")).toBe("50\\%\\_off\\\\");
+  });
+
+  it("leaves other text alone", () => {
+    expect(escapeLike("Ada's desk (2)")).toBe("Ada's desk (2)");
   });
 });

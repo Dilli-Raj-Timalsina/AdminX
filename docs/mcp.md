@@ -60,7 +60,7 @@ Once connected, ask the agent something like *"List the inactive users"* or *"Cr
 | Tool | Does |
 | --- | --- |
 | `describe_entities` | Lists every entity with its fields, their types and rules, its REST path and its tools |
-| `<table>_list` | Lists records, with optional equality filters and paging |
+| `<table>_list` | Lists records, with optional filters, search, sorting and paging |
 | `<table>_get` | Gets one record by id |
 | `<table>_create` | Creates a record |
 | `<table>_update` | Changes some fields of a record |
@@ -75,10 +75,12 @@ Each tool's input schema is generated from the entity, so the agent sees which f
 | Argument | Default | Description |
 | --- | --- | --- |
 | `where` | none | Keep rows whose columns equal these values, such as `{ "is_active": true }`. `null` matches NULL. jsonb columns can't be filtered. |
+| `search` | none | Text that at least one text column must contain, ignoring case, such as `"ada"`. Only entities with text columns have it. |
+| `sort` | none | Columns to sort by, most important first, such as `[{ "column": "created_at", "descending": true }]`. Up to 5. jsonb columns can't be sorted. |
 | `limit` | 50 | The most rows to return, from 1 to 200. |
 | `offset` | 0 | Rows to skip. Pass the previous result's `nextOffset` to get the next page. |
 
-Rows are ordered by primary key. The result is `{ rows, hasMore }`, plus `nextOffset` when more rows match.
+Rows are ordered by the `sort` columns and then by primary key. The result is `{ rows, hasMore }`, plus `nextOffset` when more rows match.
 
 Unlike the REST API's query string, `where` takes JSON values: numbers and booleans are sent as numbers and booleans, not strings.
 

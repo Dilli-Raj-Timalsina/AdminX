@@ -21,7 +21,7 @@ const generateCrudPaths = (entity: IEntity) => {
   const { dbConfig, display } = entity;
   const path = `/api/${dbConfig.tableName}`;
   const tags = [display.pluralName];
-  const { EntitySchema, CreateEntitySchema, UpdateEntitySchema, FilterEntitySchema, IdParamsSchema } =
+  const { EntitySchema, EntityPageSchema, CreateEntitySchema, UpdateEntitySchema, ListQuerySchema, IdParamsSchema } =
     generateCrudModels(entity);
 
   CrudRegistry.registerPath({
@@ -29,9 +29,11 @@ const generateCrudPaths = (entity: IEntity) => {
     path,
     tags,
     summary: `List ${display.pluralName}`,
-    request: { query: FilterEntitySchema },
+    description:
+      "One page of the rows that match every column filter and the search, in sort order and then by primary key. `total` counts the matching rows on all pages.",
+    request: { query: ListQuerySchema },
     responses: {
-      ...createApiResponse(z.array(EntitySchema), `List of ${display.pluralName}`),
+      ...createApiResponse(EntityPageSchema, `A page of ${display.pluralName}`),
       ...errorResponses(StatusCodes.BAD_REQUEST),
     },
   });

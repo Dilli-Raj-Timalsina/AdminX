@@ -125,6 +125,39 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     expect(result.structuredContent).toEqual({ rows: [ada, { ...ada, id: "b" }], hasMore: true, nextOffset: 2 });
   });
 
+  it("searches the text columns and sorts by typed sort keys", async () => {
+    const result = await client.callTool({
+      name: "users_list",
+      arguments: { search: " ada ", sort: [{ column: "name", descending: true }, { column: "email" }], limit: 10 },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(query).toHaveBeenCalledWith(
+      `SELECT * FROM "users" WHERE ("name" ILIKE $1 ESCAPE '\\' OR "role" ILIKE $1 ESCAPE '\\' OR "email" ILIKE $1 ESCAPE '\\') ORDER BY "name" DESC, "email", "id" LIMIT $2 OFFSET $3`,
+      ["%ada%", 11, 0],
+    );
+    expect(result.structuredContent).toEqual({ rows: [ada], hasMore: false });
+  });
+
+  it("advertises the sortable columns and rejects others", async () => {
+    const { tools } = await client.listTools();
+    const list = tools.find((tool) => tool.name === "users_list");
+    expect(list?.inputSchema).toMatchObject({
+      properties: {
+        search: { type: "string", maxLength: 200 },
+        sort: {
+          type: "array",
+          maxItems: 5,
+          items: { properties: { column: { enum: ["id", "name", "role", "email", "is_active"] } } },
+        },
+      },
+    });
+
+    const result = await client.callTool({ name: "users_list", arguments: { sort: [{ column: "password" }] } });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("sort.0.column");
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("reports a record that doesn't exist", async () => {
     query.mockResolvedValue({ rows: [] });
     const result = await client.callTool({ name: "users_get", arguments: { id: USER_ID } });

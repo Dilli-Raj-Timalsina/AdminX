@@ -27,6 +27,7 @@ Relations, migrations, an entity designer that saves, and production Docker imag
 - [#12](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/12) Add production Dockerfiles and a deployment guide
 - [#24](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/24) Publish a JSON Schema for entity definitions
 - [#25](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/25) Generate entities from a plain-language description in the designer
+- [#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36) Filter list endpoints by ranges, sets and text, not only exact values
 
 ## v0.4: auth and extensibility
 

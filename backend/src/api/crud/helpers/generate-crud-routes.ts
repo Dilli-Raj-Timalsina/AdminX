@@ -8,14 +8,14 @@ import { crudService } from "../crud-service";
 /** Build the CRUD router for one entity; it is mounted at /api/<tableName>. */
 const generateCrudRoutes = (entity: IEntity): Router => {
   const router = Router();
-  const { CreateEntitySchema, UpdateEntitySchema, FilterEntitySchema, IdParamsSchema } = generateCrudModels(entity);
+  const { CreateEntitySchema, UpdateEntitySchema, ListQuerySchema, IdParamsSchema } = generateCrudModels(entity);
 
   router.get(
     "/",
-    validateRequest({ query: FilterEntitySchema }),
+    validateRequest({ query: ListQuerySchema }),
     asyncHandler(async (_req, res) => {
-      const { query } = res.locals.validated;
-      handleServiceResponse(await crudService.findAll(entity, query), res);
+      const { page, pageSize, sort, search, ...filters } = res.locals.validated.query;
+      handleServiceResponse(await crudService.findPage(entity, { filters, search, sort, page, pageSize }), res);
     }),
   );
 
