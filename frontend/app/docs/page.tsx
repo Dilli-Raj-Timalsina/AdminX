@@ -150,7 +150,7 @@ export default function Documentation() {
                     <p className="text-slate-600 mb-2">
                       Start by creating a basic entity definition.
                     </p>
-                    <Link href="/admin/create-entity-defination">
+                    <Link href="/admin/create-entity-definition">
                       <Button
                         variant="outline"
                         size="sm"
@@ -457,7 +457,7 @@ export default function Documentation() {
         <p className="mb-4">
           Start building your data structure in just a few clicks!
         </p>
-        <Link href="/admin/create-entity-defination">
+        <Link href="/admin/create-entity-definition">
           <Button className="bg-white text-blue-600 hover:bg-blue-50">
             Get Started <Rocket className="ml-2 h-4 w-4" />
           </Button>
