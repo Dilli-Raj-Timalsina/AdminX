@@ -1,0 +1,28 @@
+name: create-adminx
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: create-adminx-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Pack the template and test the scaffolder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      # No dependencies to install: create-adminx uses only Node's standard library.
+      - run: npm test
+        working-directory: create-adminx
+
+      - run: npm pack --dry-run
+        working-directory: create-adminx
