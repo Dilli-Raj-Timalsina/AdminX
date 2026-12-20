@@ -46,6 +46,8 @@ To release, set `version` here to the repository's version, then from this folde
 npm publish
 ```
 
+Publishing a GitHub release also publishes a copy to GitHub Packages, as `@dilli-raj-timalsina/create-adminx`, through `.github/workflows/publish-github-packages.yml`. That copy lists the package on the repository page; people still install from npmjs.com. The workflow fails if this `version` doesn't match the release tag, and it can also be run by hand from the Actions tab.
+
 ## License
 
 MIT
