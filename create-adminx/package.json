@@ -1,6 +1,6 @@
 {
   "name": "create-adminx",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Create an AdminX project: define your data model once and get Postgres tables, a validated REST API, OpenAPI docs, an admin panel and MCP tools.",
   "keywords": [
     "adminx",
