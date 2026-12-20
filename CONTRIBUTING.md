@@ -84,7 +84,7 @@ Maintainers release from `main`:
 
 1. Move the **Unreleased** notes in [CHANGELOG.md](CHANGELOG.md) under the new version, and set `version` in [`packages/adminx/package.json`](packages/adminx/package.json) and the other `package.json` files, [`create-adminx/package.json`](create-adminx/package.json) included: they keep the same version.
 2. Merge that, then publish a GitHub release whose tag is `v<version>`, such as `v0.3.0`.
-3. The [release workflow](.github/workflows/release.yml) checks that the tag matches the package version, runs `pnpm check` and the smoke test, and publishes `adminxjs` to npm with provenance. It needs an `NPM_TOKEN` secret in the `npm` environment, or [trusted publishing](https://docs.npmjs.com/trusted-publishers) set up for the package on npmjs.com. Without either, publish the tarball from `pnpm pack:adminx` by hand with `npm publish dist/adminxjs-<version>.tgz`.
+3. The [release workflow](.github/workflows/release.yml) checks that the tag matches the package version, runs `pnpm check` and the smoke test, and publishes `adminxjs` to npm with provenance. It needs an `NPM_TOKEN` secret in the `npm` environment, or [trusted publishing](https://docs.npmjs.com/trusted-publishers) set up for the package on npmjs.com. Without either, publish the tarball from `pnpm pack:adminx` by hand with `npm publish ./dist/adminxjs-<version>.tgz`. Keep the `./`: without it, npm reads the path as a GitHub repository.
 4. [`publish-github-packages.yml`](.github/workflows/publish-github-packages.yml) publishes a copy of `create-adminx` to GitHub Packages. Publish it to npm by hand once `adminxjs` is there, since the projects it creates install that version: `npm publish` in `create-adminx/`.
 
 ## Reviews
