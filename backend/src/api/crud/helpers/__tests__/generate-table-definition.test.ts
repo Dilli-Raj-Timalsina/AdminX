@@ -2,7 +2,7 @@ import type { IDbColumnType, IEntity } from "@adminx/entities";
 import { describe, expect, it } from "vitest";
 
 import { ProductEntity } from "../../__tests__/fixtures";
-import { generateTableDefinition, mapTypeToPostgres } from "../generate-table-defination";
+import { generateTableDefinition, mapTypeToPostgres } from "../generate-table-definition";
 
 const lines = (sql: string) => sql.split("\n").map((line) => line.trim().replace(/,$/, ""));
 

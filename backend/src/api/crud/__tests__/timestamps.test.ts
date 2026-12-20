@@ -12,7 +12,7 @@ import {
   generateFilterSchema,
   generateUpdateSchema,
 } from "../helpers/generate-crud-schema";
-import { generateTableDefinition } from "../helpers/generate-table-defination";
+import { generateTableDefinition } from "../helpers/generate-table-definition";
 import { ProductEntity, validProduct } from "./fixtures";
 
 const query = vi.fn();

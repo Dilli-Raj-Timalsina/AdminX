@@ -69,7 +69,7 @@ export default function ManageEntitiesPage() {
           </p>
         </div>
         <Button asChild>
-          <Link href="/admin/create-entity-defination">
+          <Link href="/admin/create-entity-definition">
             <Plus className="mr-2 h-4 w-4" /> Create New Entity
           </Link>
         </Button>

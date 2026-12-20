@@ -65,7 +65,7 @@ src/
       crud-service.ts                 the SQL for listing, counting, reading, creating, updating and deleting
       helpers/
         entity-utils.ts               primary key and field helpers, and the checks run at boot
-        generate-table-defination.ts  CREATE TABLE and CREATE INDEX statements
+        generate-table-definition.ts  CREATE TABLE and CREATE INDEX statements
         sync-entity-tables.ts         runs those statements at startup
         generate-crud-schema.ts       Zod schemas for bodies, list queries, rows and MCP input
         generate-aggregate-schema.ts  Zod schemas for the aggregate query and MCP input
@@ -94,7 +94,7 @@ src/
       common-validations.ts           shared Zod validators
 ```
 
-Tests live in `__tests__/` folders next to the code they cover. Around `src/` are the Biome, TypeScript and Vitest configs (`biome.json`, `tsconfig.json`, `vite.config.mts`), the environment template `.env.example`, and launch configurations in `.vscode/` for when you open `backend/` on its own in VS Code. Some file names spell "definition" as "defination"; [#18](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/18) renames them.
+Tests live in `__tests__/` folders next to the code they cover. Around `src/` are the Biome, TypeScript and Vitest configs (`biome.json`, `tsconfig.json`, `vite.config.mts`), the environment template `.env.example`, and launch configurations in `.vscode/` for when you open `backend/` on its own in VS Code.
 
 ## Startup
 
@@ -374,7 +374,7 @@ it("filters by column", async () => {
 | [`timestamps.test.ts`](src/api/crud/__tests__/timestamps.test.ts) | `dbConfig.timestamps` and `autoTimestamp`, from definition to SQL | Checks the DDL, schemas and queries |
 | [`generate-crud-schema.test.ts`](src/api/crud/helpers/__tests__/generate-crud-schema.test.ts) | The schemas for every column type and field option | Parses sample input |
 | [`generate-aggregate-schema.test.ts`](src/api/crud/helpers/__tests__/generate-aggregate-schema.test.ts) | The aggregate query string and MCP input, and their messages | Parses sample input |
-| [`generate-table-defination.test.ts`](src/api/crud/helpers/__tests__/generate-table-defination.test.ts) | Table and index DDL | Compares the SQL text |
+| [`generate-table-definition.test.ts`](src/api/crud/helpers/__tests__/generate-table-definition.test.ts) | Table and index DDL | Compares the SQL text |
 | [`mcp.test.ts`](src/api/mcp/__tests__/mcp.test.ts) | The MCP endpoint, its tools and its host checks | Connects the SDK's client over HTTP, once for each protocol version |
 | [`open-api-document.test.ts`](src/api-docs/__tests__/open-api-document.test.ts) | The documented filter and aggregate parameters, and the operationIds | Generates the OpenAPI document and inspects it |
 | [`llms-txt.test.ts`](src/api-docs/__tests__/llms-txt.test.ts) | `/llms.txt` | Fetches it from `app`, and generates it for a test entity |
@@ -401,7 +401,7 @@ No backend code is involved: follow [Add an entity](../AGENTS.md#add-an-entity),
 ### Add a column type
 
 1. In [`entities/types.ts`](../entities/types.ts), add it to `IDbColumnType`, and give it an input type in `IEntityInputFieldType`.
-2. In [`generate-table-defination.ts`](src/api/crud/helpers/generate-table-defination.ts), map it to a Postgres type in `POSTGRES_TYPES`. TypeScript reports a missing entry.
+2. In [`generate-table-definition.ts`](src/api/crud/helpers/generate-table-definition.ts), map it to a Postgres type in `POSTGRES_TYPES`. TypeScript reports a missing entry.
 3. In [`generate-crud-schema.ts`](src/api/crud/helpers/generate-crud-schema.ts), handle it in `valueSchema` for bodies and in `queryValueSchema` for query-string filters. If it has a format, describe it in `FORMAT_HINTS`.
 4. In [`entities/columns.ts`](../entities/columns.ts), decide whether it can be searched and sorted, and which filter operators it takes in `filterOperators`.
 5. Give it an input in the admin panel ([Add an input type](../frontend/README.md#add-an-input-type)).

@@ -90,7 +90,7 @@ The [backend guide](../backend/README.md) and the [admin panel guide](../fronten
 | `backend/src/index.ts` | Startup and shutdown |
 | `backend/src/server.ts` | The Express app: middleware and route mounting |
 | `backend/src/api/crud/helpers/entity-utils.ts` | Primary key helpers and startup checks |
-| `backend/src/api/crud/helpers/generate-table-defination.ts` | DDL for tables and indexes |
+| `backend/src/api/crud/helpers/generate-table-definition.ts` | DDL for tables and indexes |
 | `backend/src/api/crud/helpers/sync-entity-tables.ts` | Runs the DDL at startup |
 | `backend/src/api/crud/helpers/generate-crud-schema.ts` | Zod schemas for create, update, list queries and rows |
 | `backend/src/api/crud/crud-model.ts` | Groups each entity's schemas, plus the `:id` schema |
@@ -111,7 +111,7 @@ The admin panel is a Next.js App Router app. Its pages are client components tha
 
 - `/admin/<table>/create`, and the edit dialog on the list page, render a form from the entity's fields ([`form-builder.tsx`](../frontend/components/admin/form/form-builder.tsx)), with an input for each `inputOptions.type` ([`field-input.tsx`](../frontend/components/admin/form/field-input.tsx)). [`lib/entity-form.ts`](../frontend/lib/entity-form.ts) builds a Zod schema from the same definition, which checks each value by column type, `required`, `nullable` and `saveOptions.validate`, and turns the inputs' text into the values the API takes. An edit sends only the fields that changed. When the API names inputs in `responseObject.errors`, the form shows each message on its input.
 - `/admin/<table>/list` renders a data table ([`components/admin/datas/`](../frontend/components/admin/datas/)) that loads one page at a time from the API, which also sorts and searches. It has column visibility, editing and deleting.
-- `/admin/entity/manage-entity-defination` shows the registered definitions, and `/admin/create-entity-defination` builds a new definition and copies its code.
+- `/admin/entity/manage-entity-definition` shows the registered definitions, and `/admin/create-entity-definition` builds a new definition and copies its code.
 
 ## Known limitations
 
