@@ -1,8 +1,10 @@
 # Changelog
 
-All notable changes to AdminX are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions will follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from the first release.
+All notable changes to AdminX are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-20
 
 ### Security
 
@@ -43,4 +45,5 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - The entity management page failed to build.
 - API docs said "a" before names that start with a vowel, such as "Create a Insight".
 
-[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/commits/main
+[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/releases/tag/v0.1.0
