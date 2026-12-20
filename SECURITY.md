@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-AdminX is in early development and has no releases yet. Security fixes land on `main`. Once releases start, the latest minor release will receive them too.
+AdminX is in early development. Security fixes land on `main` and ship as a patch release for the latest minor version (see [Releases](https://github.com/Dilli-Raj-Timalsina/AdminX/releases)). Older versions don't receive fixes.
 
 ## Reporting a vulnerability
 
