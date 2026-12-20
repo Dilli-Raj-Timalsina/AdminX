@@ -36,6 +36,15 @@ describe("OpenAPI document", () => {
     expect(parameter("details[null]")).toBeDefined();
   });
 
+  it("documents the aggregate endpoint with its parameters", () => {
+    const aggregate = document.paths["/api/books/aggregate"]?.get;
+    const names = ((aggregate?.parameters ?? []) as Array<Record<string, any>>).map(({ name }) => name);
+    expect(names).toEqual(
+      expect.arrayContaining(["price[gte]", "groupBy", "sum", "avg", "min", "max", "sort", "limit"]),
+    );
+    expect(aggregate?.summary).toBe("Aggregate Books");
+  });
+
   it("lists the paging, sort and search parameters after the filters", () => {
     expect(parameters.slice(-4).map(({ name }) => name)).toEqual(["page", "pageSize", "sort", "search"]);
   });

@@ -46,7 +46,7 @@ An entity takes two edits, both in the `entities/` package that the API and the 
 
 ### Rules for definitions
 
-- **Names:** `key` and `dbConfig.tableName` are the plural, snake_case table name, such as `blog_posts`. Each `columnName` is snake_case too. Names use letters, digits and underscores, start with a letter or underscore, and have at most 63 characters. They appear in URLs (`/api/<table>`) and tool names (`<table>_list`), and the backend refuses to start if one is invalid. Avoid the column names `page`, `sort` and `search`: the list endpoint's parameters use them, so such a column can't be filtered in the query string.
+- **Names:** `key` and `dbConfig.tableName` are the plural, snake_case table name, such as `blog_posts`. Each `columnName` is snake_case too. Names use letters, digits and underscores, start with a letter or underscore, and have at most 63 characters. They appear in URLs (`/api/<table>`) and tool names (`<table>_list`), and the backend refuses to start if one is invalid. Avoid the column names `page`, `sort`, `search`, `limit`, `sum`, `avg`, `min` and `max`: the list and aggregate endpoints' parameters use them, so such a column can't be filtered in their query strings.
 - **Primary key:** exactly one field has `key: "id"`. Make it `dbConfig: { columnName: "id", type: "uuid" }` with `inputOptions: { type: "text", label: "ID", readOnly: true }`. Postgres generates it.
 - **Types:** pick `dbConfig.type`, then the matching `inputOptions.type`:
 
@@ -97,4 +97,4 @@ The backend's MCP endpoint exposes every entity as tools, which is handy for see
 claude mcp add --transport http adminx http://localhost:8080/mcp
 ```
 
-Call `describe_entities` to see the data model, then `<table>_list`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`. [docs/mcp.md](docs/mcp.md) has the details.
+Call `describe_entities` to see the data model, then `<table>_list`, `<table>_aggregate`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`. [docs/mcp.md](docs/mcp.md) has the details.

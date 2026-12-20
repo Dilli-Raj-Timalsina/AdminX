@@ -61,6 +61,7 @@ Once connected, ask the agent something like *"List the inactive users"* or *"Cr
 | --- | --- |
 | `describe_entities` | Lists every entity with its fields, their types and rules, its REST path and its tools |
 | `<table>_list` | Lists records, with optional filters, search, sorting and paging |
+| `<table>_aggregate` | Counts records, and sums, averages or finds the lowest and highest values of their columns, in groups |
 | `<table>_get` | Gets one record by id |
 | `<table>_create` | Creates a record |
 | `<table>_update` | Changes some fields of a record |
@@ -88,6 +89,30 @@ Rows are ordered by the `sort` columns and then by primary key. The result is `{
 { "where": { "genre": { "in": ["fiction", "science"] }, "price": { "lt": 20 }, "published_on": { "null": false } } }
 ```
 
+### `<table>_aggregate`
+
+Counts the rows that match `where` and `search`, as `<table>_list` takes them, and summarizes them, optionally in groups. Agents should call it to answer how many, how much, or how something changed over time, instead of listing every row; the server's instructions say so.
+
+```json
+{
+  "where": { "in_print": true },
+  "groupBy": [{ "column": "published_on", "interval": "year" }],
+  "avg": ["price"],
+  "sort": [{ "by": "avg.price", "descending": true }]
+}
+```
+
+| Argument | Default | Description |
+| --- | --- | --- |
+| `where`, `search` | none | As in `<table>_list`. |
+| `groupBy` | none | Up to 3 columns, each `{ "column": … }`. A date column can take `"interval"`: `year`, `quarter`, `month`, `week` or `day`. Without it, one group covers every matching row. |
+| `sum`, `avg` | none | Numeric columns to add up or average. |
+| `min`, `max` | none | Numeric and date columns whose lowest or highest value to report. |
+| `sort` | the grouped columns | Up to 5 keys, each `{ "by": …, "descending": … }`, where `by` is `count`, a grouped column, or a function of a column such as `sum.price`. |
+| `limit` | 100 | The most groups to return, up to 1000. |
+
+The result is `{ groups, hasMore }`. Each group has `group`, the grouped columns and their values (a period is its first day, such as `"2026-12-01"`), `count`, and `sum`, `avg`, `min` and `max` when asked for. [Aggregating](api.md#aggregating) in the API guide has the details.
+
 ### `<table>_create`
 
 The arguments are the record's fields, named by column, as in a REST `POST` body. Postgres generates uuid and integer ids, so leave them out. The result is the stored record.
@@ -106,7 +131,7 @@ Both take `{ "id": … }`, checked against the primary key's type. `<table>_dele
 
 ### Annotations
 
-Each tool declares MCP annotations, hints that clients use to decide when to ask before running a tool. `describe_entities`, `<table>_list` and `<table>_get` are read-only. `<table>_update` and `<table>_delete` are marked destructive, so a client can ask for confirmation before running them.
+Each tool declares MCP annotations, hints that clients use to decide when to ask before running a tool. `describe_entities`, `<table>_list`, `<table>_aggregate` and `<table>_get` are read-only. `<table>_update` and `<table>_delete` are marked destructive, so a client can ask for confirmation before running them.
 
 ## Results and errors
 

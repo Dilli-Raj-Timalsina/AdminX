@@ -3,6 +3,7 @@ import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 
 import { getPrimaryKeyField } from "./helpers/entity-utils";
+import { generateAggregateQueryDocsSchema, generateAggregateQuerySchema } from "./helpers/generate-aggregate-schema";
 import {
   generateCreateSchema,
   generateEntitySchema,
@@ -50,6 +51,10 @@ export const generateCrudModels = (entity: IEntity) => {
     ListQuerySchema: generateListQuerySchema(entity),
     // The same query string in the API docs, with a parameter for each column and operator, such as column[gte]
     ListQueryDocsSchema: generateListQueryDocsSchema(entity),
+    // GET /{entity}/aggregate?groupBy=column&sum=column&column[gte]=value
+    AggregateQuerySchema: generateAggregateQuerySchema(entity),
+    // The same query string in the API docs
+    AggregateQueryDocsSchema: generateAggregateQueryDocsSchema(entity),
     // GET, PATCH, DELETE /{entity}/{id}
     IdParamsSchema: z.object({ id: idParamSchema(entity) }),
   };

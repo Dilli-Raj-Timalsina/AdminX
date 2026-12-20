@@ -75,6 +75,68 @@ describe("CrudService", () => {
     expect(query).toHaveBeenCalledWith('SELECT * FROM "products" ORDER BY "id"', []);
   });
 
+  it("aggregates every matching row into one group without groupBy", async () => {
+    query.mockResolvedValue({ rows: [{ count: "3", a0: "12", a1: "9.5" }] });
+    const result = await crudService.aggregate(ProductEntity, {
+      filters: { status: "live" },
+      sum: ["stock"],
+      avg: ["price"],
+    });
+    expect(query).toHaveBeenCalledWith(
+      'SELECT COUNT(*) AS "count", SUM("stock") AS "a0", AVG("price") AS "a1" FROM "products" WHERE "status" = $1',
+      ["live"],
+    );
+    expect(result.responseObject).toEqual({
+      groups: [{ group: {}, count: 3, sum: { stock: 12 }, avg: { price: 9.5 } }],
+      hasMore: false,
+    });
+  });
+
+  it("groups by columns and date periods, sorted, asking for one group more than the limit", async () => {
+    query.mockResolvedValue({
+      rows: [
+        { g0: "2026-12-01", g1: "live", count: "5", a0: 20 },
+        { g0: "2026-11-01", g1: "live", count: "2", a0: 8 },
+        { g0: "2026-11-01", g1: "draft", count: "1", a0: null },
+      ],
+    });
+    const result = await crudService.aggregate(ProductEntity, {
+      groupBy: [{ column: "launched_at", interval: "month" }, { column: "status" }],
+      max: ["price"],
+      sort: [{ by: "count", descending: true }],
+      limit: 2,
+    });
+    expect(query).toHaveBeenCalledWith(
+      `SELECT to_char(date_trunc('month', "launched_at"), 'YYYY-MM-DD') AS "g0", "status" AS "g1", COUNT(*) AS "count", MAX("price") AS "a0" FROM "products" GROUP BY 1, 2 ORDER BY "count" DESC, "g0", "g1" LIMIT $1`,
+      [3],
+    );
+    expect(result.responseObject).toEqual({
+      groups: [
+        { group: { launched_at: "2026-12-01", status: "live" }, count: 5, max: { price: 20 } },
+        { group: { launched_at: "2026-11-01", status: "live" }, count: 2, max: { price: 8 } },
+      ],
+      hasMore: true,
+    });
+  });
+
+  it("computes a function the sort names, and leaves out what the entity can't aggregate", async () => {
+    query.mockResolvedValue({ rows: [] });
+    await crudService.aggregate(ProductEntity, {
+      groupBy: [
+        { column: "status", interval: "month" },
+        { column: "metadata" },
+        { column: '"id"; DROP TABLE products; --' },
+        { column: "status" },
+      ],
+      sum: ["name", "stock"],
+      sort: [{ by: "sum.price", descending: true }, { by: "avg.name" }, { by: "1; --" }],
+    });
+    expect(query).toHaveBeenCalledWith(
+      'SELECT "status" AS "g0", COUNT(*) AS "count", SUM("stock") AS "a0", SUM("price") AS "a1" FROM "products" GROUP BY 1 ORDER BY "a1" DESC, "g0" LIMIT $1',
+      [101],
+    );
+  });
+
   it("lists everything, by primary key, when there are no filters", async () => {
     await crudService.findAll(ProductEntity);
     expect(query).toHaveBeenCalledWith('SELECT * FROM "products" ORDER BY "id"', []);

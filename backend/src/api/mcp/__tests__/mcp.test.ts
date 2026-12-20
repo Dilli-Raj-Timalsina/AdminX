@@ -55,10 +55,10 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     expect(client.getInstructions()).toContain("describe_entities");
   });
 
-  it("offers describe_entities and five tools per entity", async () => {
+  it("offers describe_entities and six tools per entity", async () => {
     const { tools } = await client.listTools();
     const expected = ["users", "posts", "insights", "books"].flatMap((table) =>
-      ["list", "get", "create", "update", "delete"].map((action) => `${table}_${action}`),
+      ["list", "aggregate", "get", "create", "update", "delete"].map((action) => `${table}_${action}`),
     );
     expect(tools.map((tool) => tool.name).sort()).toEqual(["describe_entities", ...expected].sort());
   });
@@ -153,6 +153,42 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("aggregates with groups, date periods and functions, read-only", async () => {
+    query.mockResolvedValue({ rows: [{ g0: "2024-01-01", count: "2", a0: 27.25 }] });
+    const result = await client.callTool({
+      name: "books_aggregate",
+      arguments: {
+        where: { in_print: true },
+        groupBy: [{ column: "published_on", interval: "year" }],
+        avg: ["price"],
+        sort: [{ by: "avg.price", descending: true }],
+      },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(query).toHaveBeenCalledWith(
+      `SELECT to_char(date_trunc('year', "published_on"), 'YYYY-MM-DD') AS "g0", COUNT(*) AS "count", AVG("price") AS "a0" FROM "books" WHERE "in_print" = $1 GROUP BY 1 ORDER BY "a0" DESC, "g0" LIMIT $2`,
+      [true, 101],
+    );
+    expect(result.structuredContent).toEqual({
+      groups: [{ group: { published_on: "2024-01-01" }, count: 2, avg: { price: 27.25 } }],
+      hasMore: false,
+    });
+
+    const { tools } = await client.listTools();
+    expect(tools.find((tool) => tool.name === "books_aggregate")?.annotations).toMatchObject({ readOnlyHint: true });
+
+    query.mockClear();
+    const refused = await client.callTool({
+      name: "books_aggregate",
+      arguments: { groupBy: [{ column: "genre", interval: "month" }] },
+    });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toContain(
+      "Only date columns can be grouped by month. Date columns: published_on, created_at, updated_at",
+    );
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("searches the text columns and sorts by typed sort keys", async () => {
     const result = await client.callTool({
       name: "users_list",
@@ -217,7 +253,7 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     expect(users).toMatchObject({
       name: "User",
       restPath: "/api/users",
-      tools: ["users_list", "users_get", "users_create", "users_update", "users_delete"],
+      tools: ["users_list", "users_aggregate", "users_get", "users_create", "users_update", "users_delete"],
     });
     expect(users?.fields[0]).toMatchObject({
       column: "id",

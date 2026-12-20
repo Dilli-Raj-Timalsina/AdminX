@@ -66,7 +66,7 @@ sequenceDiagram
 
 ## MCP endpoint
 
-[`backend/src/api/mcp/`](../backend/src/api/mcp/) serves the [MCP server](mcp.md) at `/mcp`. It builds five tools per entity from the same generators as the routes, and each tool calls `CrudService`:
+[`backend/src/api/mcp/`](../backend/src/api/mcp/) serves the [MCP server](mcp.md) at `/mcp`. It builds six tools per entity from the same generators as the routes, and each tool calls `CrudService`:
 
 - Tool arguments are parsed by the entity's Zod schemas, so they follow the same rules as request bodies, except that unknown fields are rejected instead of dropped.
 - Tool input schemas are converted to JSON Schema with zod-to-openapi, like the OpenAPI document.

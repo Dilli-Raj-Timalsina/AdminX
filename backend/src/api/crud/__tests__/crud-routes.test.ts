@@ -64,6 +64,24 @@ describe("GET /api/<table>", () => {
     );
   });
 
+  it("aggregates at /aggregate, which doesn't reach the :id route", async () => {
+    query.mockResolvedValue({ rows: [{ g0: "admin", count: "2" }] });
+    const { status, body } = await get("/api/users/aggregate?groupBy=role&is_active=true&sort=-count");
+    expect(status).toBe(200);
+    expect(query).toHaveBeenCalledWith(
+      'SELECT "role" AS "g0", COUNT(*) AS "count" FROM "users" WHERE "is_active" = $1 GROUP BY 1 ORDER BY "count" DESC, "g0" LIMIT $2',
+      [true, 101],
+    );
+    expect(body.responseObject).toEqual({ groups: [{ group: { role: "admin" }, count: 2 }], hasMore: false });
+  });
+
+  it("refuses aggregate parameters the entity has no columns for", async () => {
+    const { status, body } = await get("/api/users/aggregate?sum=name");
+    expect(status).toBe(400);
+    expect(body.message).toBe("Invalid input: Unrecognized key(s) in object: 'sum'");
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["/api/users?is_active[gt]=true", `is_active: Can't filter with "gt" here. This column's operators: eq, ne`],
     ["/api/users?sort=password", 'sort: Can\'t sort by "password". Sortable columns: id, name, role, email, is_active'],

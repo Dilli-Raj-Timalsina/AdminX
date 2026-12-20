@@ -7,6 +7,7 @@ import { createApiResponse } from "@/api-docs/open-api-response-builders";
 import { FieldErrorsSchema } from "@/common/models/service-response";
 import { generateCrudModels } from "../crud-model";
 import { withArticle } from "./entity-utils";
+import { MAX_GROUP_KEYS, aggregateResultSchema } from "./generate-aggregate-schema";
 
 const CrudRegistry = new OpenAPIRegistry();
 
@@ -40,6 +41,7 @@ const generateCrudPaths = (entity: IEntity) => {
     CreateEntitySchema,
     UpdateEntitySchema,
     ListQueryDocsSchema,
+    AggregateQueryDocsSchema,
     IdParamsSchema,
   } = generateCrudModels(entity);
 
@@ -53,6 +55,19 @@ const generateCrudPaths = (entity: IEntity) => {
     request: { query: ListQueryDocsSchema },
     responses: {
       ...createApiResponse(EntityPageSchema, `A page of ${display.pluralName}`),
+      ...errorResponses(StatusCodes.BAD_REQUEST),
+    },
+  });
+
+  CrudRegistry.registerPath({
+    method: "get",
+    path: `${path}/aggregate`,
+    tags,
+    summary: `Aggregate ${display.pluralName}`,
+    description: `Counts the ${display.pluralName.toLowerCase()} that match the filters and search, as the list does, and sums, averages or finds the lowest and highest values of their columns, grouped by up to ${MAX_GROUP_KEYS} columns. A date column can be grouped by year, quarter, month, week or day, as in \`groupBy=created_at:month\`. Without \`groupBy\`, one group covers every matching row.`,
+    request: { query: AggregateQueryDocsSchema },
+    responses: {
+      ...createApiResponse(aggregateResultSchema, `Groups of ${display.pluralName}`),
       ...errorResponses(StatusCodes.BAD_REQUEST),
     },
   });

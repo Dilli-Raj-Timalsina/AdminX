@@ -64,5 +64,5 @@ Tell the user:
 
 - the files you created and changed
 - the endpoints under `/api/<table>`, Swagger UI at http://localhost:8080/api-docs, and the admin pages at http://localhost:3000/admin/<table>/list
-- the MCP tools: `<table>_list`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`
+- the MCP tools: `<table>_list`, `<table>_aggregate`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`
 - the assumptions you made about fields and allowed values

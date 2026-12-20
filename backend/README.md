@@ -68,11 +68,12 @@ src/
         generate-table-defination.ts  CREATE TABLE and CREATE INDEX statements
         sync-entity-tables.ts         runs those statements at startup
         generate-crud-schema.ts       Zod schemas for bodies, list queries, rows and MCP input
+        generate-aggregate-schema.ts  Zod schemas for the aggregate query and MCP input
         generate-crud-routes.ts       the Express router for one entity
         generate-crud-paths.ts        the OpenAPI paths for one entity
     mcp/
       mcp-router.ts                   the /mcp route: host and origin checks, then the MCP handler
-      mcp-server.ts                   describe_entities and the five tools for each entity
+      mcp-server.ts                   describe_entities and the six tools for each entity
       tool-schema.ts                  turns a Zod schema into an MCP tool schema
     health-check/
       health-check-router.ts          GET /health-check, which also checks the database
@@ -134,11 +135,12 @@ If shutdown takes longer than 10 seconds, the process exits with status 1.
 | 8 | `/api-docs` | Swagger UI, and the document itself at `/api-docs/swagger.json`. |
 | 9 | Error handlers | A JSON 404 for unknown routes, then a handler that turns uncaught errors into JSON. |
 
-Each entity's router, from [`generate-crud-routes.ts`](src/api/crud/helpers/generate-crud-routes.ts), has five routes:
+Each entity's router, from [`generate-crud-routes.ts`](src/api/crud/helpers/generate-crud-routes.ts), has six routes:
 
 | Route | Validates | Calls |
 | --- | --- | --- |
 | `GET /api/<table>` | the query string, with `ListQuerySchema` | `crudService.findPage` |
+| `GET /api/<table>/aggregate` | the query string, with `AggregateQuerySchema`. It's registered before `/:id`, which would otherwise take `aggregate` for an id | `crudService.aggregate` |
 | `GET /api/<table>/:id` | `:id`, with `IdParamsSchema` | `crudService.findById` |
 | `POST /api/<table>` | the body, with `CreateEntitySchema` | `crudService.create` |
 | `PATCH /api/<table>/:id` | `:id`, and the body with `UpdateEntitySchema` | `crudService.update` |
@@ -234,6 +236,7 @@ The admin panel imports the searchable and sortable rules from [`entities/column
 | `findAll(entity, query)` | `SELECT * … WHERE … ORDER BY …`, with `LIMIT` and `OFFSET` when `query.limit` is set | the rows |
 | `count(entity, query)` | `SELECT COUNT(*) … WHERE …` | the number of matching rows |
 | `findPage(entity, query)` | `findAll` and `count`, in parallel | `{ rows, total, page, pageSize }` |
+| `aggregate(entity, query)` | `SELECT <groups>, COUNT(*), SUM(…) … WHERE … GROUP BY … ORDER BY … LIMIT`, or one row without groups | `{ groups, hasMore }` |
 | `findById(entity, id)` | `SELECT * … WHERE "<primary key>" = $1` | the row, or 404 |
 | `create(entity, data)` | `INSERT … RETURNING *`, or `INSERT … DEFAULT VALUES` when no column is given | 201 and the row |
 | `update(entity, id, data)` | `UPDATE … SET … RETURNING *`, which also sets every `autoTimestamp: "update"` column to `now()` | the row, or 404 |
@@ -242,6 +245,7 @@ The admin panel imports the searchable and sortable rules from [`entities/column
 - **Filters** become one condition per operator, each value a parameter: `=` for `eq`, `IS DISTINCT FROM` for `ne` (so empty values match), `>`, `>=`, `<` and `<=`, `= ANY($n)` with an array for `in`, an escaped `ILIKE` for `contains`, `@> $n::jsonb` with JSON text for `has`, and `IS NULL` or `IS NOT NULL` for `null`, and for `eq` or `ne` with a `null` value. `filterConditions` skips columns the entity doesn't have and operators a column doesn't take: the schemas refuse them first, so this is a second line of defence.
 - **Search** binds one `ILIKE` parameter, shared by every text column. `escapeLike` escapes `%`, `_` and `\` in it, so they match literally.
 - **Order** is the sort columns, then the primary key. That keeps pages stable: consecutive pages never overlap or skip rows.
+- **Aggregates** group by quoted columns, or by `to_char(date_trunc('<period>', "<column>"), 'YYYY-MM-DD')` for a date period, and select `COUNT(*)` and the requested `SUM`, `AVG`, `MIN` and `MAX`. Periods and functions come from fixed tables in the service, and the result columns get generated aliases (`g0`, `a0`), so the only names from a request in the SQL are column names through `quoteIdent`, after the schema has checked them. Groups are ordered by the sort keys, then the grouped columns, and the query asks for one group more than the limit to set `hasMore`. COUNT, and SUM and AVG of integers, arrive as text from node-postgres and are turned into numbers.
 - **Paging:** the REST list asks for `LIMIT pageSize OFFSET (page - 1) * pageSize`. The MCP list tool asks for one row more than its limit, to learn whether another page exists.
 
 ### Keeping SQL safe
@@ -295,7 +299,7 @@ Write messages that say what to fix. People and AI agents read them, and an agen
 [`open-api-document-generator.ts`](src/api-docs/open-api-document-generator.ts) builds an OpenAPI 3.0 document from two registries:
 
 - the health check's registry
-- `CrudRegistry`, which [`generateCrudPaths`](src/api/crud/helpers/generate-crud-paths.ts) fills with five paths per entity, tagged with the entity's plural name
+- `CrudRegistry`, which [`generateCrudPaths`](src/api/crud/helpers/generate-crud-paths.ts) fills with six paths per entity, tagged with the entity's plural name
 
 The request and response schemas are the Zod schemas above, converted by [zod-to-openapi](https://github.com/asteasolutions/zod-to-openapi), so the docs can't drift from the validation. 400 and 409 responses document `responseObject.errors`.
 
@@ -309,7 +313,7 @@ The list endpoint is the one exception: its query string is documented by `ListQ
 
 - **Transport** ([`mcp-router.ts`](src/api/mcp/mcp-router.ts)): MCP over Streamable HTTP, without sessions, through the SDK's `createMcpHandler` and `toNodeHandler`. It speaks the 2026-07-28 protocol, and serves 2025-era clients through the SDK's stateless fallback. Request bodies are limited to 100 kB, as REST bodies are.
 - **Security:** `hostHeaderValidation` and `originValidation` answer only to the hosts in `MCP_ALLOWED_HOSTS`, and refuse other requests with a 403. That stops DNS rebinding: a web page whose own hostname points at 127.0.0.1 can't drive the endpoint. Clients that aren't browsers send no `Origin`, and pass. There's no authentication yet ([#27](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/27)).
-- **Tools** ([`mcp-server.ts`](src/api/mcp/mcp-server.ts)): `describe_entities`, plus `<table>_list`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete` for each entity. The tool schemas are built once, at startup. Each request then gets a fresh `McpServer` that registers them. The server reports the backend package's version, and instructions that tell the model to call `describe_entities` first.
+- **Tools** ([`mcp-server.ts`](src/api/mcp/mcp-server.ts)): `describe_entities`, plus `<table>_list`, `<table>_aggregate`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete` for each entity. The tool schemas are built once, at startup. Each request then gets a fresh `McpServer` that registers them. The server reports the backend package's version, and instructions that tell the model to call `describe_entities` first.
 - **Schemas** ([`tool-schema.ts`](src/api/mcp/tool-schema.ts)): `toolSchema` adapts a Zod 3 schema to the Standard Schema interface that the SDK takes. The tool listing gets JSON Schema, from zod-to-openapi's OpenAPI 3.1 output, which is JSON Schema 2020-12. Each call is checked by the Zod schema itself, so tool arguments follow the same rules as request bodies. This adapter can go once the backend moves to Zod 4 ([#7](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/7)).
 - **Results:** a success returns the data twice, as text and as `structuredContent`. Before that, it goes through a JSON round trip, so values serialize as they do in REST. A failure is a tool result with `isError: true` and the service's message, not a protocol error, so the model reads it and can retry.
 
@@ -358,6 +362,7 @@ it("filters by column", async () => {
 | [`crud-routes.test.ts`](src/api/crud/__tests__/crud-routes.test.ts) | The REST routes, validation and `responseObject.errors` | Starts `app` on a free port and calls it with `fetch` |
 | [`timestamps.test.ts`](src/api/crud/__tests__/timestamps.test.ts) | `dbConfig.timestamps` and `autoTimestamp`, from definition to SQL | Checks the DDL, schemas and queries |
 | [`generate-crud-schema.test.ts`](src/api/crud/helpers/__tests__/generate-crud-schema.test.ts) | The schemas for every column type and field option | Parses sample input |
+| [`generate-aggregate-schema.test.ts`](src/api/crud/helpers/__tests__/generate-aggregate-schema.test.ts) | The aggregate query string and MCP input, and their messages | Parses sample input |
 | [`generate-table-defination.test.ts`](src/api/crud/helpers/__tests__/generate-table-defination.test.ts) | Table and index DDL | Compares the SQL text |
 | [`mcp.test.ts`](src/api/mcp/__tests__/mcp.test.ts) | The MCP endpoint, its tools and its host checks | Connects the SDK's client over HTTP, once for each protocol version |
 | [`open-api-document.test.ts`](src/api-docs/__tests__/open-api-document.test.ts) | The list endpoint's documented filter parameters | Generates the OpenAPI document and inspects it |
