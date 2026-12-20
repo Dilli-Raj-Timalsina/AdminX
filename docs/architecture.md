@@ -1,10 +1,11 @@
 # Architecture
 
-AdminX is a library, [`adminxjs`](../packages/adminx/), that turns entity definitions into tables, validation schemas, routes, OpenAPI docs, an admin panel and MCP tools. This repository is a pnpm workspace with three parts:
+AdminX is a library, [`adminxjs`](../packages/adminx/), that turns entity definitions into tables, validation schemas, routes, OpenAPI docs, an admin panel and MCP tools. This repository is a pnpm workspace with three parts, plus the project generator:
 
 - **[`packages/adminx/`](../packages/adminx/)**: the `adminxjs` package: the `adminx()` middleware, the `adminx` CLI, and everything they generate from definitions
 - **[`packages/admin-ui/`](../packages/admin-ui/)**: the admin panel, a Vite and React app. Its build is copied into `adminxjs` and served by it, so it isn't published on its own.
 - **[`playground/`](../playground/)**: a project that uses `adminxjs` the way any project would, with sample entities, for developing AdminX
+- **[`create-adminx/`](../create-adminx/)**: `npm create adminx`, which creates a new project that depends on `adminxjs`. It's published on its own and isn't part of the workspace.
 
 ```mermaid
 flowchart LR

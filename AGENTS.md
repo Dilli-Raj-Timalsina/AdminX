@@ -36,6 +36,7 @@ pnpm dev                                     # the playground's API on :8080, th
 | `packages/adminx/src/adminx.ts`, `src/cli/` | The `adminx()` middleware and the `adminx` CLI |
 | `packages/admin-ui/src/` | The admin panel: a Vite and React app, built into the package |
 | `packages/adminx/GUIDE.md`, `packages/admin-ui/README.md` | How each package works, file by file, and how to extend it |
+| `create-adminx/` | `npm create adminx`. `project/` is the project it creates, with the same config and entity as `adminx init` |
 | `docs/` | User documentation. [docs/architecture.md](docs/architecture.md) explains the whole flow. |
 
 ## Add an entity
@@ -112,7 +113,7 @@ In this repository, the entities live in the playground. In a project that uses 
 - **The library is a library:** code in `packages/adminx/src` runs inside other people's apps. Read environment variables only as defaults, in `config.ts`, `core/database.ts`, `server.ts` and `cli/`. Don't change global state (such as `pg`'s type parsers), call `process.exit` outside `cli/`, or depend on the host app's middleware. Anything exported from `src/index.ts` is public API: changing it is a breaking change.
 - **Admin panel:** Vite, React 19 and wouter. Entity definitions reach it as JSON from `config.json`, so it never sees functions such as `saveOptions.validate`.
 - **Docs:** update `docs/` when behavior changes, and add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) for anything users will notice.
-- **Commits:** [Conventional Commits](https://www.conventionalcommits.org/) with the scopes `adminx`, `admin-ui`, `playground`, `docs` and `ci`, for example `feat(adminx): add a uuid filter`.
+- **Commits:** [Conventional Commits](https://www.conventionalcommits.org/) with the scopes `adminx`, `admin-ui`, `playground`, `create-adminx`, `docs` and `ci`, for example `feat(adminx): add a uuid filter`.
 - **Don't** commit `.env` files or edit `pnpm-lock.yaml` by hand.
 
 ## Use the running app

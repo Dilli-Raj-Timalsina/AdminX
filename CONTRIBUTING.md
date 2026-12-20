@@ -40,6 +40,7 @@ pnpm dev     # the playground's API on http://localhost:8080, the admin panel wi
 | [`packages/adminx/`](packages/adminx/) | The `adminxjs` package: the middleware, the CLI, tables, validation, routes, OpenAPI docs, MCP tools and SQL. Its [guide](packages/adminx/GUIDE.md) explains it file by file. |
 | [`packages/admin-ui/`](packages/admin-ui/) | The admin panel, a Vite and React app that the build copies into `adminxjs`. Its [guide](packages/admin-ui/README.md) explains it file by file. |
 | [`playground/`](playground/) | A project that uses `adminxjs`, with sample entities, for trying changes |
+| [`create-adminx/`](create-adminx/) | `npm create adminx`, published on its own. `project/` is the project it creates; `npm test` in that folder packs and tests it. |
 | [`docs/`](docs/) | Documentation |
 | [`scripts/smoke-test.mjs`](scripts/smoke-test.mjs) | Installs a packed `adminxjs` into a new project and checks it works |
 | [`docker-compose.yml`](docker-compose.yml) | The development database |
@@ -55,7 +56,7 @@ Working with an AI coding agent? [AGENTS.md](AGENTS.md) gives it the commands, c
 3. Run `pnpm check`. It runs the same lint, typecheck, test and build steps as CI.
 4. Write commit messages in the [Conventional Commits](https://www.conventionalcommits.org/) style, for example `feat(adminx): add a sort parameter to list endpoints` or `fix(admin-ui): keep filters when paginating`.
    - Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `style`
-   - Scopes: `adminx`, `admin-ui`, `playground`, `docs`, `ci`
+   - Scopes: `adminx`, `admin-ui`, `playground`, `create-adminx`, `docs`, `ci`
 5. Open a pull request against `main`, fill in the template, and link the issue it resolves (`Closes #12`).
 
 Keep each pull request to one change. Small pull requests are quicker to review and safer to revert.
@@ -81,9 +82,10 @@ For changes users will notice, add a line under **Unreleased** in [CHANGELOG.md]
 
 Maintainers release from `main`:
 
-1. Move the **Unreleased** notes in [CHANGELOG.md](CHANGELOG.md) under the new version, and set `version` in [`packages/adminx/package.json`](packages/adminx/package.json) (and the other `package.json` files, which keep the same version).
+1. Move the **Unreleased** notes in [CHANGELOG.md](CHANGELOG.md) under the new version, and set `version` in [`packages/adminx/package.json`](packages/adminx/package.json) and the other `package.json` files, [`create-adminx/package.json`](create-adminx/package.json) included: they keep the same version.
 2. Merge that, then publish a GitHub release whose tag is `v<version>`, such as `v0.3.0`.
-3. The [release workflow](.github/workflows/release.yml) checks that the tag matches the package version, runs `pnpm check` and the smoke test, and publishes `adminxjs` to npm with provenance.
+3. The [release workflow](.github/workflows/release.yml) checks that the tag matches the package version, runs `pnpm check` and the smoke test, and publishes `adminxjs` to npm with provenance. It needs an `NPM_TOKEN` secret in the `npm` environment, or [trusted publishing](https://docs.npmjs.com/trusted-publishers) set up for the package on npmjs.com. Without either, publish the tarball from `pnpm pack:adminx` by hand with `npm publish dist/adminxjs-<version>.tgz`.
+4. [`publish-github-packages.yml`](.github/workflows/publish-github-packages.yml) publishes a copy of `create-adminx` to GitHub Packages. Publish it to npm by hand once `adminxjs` is there, since the projects it creates install that version: `npm publish` in `create-adminx/`.
 
 ## Reviews
 

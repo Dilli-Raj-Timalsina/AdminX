@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// create-adminx: copies the AdminX template into a new folder and installs it.
+// create-adminx: creates a project that uses AdminX (the adminxjs package) in a new folder, and installs it.
 // No runtime dependencies, so `npm create adminx` starts fast.
 
 import { spawnSync } from "node:child_process";
@@ -22,10 +22,11 @@ an admin panel and MCP tools from one entity definition.
 Usage
   npm create adminx@latest [directory]
   pnpm create adminx [directory]
-  npx create-adminx [directory]
+  yarn create adminx [directory]
+  bun create adminx [directory]
 
 Options
-  --no-install   Don't run pnpm install
+  --no-install   Don't install the dependencies
   --no-git       Don't initialize a git repository
   -y, --yes      Use defaults instead of asking (directory: ${DEFAULT_DIR})
   -v, --version  Print the version
@@ -57,15 +58,26 @@ export function toComposeName(packageName) {
   return packageName.replace(/[^a-z0-9_-]/g, "-").replace(/^[^a-z0-9]+/, "") || "adminx-app";
 }
 
+/** The package manager that ran create-adminx, from the user agent it sets, such as "pnpm/10.0.0 npm/? node/v24". */
+export function detectPackageManager(userAgent = process.env.npm_config_user_agent ?? "") {
+  const name = userAgent.split("/")[0];
+  return ["pnpm", "yarn", "bun"].includes(name) ? name : "npm";
+}
+
+/** How to run a package.json script with that package manager: `npm run dev`, but `pnpm dev`. */
+export function runScript(packageManager) {
+  return packageManager === "npm" || packageManager === "bun" ? `${packageManager} run` : packageManager;
+}
+
 function isEmptyDir(dir) {
   if (!fs.existsSync(dir)) return true;
   return fs.readdirSync(dir).every((entry) => entry === ".git" || entry === ".DS_Store");
 }
 
-// On Windows, pnpm is a .cmd shim that needs a shell. git is a real executable, and
-// a shell would split its quoted arguments (the commit message), so it runs without one.
+// On Windows, npm, pnpm and yarn are .cmd shims that need a shell. git is a real executable,
+// and a shell would split its quoted arguments (the commit message), so it runs without one.
 function exec(command, args, options = {}) {
-  return spawnSync(command, args, { stdio: "ignore", shell: IS_WINDOWS && command === "pnpm", ...options });
+  return spawnSync(command, args, { stdio: "ignore", shell: IS_WINDOWS && command !== "git", ...options });
 }
 
 function commandWorks(command) {
@@ -147,6 +159,8 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   const projectName = toPackageName(path.basename(targetDir));
+  const packageManager = detectPackageManager();
+  const run = runScript(packageManager);
   console.log(`\nCreating ${bold(projectName)} in ${relativeDir === "." ? "this folder" : relativeDir}...`);
 
   // Copy the template and restore the files npm can't publish under their real names.
@@ -159,17 +173,20 @@ export async function main(argv = process.argv.slice(2)) {
     json.name = projectName;
     return `${JSON.stringify(json, null, 2)}\n`;
   });
-  editFile(path.join(targetDir, "README.md"), (text) => text.replaceAll("{{projectName}}", projectName));
+  for (const file of ["README.md", "AGENTS.md"]) {
+    editFile(path.join(targetDir, file), (text) =>
+      text.replaceAll("{{projectName}}", projectName).replaceAll("{{run}}", run),
+    );
+  }
   // A compose project name per app, so two AdminX apps don't share one database container.
   editFile(path.join(targetDir, "docker-compose.yml"), (text) =>
     text.replace(/^name: .*$/m, `name: ${toComposeName(projectName)}`),
   );
 
-  const envExample = path.join(targetDir, "backend", ".env.example");
-  const env = path.join(targetDir, "backend", ".env");
+  const envExample = path.join(targetDir, ".env.example");
+  const env = path.join(targetDir, ".env");
   if (fs.existsSync(envExample) && !fs.existsSync(env)) fs.copyFileSync(envExample, env);
 
-  // git init before installing, so husky can set up the pre-commit hook.
   let gitReady = false;
   if (!values["no-git"] && commandWorks("git")) {
     // Inside an existing repository (a monorepo, say), leave git alone.
@@ -180,14 +197,14 @@ export async function main(argv = process.argv.slice(2)) {
 
   let installed = false;
   if (!values["no-install"]) {
-    if (commandWorks("pnpm")) {
-      console.log("\nInstalling dependencies with pnpm...\n");
-      installed = exec("pnpm", ["install"], { cwd: targetDir, stdio: "inherit" }).status === 0;
-      if (!installed) console.error(red("\npnpm install failed. Fix the error above, then run pnpm install again."));
+    if (commandWorks(packageManager)) {
+      console.log(`\nInstalling dependencies with ${packageManager}...\n`);
+      installed = exec(packageManager, ["install"], { cwd: targetDir, stdio: "inherit" }).status === 0;
+      if (!installed) {
+        console.error(red(`\n${packageManager} install failed. Fix the error above, then run ${packageManager} install again.`));
+      }
     } else {
-      console.log(
-        `\n${bold("pnpm isn't installed.")} AdminX is a pnpm workspace. Run ${bold("corepack enable")} (or npm i -g pnpm) first.`,
-      );
+      console.log(`\n${bold(`${packageManager} isn't installed.`)} Install the dependencies with another package manager.`);
     }
   }
 
@@ -201,12 +218,14 @@ export async function main(argv = process.argv.slice(2)) {
   const cd = relativeDir === "." ? [] : [`cd ${relativeDir.includes(" ") ? `"${relativeDir}"` : relativeDir}`];
   const steps = [
     ...cd,
-    ...(installed ? [] : ["pnpm install"]),
-    `pnpm db:up   ${dim("# Postgres 17 on localhost:5433 (needs Docker)")}`,
-    `pnpm dev     ${dim("# API on :8080, admin panel on http://localhost:3000/admin")}`,
+    ...(installed ? [] : [`${packageManager} install`]),
+    `${run} db:up   ${dim("# Postgres 17 on localhost:5433 (needs Docker)")}`,
+    `${run} dev     ${dim("# the admin panel on http://localhost:8080/admin")}`,
   ];
   console.log(`\n${green("Done.")} Next steps:\n\n${steps.map((step) => `  ${step}`).join("\n")}`);
-  console.log(`\nDefine your models in ${bold("entities/")}. The README has the rest.\n`);
+  console.log(
+    `\nDefine your models in ${bold("entities/")} and list them in ${bold("adminx.config.ts")}. The README has the rest.\n`,
+  );
   return 0;
 }
 

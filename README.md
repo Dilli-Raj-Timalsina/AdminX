@@ -29,6 +29,17 @@ Run it as a server with one command, or mount it in the Express app you already 
 
 You need Node.js 22 or later and a Postgres database.
 
+Start a new project with [create-adminx](https://www.npmjs.com/package/create-adminx) ([source](create-adminx/)). It writes the config, an example entity, a Docker Compose database and an `AGENTS.md` for coding agents, then installs `adminxjs`:
+
+```sh
+npm create adminx@latest my-app        # or: pnpm create adminx my-app
+cd my-app
+npm run db:up                          # Postgres 17 on localhost:5433, with Docker
+npm run dev                            # http://localhost:8080/admin
+```
+
+Or add AdminX to a project you already have:
+
 ```sh
 npm install adminxjs
 npx adminxjs init
@@ -204,6 +215,7 @@ pnpm dev                                     # the playground API on :8080, the 
 packages/adminx/      the adminxjs package: middleware, CLI, SQL, schemas, OpenAPI, MCP
 packages/admin-ui/    the admin panel, a Vite and React app that is built into adminxjs
 playground/           an example project that uses adminxjs, with sample entities
+create-adminx/        npm create adminx: creates a new project that uses adminxjs
 docs/                 documentation
 AGENTS.md             instructions for AI coding agents
 ```

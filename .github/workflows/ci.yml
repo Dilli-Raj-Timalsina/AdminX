@@ -75,3 +75,13 @@ jobs:
         env:
           DATABASE_URL: postgres://adminx:adminx@localhost:5432/adminx
 
+      # Creates a project with create-adminx, installs the tarball into it in place of the published adminxjs, then
+      # checks its entities and type-checks its config against the package's types.
+      - name: Create a project with create-adminx and check it
+        run: |
+          tarball="$(pwd)/$(ls dist/adminxjs-*.tgz)"
+          node create-adminx/scripts/pack-template.mjs
+          node create-adminx/index.js "$RUNNER_TEMP/app" --no-install --no-git
+          cd "$RUNNER_TEMP/app"
+          npm install --no-audit --no-fund "$tarball"
+          npm run check
