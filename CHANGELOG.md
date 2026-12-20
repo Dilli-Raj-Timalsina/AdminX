@@ -14,6 +14,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Changed
 
+- The entity viewer and designer moved to `/admin/entity/manage-entity-definition` and `/admin/create-entity-definition`, spelled correctly. The old `…-defination` URLs redirect to them permanently ([#18](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/18)).
 - The API docs list a query parameter for each column filter operator, such as `price[gte]` and `role[in]`, and document numeric filters as numbers. In the MCP list tools' input schemas, each `where` column is an object of operators; a bare value is still accepted.
 
 ## [0.2.0] - 2026-12-20

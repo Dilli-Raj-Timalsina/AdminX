@@ -49,8 +49,8 @@ Next.js 16 changed APIs and conventions that older guides and AI models still de
 | `/admin` | `app/admin/page.tsx` | The dashboard, which links to the designer, the entity viewer and the guide |
 | `/admin/<table>/list` | `app/admin/[entity]/list/page.tsx` | An entity's records, with search, sorting, pages, column choice, editing and deleting |
 | `/admin/<table>/create` | `app/admin/[entity]/create/page.tsx` | The form for a new record |
-| `/admin/entity/manage-entity-defination` | `app/admin/entity/manage-entity-defination/page.tsx` | The entity viewer: every registered definition |
-| `/admin/create-entity-defination` | `app/admin/create-entity-defination/page.tsx` | The entity designer, which drafts a new definition |
+| `/admin/entity/manage-entity-definition` | `app/admin/entity/manage-entity-definition/page.tsx` | The entity viewer: every registered definition |
+| `/admin/create-entity-definition` | `app/admin/create-entity-definition/page.tsx` | The entity designer, which drafts a new definition |
 | `/docs` | `app/docs/page.tsx` | A getting-started guide |
 
 `<table>` is the entity's table name (`dbConfig.tableName`), the same name as in the API's `/api/<table>`. A name that isn't registered shows "Unknown entity". [`app/admin/layout.tsx`](app/admin/layout.tsx) puts the sidebar around every admin page. The sidebar, [`components/app-sidebar.tsx`](components/app-sidebar.tsx), links to each entity's create and list pages.
@@ -67,8 +67,8 @@ app/
     page.tsx                       the dashboard
     [entity]/create/page.tsx       the create page, for any entity
     [entity]/list/page.tsx         the list page, for any entity
-    entity/manage-entity-defination/page.tsx   the entity viewer
-    create-entity-defination/page.tsx          the entity designer
+    entity/manage-entity-definition/page.tsx   the entity viewer
+    create-entity-definition/page.tsx          the entity designer
   docs/page.tsx                    the getting-started guide
 components/
   admin/form/form-builder.tsx      the create or edit form for any entity
@@ -95,8 +95,6 @@ The configuration files alongside are:
 - `tailwind.config.ts` and `postcss.config.mjs`
 - `components.json`, for shadcn/ui
 - `tsconfig.json`, where `@/…` maps to this folder
-
-Some file names and URLs spell "definition" as "defination"; [#18](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/18) renames them.
 
 ## How data flows
 
@@ -208,8 +206,8 @@ The API checks everything again. The form's checks are there for faster and clea
 
 ## The entity viewer and designer
 
-- **The viewer** (`/admin/entity/manage-entity-defination`) shows each registered definition in a tab: its fields, their types and flags, and its relations. It copies a definition as code. Functions such as `saveOptions.validate` are left out of the copy.
-- **The designer** (`/admin/create-entity-defination`) drafts a new definition in the browser: basic details, then fields with their database and input options, then relations. It checks the draft, previews it, and copies it as code. It doesn't save anything. Paste the code into a new file in `entities/`, and register it in `entities/index.ts`. Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)), and the API doesn't create relations yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
+- **The viewer** (`/admin/entity/manage-entity-definition`) shows each registered definition in a tab: its fields, their types and flags, and its relations. It copies a definition as code. Functions such as `saveOptions.validate` are left out of the copy.
+- **The designer** (`/admin/create-entity-definition`) drafts a new definition in the browser: basic details, then fields with their database and input options, then relations. It checks the draft, previews it, and copies it as code. It doesn't save anything. Paste the code into a new file in `entities/`, and register it in `entities/index.ts`. Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)), and the API doesn't create relations yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
 
 ## Styling and components
 
@@ -246,7 +244,7 @@ There's nothing to change here. The sidebar, pages, forms and tables all come fr
    - In `valueSchema`, check what it holds and convert it to what the API takes.
 3. In [`components/admin/form/field-input.tsx`](components/admin/form/field-input.tsx), add a `case` that renders it. Spread `a11y` onto the focusable element, and pass it `ref`, `name`, `onBlur` and `disabled`, so that its label, error message and focus work.
 4. In [`components/admin/datas/columns.tsx`](components/admin/datas/columns.tsx), add it to `formatValue` if the table shouldn't show it as plain text.
-5. Offer it in the designer's Input Type menu, in `app/admin/create-entity-defination/page.tsx`.
+5. Offer it in the designer's Input Type menu, in `app/admin/create-entity-definition/page.tsx`.
 6. If the API must treat it differently, change the backend too ([Add a column type](../backend/README.md#add-a-column-type)), and document it in [docs/entities.md](../docs/entities.md).
 
 ### Add a page

@@ -2,7 +2,7 @@ import type { IEntity } from "@adminx/entities";
 
 import { pool } from "@/common/utils/db";
 import { logger } from "@/common/utils/logger";
-import { generateTableDefinition } from "./generate-table-defination";
+import { generateTableDefinition } from "./generate-table-definition";
 
 /**
  * Create any missing tables and indexes at startup. Existing tables are never altered: when a

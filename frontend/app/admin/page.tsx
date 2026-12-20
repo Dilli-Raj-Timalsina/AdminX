@@ -35,7 +35,7 @@ export default function AdminDashboard() {
             visual interface
           </p>
           <div className="flex flex-wrap gap-4 justify-center">
-            <Link href="/admin/create-entity-defination">
+            <Link href="/admin/create-entity-definition">
               <Button
                 size="lg"
                 className="bg-white text-blue-700 hover:bg-blue-50"
@@ -54,7 +54,7 @@ export default function AdminDashboard() {
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-16">
-          <Link href="/admin/create-entity-defination" className="block">
+          <Link href="/admin/create-entity-definition" className="block">
             <Card className="h-full transform transition-all duration-200 hover:shadow-lg hover:-translate-y-1">
               <CardHeader className="pb-4 border-b">
                 <div className="w-16 h-16 rounded-full bg-blue-100 flex items-center justify-center mx-auto mb-4">
@@ -81,7 +81,7 @@ export default function AdminDashboard() {
             </Card>
           </Link>
 
-          <Link href="/admin/entity/manage-entity-defination" className="block">
+          <Link href="/admin/entity/manage-entity-definition" className="block">
             <Card className="h-full transform transition-all duration-200 hover:shadow-lg hover:-translate-y-1">
               <CardHeader className="pb-4 border-b">
                 <div className="w-16 h-16 rounded-full bg-purple-100 flex items-center justify-center mx-auto mb-4">
@@ -240,7 +240,7 @@ export const ProductEntity: IEntity = {
             Begin building your data structure by creating your first entity
             definition
           </p>
-          <Link href="/admin/create-entity-defination">
+          <Link href="/admin/create-entity-definition">
             <Button size="lg" className="bg-blue-600 hover:bg-blue-700">
               Create Your First Entity <Plus className="ml-2 h-4 w-4" />
             </Button>
