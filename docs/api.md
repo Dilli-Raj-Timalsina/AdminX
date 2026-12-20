@@ -32,6 +32,9 @@ curl -X POST http://localhost:8080/api/users \
 # List active admins
 curl 'http://localhost:8080/api/users?role=admin&is_active=true'
 
+# Admins and users whose name contains "ada". -g stops curl from reading the brackets as a pattern.
+curl -g 'http://localhost:8080/api/users?role[in]=admin,user&name[contains]=ada'
+
 # The second page of 10 users whose name, role or email contains "ada", by name
 curl 'http://localhost:8080/api/users?search=ada&sort=name&page=2&pageSize=10'
 
@@ -98,17 +101,39 @@ The last page is `Math.ceil(total / pageSize)`. A page past it has no rows.
 | `pageSize` | `25` | How many rows a page holds, from 1 to 100. |
 | `sort` | the primary key | Columns to sort by, separated by commas, such as `?sort=-created_at,name`. A leading `-` sorts that column in descending order. Up to 5 columns. |
 | `search` | none | Text that at least one text column (`char`, `varchar` or `text`) must contain, ignoring case, such as `?search=ada`. Up to 200 characters, and an empty value matches every row. Entities without text columns don't accept it. |
-| `<column>` | none | Keep rows whose column equals the value, such as `?role=admin&is_active=true`. |
+| `<column>` | none | A [filter](#filters) on that column, such as `?role=admin` or `?price[lte]=50`. |
 
 - Filters and the search combine with AND.
 - Rows are ordered by the sort columns and then by primary key, so consecutive pages neither repeat nor skip rows.
-- Filter names are column names. Unknown names and unknown sort columns return 400, so a typo can't silently return everything.
-- Filter values are converted by column type: `true` or `false` for booleans, numbers for numeric columns, and UUIDs and dates are checked.
-- `jsonb` columns can't be filtered or sorted.
-- A column named `page`, `pageSize`, `sort` or `search` can't be filtered in the query string, because the list parameter of that name takes precedence.
+- Unknown parameters and unknown sort columns return 400, so a typo can't silently return everything.
+- `jsonb` columns can't be sorted.
 - The search matches `%` and `_` literally. It uses `ILIKE` on every text column, which reads the whole table. On large tables, filter on indexed columns as well, or add a [trigram index](https://www.postgresql.org/docs/current/pgtrgm.html) to the searched columns.
 
-Filters match exact values only. Operators such as greater than are being discussed in [#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36).
+### Filters
+
+A filter is named after a column. A bare value matches the column exactly, and an operator in brackets compares it another way:
+
+```http
+GET /api/books?genre=fiction&price[lt]=20&published_on[gte]=2000-01-01
+```
+
+| Operator | Keeps rows whose column | Columns | Example |
+| --- | --- | --- | --- |
+| `eq` | equals the value. A bare value means `eq`. | all but `jsonb` | `?role=admin` |
+| `ne` | doesn't equal the value. Empty (`NULL`) values match too. | all but `jsonb` | `?role[ne]=guest` |
+| `gt`, `gte`, `lt`, `lte` | is greater than, at least, less than, or at most the value | numbers and dates | `?price[gte]=10&price[lt]=20` |
+| `in` | equals one of the values, separated by commas | all but `boolean` and `jsonb` | `?role[in]=admin,user` |
+| `contains` | contains the text, ignoring case | text: `char`, `varchar` and `text` | `?title[contains]=dune` |
+| `has` | is a [multi-select](entities.md#multi-select) list that includes every one of the options. A bare value means `has`. | multi-select | `?formats=ebook`, `?formats[has]=ebook,audiobook` |
+| `null` | is empty (`NULL`), with `true`, or isn't, with `false` | nullable columns | `?published_on[null]=true` |
+
+- Filters, and several operators on one column, combine with AND.
+- An unknown column returns 400, and so does an operator the column doesn't take. The message lists the operators it does take: `Invalid input: in_print: Can't filter with "gt" here. This column's operators: eq, ne`.
+- Values are converted by column type: `true` or `false` for booleans, numbers for numeric columns, and UUIDs, dates and a multi-select's options are checked.
+- `in` and `has` take up to 100 values. To match values that contain commas, repeat the parameter instead: `?title[in]=Dune&title[in]=Hello, World`.
+- `contains` matches `%` and `_` literally. Empty text matches every row.
+- A column named `page`, `pageSize`, `sort` or `search` can't be filtered in the query string, because the list parameter of that name takes precedence.
+- The API docs at `/api-docs` list a parameter for each column and operator, named as it's sent, such as `price` and `price[gte]`, so Swagger UI and generated clients can send any of them. Over [MCP](mcp.md), `describe_entities` lists each field's operators.
 
 ## Creating, updating and deleting
 
@@ -164,6 +189,8 @@ Some other messages:
 | --- | --- |
 | Duplicate unique value | `Key (email)=(ada@example.com) already exists.` |
 | Unknown filter | `Invalid input: Unrecognized key(s) in object: 'rol'` |
+| Operator the column doesn't take | `Invalid input: is_active: Can't filter with "gt" here. This column's operators: eq, ne` |
+| Malformed filter value | `Invalid input: price.gte: Expected a number` |
 | Unknown sort column | `Invalid input: sort: Can't sort by "age". Sortable columns: id, name, role, email, is_active` |
 | Page size over 100 | `Invalid input: pageSize: Number must be less than or equal to 100` |
 | Malformed id | `Invalid input: id: Invalid uuid` |

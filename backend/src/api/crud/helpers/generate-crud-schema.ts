@@ -1,4 +1,10 @@
-import type { IDbColumnType, IEntity } from "@adminx/entities";
+import {
+  type FilterOperator,
+  type IDbColumnType,
+  type IEntity,
+  defaultFilterOperator,
+  filterOperators,
+} from "@adminx/entities";
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 
@@ -8,6 +14,7 @@ import {
   hasGeneratedPrimaryKey,
   isAutoTimestamp,
   isMultiSelect,
+  isOperatorObject,
   searchableColumns,
   sortableColumns,
 } from "./entity-utils";
@@ -138,22 +145,26 @@ const inputSchema = (field: EntityField): z.ZodTypeAny => {
   return schema.describe(describeField(field));
 };
 
+const queryBooleanSchema = () => z.enum(["true", "false"]).transform((value) => value === "true");
+
 /** A filter value from the query string, where everything arrives as text. */
-const queryValueSchema = (field: EntityField): z.ZodTypeAny | null => {
+const queryValueSchema = (field: EntityField): z.ZodTypeAny => {
   switch (field.dbConfig.type) {
     case "boolean":
-      return z.enum(["true", "false"]).transform((value) => value === "true");
+      return queryBooleanSchema();
     case "smallint":
     case "integer":
       return z
         .string()
         .regex(/^-?\d+$/, "Expected an integer")
-        .transform(Number);
+        .transform(Number)
+        .openapi({ type: "integer" }); // as the docs show it: the text of an integer
     case "float":
       return z
         .string()
         .refine((value) => value.trim() !== "" && Number.isFinite(Number(value)), "Expected a number")
-        .transform(Number);
+        .transform(Number)
+        .openapi({ type: "number" });
     case "uuid":
       return z.string().uuid();
     case "date":
@@ -161,7 +172,7 @@ const queryValueSchema = (field: EntityField): z.ZodTypeAny | null => {
     case "timestamptz":
       return dateString();
     case "jsonb":
-      return null; // not filterable by plain equality
+      return z.never(); // compared with `has` and `null` only, which take their own values
     default:
       return z.string();
   }
@@ -227,20 +238,151 @@ const RESERVED_LIST_PARAMS = new Set<string>(LIST_PARAMS);
 export const MAX_SORT_KEYS = 5;
 const MAX_SEARCH_LENGTH = 200;
 
+/** The most values an `in` or `has` filter takes. */
+export const MAX_FILTER_VALUES = 100;
+
+const OPERATOR_HINTS: Record<FilterOperator, string> = {
+  eq: "Equal to this value.",
+  ne: "Not equal to this value. Empty (NULL) values match too.",
+  gt: "Greater than this value.",
+  gte: "Greater than or equal to this value.",
+  lt: "Less than this value.",
+  lte: "Less than or equal to this value.",
+  in: "Equal to one of these values.",
+  contains: "Contains this text, ignoring case. Empty text matches every row.",
+  has: "The list includes every one of these options.",
+  null: "true matches empty (NULL) values, false the others.",
+};
+
+/** The text, ending with a full stop. */
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** An option of a select or multi-select field. */
+const optionSchema = (field: EntityField) => {
+  const values = optionValues(field);
+  return values ? z.enum(values) : z.string();
+};
+
+const containsSchema = () =>
+  z
+    .string()
+    .max(MAX_SEARCH_LENGTH)
+    .transform((text) => text || undefined);
+
+/** A list in the query string: `role[in]=admin,user`, or `role[in]=admin&role[in]=user` for values with commas. */
+const queryListSchema = (item: z.ZodTypeAny) =>
+  z.preprocess(
+    (value) => (typeof value === "string" ? value.split(",").map((part) => part.trim()) : value),
+    z.array(item).min(1).max(MAX_FILTER_VALUES),
+  );
+
+/** An operator's value in the query string, where everything arrives as text. */
+const queryOperatorSchema = (field: EntityField, operator: FilterOperator): z.ZodTypeAny => {
+  switch (operator) {
+    case "in":
+      return queryListSchema(queryValueSchema(field));
+    case "has":
+      return queryListSchema(optionSchema(field));
+    case "contains":
+      return containsSchema();
+    case "null":
+      return queryBooleanSchema();
+    default:
+      return queryValueSchema(field);
+  }
+};
+
+/** An operator's value in an MCP `where`, as a JSON value. */
+const whereOperatorSchema = (field: EntityField, operator: FilterOperator): z.ZodTypeAny => {
+  switch (operator) {
+    case "eq":
+    case "ne":
+      return field.dbConfig.nullable ? valueSchema(field).nullable() : valueSchema(field);
+    case "in":
+      return z.array(valueSchema(field)).min(1).max(MAX_FILTER_VALUES);
+    case "has":
+      return z.array(optionSchema(field)).min(1).max(MAX_FILTER_VALUES);
+    case "contains":
+      return containsSchema();
+    case "null":
+      return z.boolean();
+    default:
+      return valueSchema(field);
+  }
+};
+
 /**
- * Equality filters on columns, as query-string values. Unknown keys are rejected so typos don't silently match
- * everything. A column named like a list parameter (see LIST_PARAMS) can't be filtered in the query string.
+ * A column's filter: an object of operators and their values, such as `{ gte: 10, lt: 20 }`, which a row must all
+ * match. A bare value stands for the column's default operator (see defaultFilterOperator), so `stock=3` means
+ * `stock[eq]=3`. An operator the column doesn't support is refused with a list of the ones it does.
+ */
+const filterSchema = (
+  field: EntityField,
+  operators: FilterOperator[],
+  operatorSchema: (field: EntityField, operator: FilterOperator) => z.ZodTypeAny,
+) => {
+  const shape: Shape = {};
+  for (const operator of operators) {
+    shape[operator] = operatorSchema(field, operator).optional().describe(OPERATOR_HINTS[operator]);
+  }
+  const conditions = z
+    .object(shape, {
+      errorMap: (issue, ctx) =>
+        issue.code === z.ZodIssueCode.unrecognized_keys
+          ? {
+              message: `Can't filter with ${issue.keys.map((key) => `"${key}"`).join(", ")} here. This column's operators: ${operators.join(", ")}`,
+            }
+          : { message: ctx.defaultError },
+    })
+    .strict();
+  const shorthand = defaultFilterOperator(operators);
+  return z.preprocess((value) => (shorthand && !isOperatorObject(value) ? { [shorthand]: value } : value), conditions);
+};
+
+/**
+ * Column filters, as query-string parameters: `price=10`, or operators in brackets such as `price[gte]=10`, which
+ * Express parses into objects. Unknown keys are rejected so typos don't silently match everything. A column named like
+ * a list parameter (see LIST_PARAMS) can't be filtered in the query string.
  */
 export const generateFilterSchema = (entity: IEntity) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
     const { columnName } = field.dbConfig;
-    const schema = queryValueSchema(field);
-    if (schema && !RESERVED_LIST_PARAMS.has(columnName)) {
-      shape[columnName] = schema.optional().describe(describeField(field));
+    const operators = filterOperators(field);
+    if (operators.length && !RESERVED_LIST_PARAMS.has(columnName)) {
+      shape[columnName] = filterSchema(field, operators, queryOperatorSchema).optional().describe(describeField(field));
     }
   }
   return z.object(shape).strict();
+};
+
+/**
+ * The column filters as the API docs show them: a parameter named after the column for its default operator (`price`),
+ * and one for each other operator, named as clients send it (`price[gte]`). OpenAPI can't describe operators that take
+ * lists within one object parameter, so the docs list them one by one, and any client can send them. Requests are
+ * still validated by generateFilterSchema, which reads the same names once Express has parsed the brackets.
+ */
+const generateFilterDocsShape = (entity: IEntity): Shape => {
+  const shape: Shape = {};
+  for (const field of entity.fields) {
+    const column = field.dbConfig.columnName;
+    if (RESERVED_LIST_PARAMS.has(column)) continue;
+    const operators = filterOperators(field);
+    const shorthand = defaultFilterOperator(operators);
+    for (const operator of operators) {
+      const list = operator === "in" || operator === "has";
+      const hint = `${OPERATOR_HINTS[operator]}${list ? " Separate them with commas." : ""}`;
+      const name = operator === shorthand ? column : `${column}[${operator}]`;
+      const described = queryOperatorSchema(field, operator)
+        .optional()
+        .describe(
+          operator === shorthand ? `${sentence(describeField(field))} ${hint}` : `${field.inputOptions.label}: ${hint}`,
+        );
+      // A list goes in one parameter, as values separated by commas: price[in]=10,20.
+      shape[name] = list ? described.openapi({ param: { style: "form", explode: false } }) : described;
+    }
+  }
+  return shape;
 };
 
 /** `sort` in the query string: column names separated by commas, each prefixed with `-` to sort descending. */
@@ -314,6 +456,16 @@ export const generateListQuerySchema = (entity: IEntity) => {
   return z.object(shape).strict();
 };
 
+/**
+ * The list query string for the API docs: generateListQuerySchema's parameters, with each column filter's operators
+ * listed one by one (see generateFilterDocsShape). It documents requests and never parses them.
+ */
+export const generateListQueryDocsSchema = (entity: IEntity) => {
+  const { shape } = generateListQuerySchema(entity);
+  const listParams = Object.fromEntries(LIST_PARAMS.filter((name) => name in shape).map((name) => [name, shape[name]]));
+  return z.object({ ...generateFilterDocsShape(entity), ...listParams });
+};
+
 /** The primary key as a JSON value, for MCP tools. REST reads it from the URL instead (see crud-model). */
 export const generateIdSchema = (entity: IEntity) => {
   const field = getPrimaryKeyField(entity);
@@ -321,17 +473,18 @@ export const generateIdSchema = (entity: IEntity) => {
 };
 
 /**
- * Equality filters as JSON values, for MCP list tools: numbers and booleans arrive typed, and `null`
- * matches NULL. jsonb columns can't be compared this way. Unknown keys are rejected.
+ * Column filters as JSON values, for MCP list tools: `{ price: 10 }`, or operators such as `{ price: { gte: 10 } }`.
+ * Numbers and booleans arrive typed, and `null` matches NULL. Unknown keys are rejected.
  */
 export const generateWhereSchema = (entity: IEntity) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
-    if (field.dbConfig.type === "jsonb") continue;
-    const schema = valueSchema(field);
-    shape[field.dbConfig.columnName] = (field.dbConfig.nullable ? schema.nullable() : schema)
-      .optional()
-      .describe(describeField(field));
+    const operators = filterOperators(field);
+    if (operators.length) {
+      shape[field.dbConfig.columnName] = filterSchema(field, operators, whereOperatorSchema)
+        .optional()
+        .describe(`${sentence(describeField(field))} Operators: ${operators.join(", ")}.`);
+    }
   }
   return z.object(shape).strict();
 };

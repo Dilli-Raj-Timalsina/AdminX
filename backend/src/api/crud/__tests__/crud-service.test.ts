@@ -25,6 +25,56 @@ describe("CrudService", () => {
     );
   });
 
+  it("builds each operator's condition, with every value bound as a parameter", async () => {
+    await crudService.findAll(ProductEntity, {
+      filters: {
+        stock: { gte: 3, lt: 10 },
+        status: { in: ["draft", "live"] },
+        name: { contains: "50%" },
+        price: { ne: 9.5 },
+        launched_at: { null: false },
+      },
+    });
+    expect(query).toHaveBeenCalledWith(
+      `SELECT * FROM "products" WHERE "stock" >= $1 AND "stock" < $2 AND "status" = ANY($3) AND "name" ILIKE $4 ESCAPE '\\' AND "price" IS DISTINCT FROM $5 AND "launched_at" IS NOT NULL ORDER BY "id"`,
+      [3, 10, ["draft", "live"], "%50\\%%", 9.5],
+    );
+  });
+
+  it("matches NULL with eq null or null true, and anything else with ne null", async () => {
+    await crudService.findAll(ProductEntity, {
+      filters: { price: { ne: null }, launched_at: { null: true, eq: null } },
+    });
+    expect(query).toHaveBeenCalledWith(
+      'SELECT * FROM "products" WHERE "price" IS NOT NULL AND "launched_at" IS NULL AND "launched_at" IS NULL ORDER BY "id"',
+      [],
+    );
+  });
+
+  it("checks a multi-select's list with jsonb containment, its options sent as JSON text", async () => {
+    const tags = {
+      key: "tags",
+      dbConfig: { columnName: "tags", type: "jsonb" as const },
+      inputOptions: { type: "multi-select" as const, label: "Tags", selectOptions: [{ label: "New", value: "new" }] },
+    };
+    const Tagged = { ...ProductEntity, fields: [...ProductEntity.fields, tags] };
+    await crudService.findAll(Tagged, { filters: { tags: { has: ["new", "sale"] } } });
+    expect(query).toHaveBeenLastCalledWith('SELECT * FROM "products" WHERE "tags" @> $1::jsonb ORDER BY "id"', [
+      '["new","sale"]',
+    ]);
+    await crudService.findAll(Tagged, { filters: { tags: ["new"] } });
+    expect(query).toHaveBeenLastCalledWith('SELECT * FROM "products" WHERE "tags" @> $1::jsonb ORDER BY "id"', [
+      '["new"]',
+    ]);
+  });
+
+  it("leaves out operators a column doesn't support, and anything that isn't an operator", async () => {
+    await crudService.findAll(ProductEntity, {
+      filters: { is_active: { gt: true }, stock: { contains: "3" }, metadata: { eq: {} }, name: { "1=1; --": "x" } },
+    });
+    expect(query).toHaveBeenCalledWith('SELECT * FROM "products" ORDER BY "id"', []);
+  });
+
   it("lists everything, by primary key, when there are no filters", async () => {
     await crudService.findAll(ProductEntity);
     expect(query).toHaveBeenCalledWith('SELECT * FROM "products" ORDER BY "id"', []);

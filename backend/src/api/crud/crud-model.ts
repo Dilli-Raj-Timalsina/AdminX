@@ -6,6 +6,7 @@ import { getPrimaryKeyField } from "./helpers/entity-utils";
 import {
   generateCreateSchema,
   generateEntitySchema,
+  generateListQueryDocsSchema,
   generateListQuerySchema,
   generateUpdateSchema,
 } from "./helpers/generate-crud-schema";
@@ -45,8 +46,10 @@ export const generateCrudModels = (entity: IEntity) => {
     CreateEntitySchema: generateCreateSchema(entity),
     // PATCH /{entity}/{id}
     UpdateEntitySchema: generateUpdateSchema(entity),
-    // GET /{entity}?column=value&page=1&pageSize=25&sort=-column&search=text
+    // GET /{entity}?column=value&column[gte]=value&page=1&pageSize=25&sort=-column&search=text
     ListQuerySchema: generateListQuerySchema(entity),
+    // The same query string in the API docs, with a parameter for each column and operator, such as column[gte]
+    ListQueryDocsSchema: generateListQueryDocsSchema(entity),
     // GET, PATCH, DELETE /{entity}/{id}
     IdParamsSchema: z.object({ id: idParamSchema(entity) }),
   };

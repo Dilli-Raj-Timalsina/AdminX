@@ -55,7 +55,17 @@ describe("GET /api/<table>", () => {
     expect(query).toHaveBeenCalledWith(`SELECT COUNT(*) AS total FROM "users" ${where}`, [true, "%ada%"]);
   });
 
+  it("reads filter operators in brackets", async () => {
+    const { status } = await get("/api/users?role[in]=admin,user&name[contains]=ada&is_active[ne]=false");
+    expect(status).toBe(200);
+    expect(query).toHaveBeenCalledWith(
+      `SELECT * FROM "users" WHERE "name" ILIKE $1 ESCAPE '\\' AND "role" = ANY($2) AND "is_active" IS DISTINCT FROM $3 ORDER BY "id" LIMIT $4 OFFSET $5`,
+      ["%ada%", ["admin", "user"], false, 25, 0],
+    );
+  });
+
   it.each([
+    ["/api/users?is_active[gt]=true", `is_active: Can't filter with "gt" here. This column's operators: eq, ne`],
     ["/api/users?sort=password", 'sort: Can\'t sort by "password". Sortable columns: id, name, role, email, is_active'],
     ["/api/users?pageSize=500", "pageSize: Number must be less than or equal to 100"],
     ["/api/users?page=0", "page: Number must be greater than or equal to 1"],

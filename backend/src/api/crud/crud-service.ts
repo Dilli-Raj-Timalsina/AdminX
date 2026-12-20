@@ -1,4 +1,4 @@
-import type { IEntity } from "@adminx/entities";
+import { type FilterOperator, type IEntity, defaultFilterOperator, filterOperators } from "@adminx/entities";
 import { StatusCodes } from "http-status-codes";
 
 import { type FieldErrors, ServiceResponse } from "@/common/models/service-response";
@@ -6,7 +6,13 @@ import { pool } from "@/common/utils/db";
 import { env } from "@/common/utils/envConfig";
 import { logger } from "@/common/utils/logger";
 import { escapeLike, quoteIdent } from "@/common/utils/sql";
-import { getPrimaryKeyField, isAutoTimestamp, searchableColumns, sortableColumns } from "./helpers/entity-utils";
+import {
+  getPrimaryKeyField,
+  isAutoTimestamp,
+  isOperatorObject,
+  searchableColumns,
+  sortableColumns,
+} from "./helpers/entity-utils";
 
 type Values = Record<string, unknown>;
 type PgError = Error & { code?: string; detail?: string; column?: string };
@@ -16,7 +22,11 @@ export type SortKey = { column: string; descending?: boolean };
 
 /** Which rows to list: those matching every filter and the search, in `sort` order, skipping `offset`, at most `limit`. */
 export type ListQuery = {
-  /** Equality filters by column name; `null` matches NULL. */
+  /**
+   * Conditions by column name: an object of operators and values, such as `{ gte: 10, lt: 20 }`, or a bare value for
+   * the column's default operator, as in `{ stock: 3 }` (see filterOperators and defaultFilterOperator). `null` as
+   * the value of `eq` matches NULL, and of `ne` anything else.
+   */
   filters?: Values;
   /** Case-insensitive text that at least one text column must contain. */
   search?: string;
@@ -51,13 +61,64 @@ const columnEntries = (
   return Object.entries(data).filter(([key, value]) => columns.has(key) && key !== exclude && value !== undefined);
 };
 
+const COMPARISONS = { gt: ">", gte: ">=", lt: "<", lte: "<=" } as const;
+
+/** One operator's condition on a column. Its value is bound as a parameter, appended to `params`. */
+const condition = (column: string, operator: FilterOperator, value: unknown, params: unknown[]): string => {
+  const name = quoteIdent(column);
+  const bind = (parameter: unknown) => {
+    params.push(parameter);
+    return `$${params.length}`;
+  };
+  const list = Array.isArray(value) ? value : [value];
+  switch (operator) {
+    case "eq":
+      return value === null ? `${name} IS NULL` : `${name} = ${bind(value)}`;
+    case "ne":
+      // Unlike <>, IS DISTINCT FROM is true for NULL: an empty value isn't the one named.
+      return value === null ? `${name} IS NOT NULL` : `${name} IS DISTINCT FROM ${bind(value)}`;
+    case "gt":
+    case "gte":
+    case "lt":
+    case "lte":
+      return `${name} ${COMPARISONS[operator]} ${bind(value)}`;
+    case "in":
+      return `${name} = ANY(${bind(list)})`;
+    case "contains":
+      return `${name} ILIKE ${bind(`%${escapeLike(String(value))}%`)} ESCAPE '\\'`;
+    case "has":
+      // node-postgres would send a JS array as a Postgres array, so the list goes as JSON text.
+      return `${name} @> ${bind(JSON.stringify(list))}::jsonb`;
+    case "null":
+      return value ? `${name} IS NULL` : `${name} IS NOT NULL`;
+  }
+};
+
+/**
+ * The conditions of a list's filters, in the order given. Only the entity's columns, and the operators each one
+ * supports, reach the SQL text: the schemas have already refused anything else, so this is a second line of defence.
+ */
+const filterConditions = (entity: IEntity, filters: Values, params: unknown[]): string[] => {
+  const fields = new Map(entity.fields.map((field) => [field.dbConfig.columnName, field]));
+  const conditions: string[] = [];
+  for (const [column, filter] of Object.entries(filters)) {
+    const field = fields.get(column);
+    if (!field || filter === undefined) continue;
+    const operators = filterOperators(field);
+    const shorthand = defaultFilterOperator(operators);
+    const entries = isOperatorObject(filter) ? Object.entries(filter) : shorthand ? [[shorthand, filter]] : [];
+    for (const [operator, value] of entries) {
+      if (value !== undefined && operators.includes(operator as FilterOperator)) {
+        conditions.push(condition(column, operator as FilterOperator, value, params));
+      }
+    }
+  }
+  return conditions;
+};
+
 /** The WHERE clause for a list's filters and search. Their values are appended to `params`. */
 const whereClause = (entity: IEntity, { filters = {}, search }: ListQuery, params: unknown[]): string => {
-  const conditions = columnEntries(entity, filters).map(([column, value]) => {
-    if (value === null) return `${quoteIdent(column)} IS NULL`;
-    params.push(value);
-    return `${quoteIdent(column)} = $${params.length}`;
-  });
+  const conditions = filterConditions(entity, filters, params);
   if (search) {
     const columns = searchableColumns(entity);
     if (columns.length) {

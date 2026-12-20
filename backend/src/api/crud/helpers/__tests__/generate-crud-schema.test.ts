@@ -174,16 +174,92 @@ describe("generateUpdateSchema", () => {
   });
 });
 
+/** ProductEntity with a multi-select, which keeps a list of options in a jsonb column. */
+const Tagged = {
+  ...ProductEntity,
+  fields: [
+    ...ProductEntity.fields,
+    {
+      key: "tags",
+      dbConfig: { columnName: "tags", type: "jsonb" as const },
+      inputOptions: {
+        type: "multi-select" as const,
+        label: "Tags",
+        selectOptions: [
+          { label: "New", value: "new" },
+          { label: "Sale", value: "sale" },
+        ],
+      },
+    },
+  ],
+};
+
 describe("generateFilterSchema", () => {
   const schema = generateFilterSchema(ProductEntity);
 
-  it("coerces query-string values to column types", () => {
+  it("reads a bare value as an exact match, coerced to the column type", () => {
     expect(schema.parse({ is_active: "false", stock: "3", price: "9.5", name: "Desk" })).toEqual({
-      is_active: false,
-      stock: 3,
-      price: 9.5,
-      name: "Desk",
+      name: { eq: "Desk" },
+      stock: { eq: 3 },
+      price: { eq: 9.5 },
+      is_active: { eq: false },
     });
+  });
+
+  it("reads operators in brackets, as Express parses them into objects", () => {
+    const query = {
+      stock: { gte: "3", lt: "10" },
+      status: { in: "draft, live" },
+      name: { contains: "desk" },
+      price: { ne: "9.5", null: "false" },
+      launched_at: { gte: "2025-01-01" },
+    };
+    expect(schema.parse(query)).toEqual({
+      name: { contains: "desk" },
+      status: { in: ["draft", "live"] },
+      stock: { gte: 3, lt: 10 },
+      price: { ne: 9.5, null: false },
+      launched_at: { gte: "2025-01-01" },
+    });
+  });
+
+  it("takes a list as values separated by commas, or as the parameter repeated", () => {
+    expect(schema.parse({ stock: { in: "1,2" } })).toEqual({ stock: { in: [1, 2] } });
+    expect(schema.parse({ sku: { in: ["A,1", "B"] } })).toEqual({ sku: { in: ["A,1", "B"] } });
+    expect(schema.safeParse({ stock: { in: Array(101).fill("1").join(",") } }).success).toBe(false);
+  });
+
+  it("names the operator and the value that's wrong", () => {
+    expect(issues(schema.safeParse({ stock: { gte: "many" } }))).toEqual(["stock.gte: Expected an integer"]);
+    expect(issues(schema.safeParse({ stock: { in: "1,x" } }))).toEqual(["stock.in.1: Expected an integer"]);
+    expect(issues(schema.safeParse({ stock: "x" }))).toEqual(["stock.eq: Expected an integer"]);
+  });
+
+  it("refuses an operator the column doesn't support, naming the ones it does", () => {
+    expect(issues(schema.safeParse({ is_active: { gt: "true" } }))).toEqual([
+      `is_active: Can't filter with "gt" here. This column's operators: eq, ne`,
+    ]);
+    expect(issues(schema.safeParse({ stock: { null: "true", like: "3" } }))).toEqual([
+      `stock: Can't filter with "null", "like" here. This column's operators: eq, ne, gt, gte, lt, lte, in`,
+    ]);
+  });
+
+  it("drops empty contains text, which matches every row", () => {
+    expect(schema.parse({ name: { contains: "" } })).toEqual({ name: { contains: undefined } });
+  });
+
+  it("filters a multi-select by the options its list includes", () => {
+    const tagged = generateFilterSchema(Tagged);
+    expect(tagged.parse({ tags: "new,sale" })).toEqual({ tags: { has: ["new", "sale"] } });
+    expect(tagged.parse({ tags: { has: "sale" } })).toEqual({ tags: { has: ["sale"] } });
+    expect(issues(tagged.safeParse({ tags: { has: "old" } }))).toEqual([
+      "tags.has.0: Invalid enum value. Expected 'new' | 'sale', received 'old'",
+    ]);
+  });
+
+  it("filters other jsonb columns by null only", () => {
+    expect(schema.parse({ metadata: { null: "true" } })).toEqual({ metadata: { null: true } });
+    expect(schema.safeParse({ metadata: "{}" }).success).toBe(false);
   });
 
   it("rejects malformed values", () => {
@@ -192,9 +268,8 @@ describe("generateFilterSchema", () => {
     expect(schema.safeParse({ id: "not-a-uuid" }).success).toBe(false);
   });
 
-  it("rejects keys that are not filterable columns", () => {
+  it("rejects keys that are not columns", () => {
     expect(issues(schema.safeParse({ "1": "1 OR 1=1" }))).toEqual([": Unrecognized key(s) in object: '1'"]);
-    expect(schema.safeParse({ metadata: "{}" }).success).toBe(false);
   });
 });
 
@@ -210,7 +285,11 @@ describe("generateListQuerySchema", () => {
   });
 
   it("coerces the page parameters and keeps the column filters", () => {
-    expect(schema.parse({ page: "3", pageSize: "100", stock: "3" })).toEqual({ page: 3, pageSize: 100, stock: 3 });
+    expect(schema.parse({ page: "3", pageSize: "100", stock: "3" })).toEqual({
+      page: 3,
+      pageSize: 100,
+      stock: { eq: 3 },
+    });
   });
 
   it("rejects pages below 1, fractions, and page sizes above 100", () => {
@@ -288,17 +367,32 @@ describe("generateWhereSchema", () => {
   const schema = generateWhereSchema(ProductEntity);
 
   it("takes typed JSON values, not query strings", () => {
-    expect(schema.parse({ is_active: true, stock: 3 })).toEqual({ is_active: true, stock: 3 });
+    expect(schema.parse({ is_active: true, stock: 3 })).toEqual({ stock: { eq: 3 }, is_active: { eq: true } });
     expect(schema.safeParse({ stock: "3" }).success).toBe(false);
+  });
+
+  it("takes operators with typed values", () => {
+    expect(schema.parse({ stock: { gte: 3, lt: 10 }, status: { in: ["draft"] }, price: { ne: null } })).toEqual({
+      status: { in: ["draft"] },
+      stock: { gte: 3, lt: 10 },
+      price: { ne: null },
+    });
+    expect(issues(schema.safeParse({ stock: { gte: "3" } }))).toEqual(["stock.gte: Expected number, received string"]);
+    expect(issues(schema.safeParse({ status: { in: ["gone"] } }))).toEqual([
+      "status.in.0: Invalid enum value. Expected 'draft' | 'live', received 'gone'",
+    ]);
   });
 
   it("accepts null only for nullable columns", () => {
     expect(schema.safeParse({ price: null }).success).toBe(true);
     expect(schema.safeParse({ stock: null }).success).toBe(false);
+    expect(schema.safeParse({ stock: { null: true } }).success).toBe(false);
   });
 
-  it("leaves out jsonb columns and rejects unknown keys", () => {
-    expect(Object.keys(schema.shape)).not.toContain("metadata");
+  it("takes only null on jsonb columns, has on a multi-select, and rejects unknown keys", () => {
+    expect(schema.safeParse({ metadata: { null: false } }).success).toBe(true);
+    expect(schema.safeParse({ metadata: { eq: {} } }).success).toBe(false);
+    expect(generateWhereSchema(Tagged).parse({ tags: ["new"] })).toEqual({ tags: { has: ["new"] } });
     expect(schema.safeParse({ colour: "red" }).success).toBe(false);
   });
 });

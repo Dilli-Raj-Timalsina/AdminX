@@ -33,6 +33,10 @@ export const searchableColumns = (entity: IEntity): string[] =>
 export const sortableColumns = (entity: IEntity): string[] =>
   entity.fields.filter(isSortable).map((field) => field.dbConfig.columnName);
 
+/** Whether a list filter is an object of operators, such as `{ gte: 10 }`, rather than a bare value. */
+export const isOperatorObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
+
 /** "a User", "an Insight": the indefinite article for an entity name, by its first letter. */
 export const withArticle = (name: string): string => `${/^[aeio]/i.test(name) ? "an" : "a"} ${name}`;
 

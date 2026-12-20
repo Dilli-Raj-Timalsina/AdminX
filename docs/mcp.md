@@ -74,7 +74,7 @@ Each tool's input schema is generated from the entity, so the agent sees which f
 
 | Argument | Default | Description |
 | --- | --- | --- |
-| `where` | none | Keep rows whose columns equal these values, such as `{ "is_active": true }`. `null` matches NULL. jsonb columns can't be filtered. |
+| `where` | none | Conditions on columns that every row must meet. A value matches exactly, such as `{ "is_active": true }`, and `null` matches NULL. An object applies [operators](api.md#filters), such as `{ "price": { "gte": 10, "lt": 20 } }` or `{ "role": { "in": ["admin", "user"] } }`. |
 | `search` | none | Text that at least one text column must contain, ignoring case, such as `"ada"`. Only entities with text columns have it. |
 | `sort` | none | Columns to sort by, most important first, such as `[{ "column": "created_at", "descending": true }]`. Up to 5. jsonb columns can't be sorted. |
 | `limit` | 50 | The most rows to return, from 1 to 200. |
@@ -82,7 +82,11 @@ Each tool's input schema is generated from the entity, so the agent sees which f
 
 Rows are ordered by the `sort` columns and then by primary key. The result is `{ rows, hasMore }`, plus `nextOffset` when more rows match.
 
-Unlike the REST API's query string, `where` takes JSON values: numbers and booleans are sent as numbers and booleans, not strings.
+`where` takes the REST API's [filter operators](api.md#filters) (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `has` and `null`), and `describe_entities` lists the ones each field takes as its `operators`. Unlike the query string, `where` takes JSON values: numbers and booleans are sent as numbers and booleans, not strings, `in` and `has` take arrays, and `null` takes `true` or `false`. An operator a column doesn't take is a tool error that lists the ones it does, so the agent can correct the call:
+
+```json
+{ "where": { "genre": { "in": ["fiction", "science"] }, "price": { "lt": 20 }, "published_on": { "null": false } } }
+```
 
 ### `<table>_create`
 
