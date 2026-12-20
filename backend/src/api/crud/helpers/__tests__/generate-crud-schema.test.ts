@@ -395,6 +395,18 @@ describe("generateWhereSchema", () => {
     expect(generateWhereSchema(Tagged).parse({ tags: ["new"] })).toEqual({ tags: { has: ["new"] } });
     expect(schema.safeParse({ colour: "red" }).success).toBe(false);
   });
+
+  it("matches NULL with a bare null in every nullable column, jsonb columns included", () => {
+    const nullableTags = {
+      ...Tagged,
+      fields: Tagged.fields.map((field) =>
+        field.key === "tags" ? { ...field, dbConfig: { ...field.dbConfig, nullable: true } } : field,
+      ),
+    };
+    expect(schema.parse({ price: null, metadata: null })).toEqual({ price: { eq: null }, metadata: { null: true } });
+    expect(generateWhereSchema(nullableTags).parse({ tags: null })).toEqual({ tags: { null: true } });
+    expect(generateWhereSchema(Tagged).safeParse({ tags: null }).success).toBe(false);
+  });
 });
 
 describe("generateIdSchema", () => {

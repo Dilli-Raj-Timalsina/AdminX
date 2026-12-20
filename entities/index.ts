@@ -8,6 +8,7 @@ import { UserEntity } from "./user-entity";
 export {
   FILTER_OPERATORS,
   type FilterOperator,
+  bareFilter,
   defaultFilterOperator,
   filterOperators,
   isSearchable,

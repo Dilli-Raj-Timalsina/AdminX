@@ -4,6 +4,12 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-20
+
+### Fixed
+
+- In the MCP list and aggregate tools' `where`, a bare `null` matches NULL in JSON (`jsonb`) columns again, as it did in 0.2, such as `{ "details": null }`. 0.3.0 refused it, and needed `{ "details": { "null": true } }`, which still works.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added
@@ -86,7 +92,8 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - The entity management page failed to build.
 - API docs said "a" before names that start with a vowel, such as "Create a Insight".
 
-[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/releases/tag/v0.1.0
