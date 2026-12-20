@@ -4,6 +4,10 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- Integration tests that run the generated API against a real Postgres: table sync, CRUD for every column type, 400, 404 and 409 responses, filters and unknown keys. Run them with `pnpm test:integration`; CI runs them on every pull request. `pnpm test` still needs no database ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)).
+
 ## [0.4.0] - 2026-12-20
 
 AdminX is now an npm package, [`adminxjs`](https://www.npmjs.com/package/adminxjs). Install it in your project instead of cloning this repository ([#15](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/15)).
