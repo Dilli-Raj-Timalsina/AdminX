@@ -4,6 +4,10 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- `npm create adminx@latest my-app` creates a new AdminX project: it copies the app, names it after the folder, writes `backend/.env`, runs `git init` and `pnpm install`. The [create-adminx](https://www.npmjs.com/package/create-adminx) package ([source](create-adminx/)) is packed from this repository, so each version creates the matching AdminX release.
+
 ## [0.3.1] - 2026-12-20
 
 ### Fixed

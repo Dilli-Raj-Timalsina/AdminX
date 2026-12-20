@@ -3,6 +3,7 @@
 **Define your data model once. Get Postgres tables, a validated REST API, OpenAPI docs, an admin panel and tools for AI agents.**
 
 [![CI](https://github.com/Dilli-Raj-Timalsina/AdminX/actions/workflows/ci.yml/badge.svg)](https://github.com/Dilli-Raj-Timalsina/AdminX/actions/workflows/ci.yml)
+[![npm: create-adminx](https://img.shields.io/npm/v/create-adminx?label=npm%20create%20adminx&logo=npm)](https://www.npmjs.com/package/create-adminx)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933?logo=nodedotjs&logoColor=white)](.nvmrc)
 [![PostgreSQL 13+](https://img.shields.io/badge/postgres-13%2B-4169E1?logo=postgresql&logoColor=white)](docs/configuration.md#development-database)
@@ -24,6 +25,17 @@ AdminX is an API generator for the Express ecosystem. Describe each entity in Ty
 ## Quick start
 
 You need Node.js 22 or later (24 recommended, see [`.nvmrc`](.nvmrc)), pnpm (`corepack enable` provides the pinned version) and Docker.
+
+Create a project with [create-adminx](https://www.npmjs.com/package/create-adminx), the package on npm ([source](create-adminx/)):
+
+```sh
+npm create adminx@latest my-app        # or: pnpm create adminx my-app
+cd my-app
+pnpm db:up                             # Postgres 17 on localhost:5433
+pnpm dev                               # API and admin panel together
+```
+
+To work on AdminX itself, clone the repository instead:
 
 ```sh
 git clone https://github.com/Dilli-Raj-Timalsina/AdminX.git
