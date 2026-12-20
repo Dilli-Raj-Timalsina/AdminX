@@ -4,6 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/adminxjs?logo=npm)](https://www.npmjs.com/package/adminxjs)
 [![CI](https://github.com/Dilli-Raj-Timalsina/AdminX/actions/workflows/ci.yml/badge.svg)](https://github.com/Dilli-Raj-Timalsina/AdminX/actions/workflows/ci.yml)
+[![npm: create-adminx](https://img.shields.io/npm/v/create-adminx?label=npm%20create%20adminx&logo=npm)](https://www.npmjs.com/package/create-adminx)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933?logo=nodedotjs&logoColor=white)](.nvmrc)
 [![PostgreSQL 13+](https://img.shields.io/badge/postgres-13%2B-4169E1?logo=postgresql&logoColor=white)](docs/configuration.md#database)

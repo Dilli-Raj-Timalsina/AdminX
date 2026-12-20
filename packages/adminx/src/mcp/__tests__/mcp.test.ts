@@ -155,6 +155,16 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("matches NULL with a bare null, in jsonb columns too", async () => {
+    query.mockResolvedValue({ rows: [] });
+    const result = await client.callTool({ name: "books_list", arguments: { where: { details: null } } });
+    expect(result.isError).toBeFalsy();
+    expect(query).toHaveBeenCalledWith(
+      'SELECT * FROM "books" WHERE "details" IS NULL ORDER BY "id" LIMIT $1 OFFSET $2',
+      [51, 0],
+    );
+  });
+
   it("aggregates with groups, date periods and functions, read-only", async () => {
     query.mockResolvedValue({ rows: [{ g0: "2024-01-01", count: "2", a0: 27.25 }] });
     const result = await client.callTool({

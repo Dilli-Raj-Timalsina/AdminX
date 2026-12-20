@@ -4,6 +4,7 @@
 export {
   FILTER_OPERATORS,
   type FilterOperator,
+  bareFilter,
   defaultFilterOperator,
   filterOperators,
   isSearchable,

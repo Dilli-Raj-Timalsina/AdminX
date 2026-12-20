@@ -27,6 +27,13 @@ AdminX is now an npm package, [`adminxjs`](https://www.npmjs.com/package/adminxj
 - The MCP endpoint checks the `Host` and `Origin` headers before it waits for the database, so a refused request never starts table creation.
 - A `dbConfig.indexes` entry that names a field the entity doesn't have is refused at startup and by `adminx check`, instead of failing when the tables are created.
 - The guides to the library and the admin panel are in `packages/adminx/GUIDE.md` and `packages/admin-ui/README.md`, rewritten for the package.
+- File names and URLs spell "definition" correctly, such as `core/table-definition.ts` ([#18](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/18)).
+
+## [0.3.1] - 2026-12-20
+
+### Fixed
+
+- In the MCP list and aggregate tools' `where`, a bare `null` matches NULL in JSON (`jsonb`) columns again, as it did in 0.2, such as `{ "details": null }`. 0.3.0 refused it, and needed `{ "details": { "null": true } }`, which still works.
 
 ## [0.3.0] - 2026-12-20
 
@@ -110,7 +117,8 @@ AdminX is now an npm package, [`adminxjs`](https://www.npmjs.com/package/adminxj
 - The entity management page failed to build.
 - API docs said "a" before names that start with a vowel, such as "Create a Insight".
 
-[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/releases/tag/v0.1.0

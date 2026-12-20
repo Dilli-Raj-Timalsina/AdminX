@@ -75,7 +75,7 @@ Each tool's input schema is generated from the entity, so the agent sees which f
 
 | Argument | Default | Description |
 | --- | --- | --- |
-| `where` | none | Conditions on columns that every row must meet. A value matches exactly, such as `{ "is_active": true }`, and `null` matches NULL. JSON columns are the exception: a multi-select takes a list of options and matches rows that have all of them, and NULL is matched with `{ "null": true }`. An object applies [operators](api.md#filters), such as `{ "price": { "gte": 10, "lt": 20 } }` or `{ "role": { "in": ["admin", "user"] } }`. |
+| `where` | none | Conditions on columns that every row must meet. A value matches exactly, such as `{ "is_active": true }`, and `null` matches NULL, in any nullable column. A multi-select is the exception: its value is a list of options, and it matches rows that have all of them. Other JSON columns can only be matched against NULL. An object applies [operators](api.md#filters), such as `{ "price": { "gte": 10, "lt": 20 } }` or `{ "role": { "in": ["admin", "user"] } }`. |
 | `search` | none | Text that at least one text column must contain, ignoring case, such as `"ada"`. Only entities with text columns have it. |
 | `sort` | none | Columns to sort by, most important first, such as `[{ "column": "created_at", "descending": true }]`. Up to 5. jsonb columns can't be sorted. |
 | `limit` | 50 | The most rows to return, from 1 to 200. |

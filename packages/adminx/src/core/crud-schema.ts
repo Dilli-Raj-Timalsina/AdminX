@@ -2,6 +2,7 @@ import {
   type FilterOperator,
   type IDbColumnType,
   type IEntity,
+  bareFilter,
   defaultFilterOperator,
   filterOperators,
 } from "@/entities";
@@ -313,8 +314,8 @@ const whereOperatorSchema = (field: EntityField, operator: FilterOperator): z.Zo
 
 /**
  * A column's filter: an object of operators and their values, such as `{ gte: 10, lt: 20 }`, which a row must all
- * match. A bare value stands for the column's default operator (see defaultFilterOperator), so `stock=3` means
- * `stock[eq]=3`. An operator the column doesn't support is refused with a list of the ones it does.
+ * match. A bare value stands for the column's default operator (see bareFilter), so `stock=3` means `stock[eq]=3`,
+ * and a bare `null` matches NULL. An operator the column doesn't support is refused with a list of the ones it does.
  */
 const filterSchema = (
   field: EntityField,
@@ -335,8 +336,11 @@ const filterSchema = (
           : { message: ctx.defaultError },
     })
     .strict();
-  const shorthand = defaultFilterOperator(operators);
-  return z.preprocess((value) => (shorthand && !isOperatorObject(value) ? { [shorthand]: value } : value), conditions);
+  return z.preprocess((value) => {
+    if (isOperatorObject(value)) return value;
+    const bare = bareFilter(operators, value);
+    return bare ? { [bare[0]]: bare[1] } : value;
+  }, conditions);
 };
 
 /**

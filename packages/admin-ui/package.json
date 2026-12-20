@@ -1,6 +1,6 @@
 {
   "name": "@adminx/admin-ui",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "The AdminX admin panel: a React app built into the adminxjs package, which serves it at /admin",
   "license": "MIT",

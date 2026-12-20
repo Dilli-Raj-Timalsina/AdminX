@@ -1,0 +1,56 @@
+name: Publish to GitHub Packages
+
+# Publishes a copy of create-adminx to GitHub Packages, so it's listed under Packages on the
+# repository page. npmjs.com stays the registry people install from: `npm create adminx`.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-github-packages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish create-adminx
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: create-adminx
+    steps:
+      - uses: actions/checkout@v5
+
+      # The root package.json names pnpm as the package manager, which setup-node would
+      # try to cache. This job doesn't install pnpm or any dependencies, so skip that.
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+          registry-url: https://npm.pkg.github.com
+          scope: "@dilli-raj-timalsina"
+
+      # Each create-adminx version creates the AdminX release with the same number.
+      - name: Check the version matches the release
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="v$(node -p 'require("./package.json").version')"
+          if [ "$version" != "$TAG" ]; then
+            echo "::error::create-adminx/package.json is $version but the release is $TAG. Set its version to match."
+            exit 1
+          fi
+
+      # GitHub Packages only takes names scoped to the repository's owner, in lowercase.
+      # The rename applies to this upload only: on npmjs.com the package stays create-adminx.
+      - run: npm pkg set name=@dilli-raj-timalsina/create-adminx
+
+      # prepack packs the template from this checkout before publishing.
+      - run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
