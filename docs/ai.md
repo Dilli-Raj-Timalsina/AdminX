@@ -14,7 +14,7 @@ The goal is that a person describes what they need, reviews what an agent propos
 | An agent can | Through |
 | --- | --- |
 | **Build:** add or change an entity end to end | [`AGENTS.md`](../AGENTS.md), which tells any coding agent (Claude Code, Cursor, Codex, Copilot and others) how the repository works and how to add an entity. In Claude Code, the `/add-entity` skill runs the whole procedure. |
-| **Operate:** read and change data | The [MCP endpoint](mcp.md) at `/mcp`, which gives every entity five tools that use the REST API's validation |
+| **Operate:** read and change data | The [MCP endpoint](mcp.md) at `/mcp`, which gives every entity six tools that use the REST API's validation, including filters and aggregates |
 | **Understand:** learn the data model and the API | `describe_entities`, and the field labels, help text and value formats in the tool schemas and the OpenAPI document |
 
 ## Try it

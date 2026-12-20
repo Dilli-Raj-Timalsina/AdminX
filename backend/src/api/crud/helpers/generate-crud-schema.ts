@@ -342,14 +342,14 @@ const filterSchema = (
 /**
  * Column filters, as query-string parameters: `price=10`, or operators in brackets such as `price[gte]=10`, which
  * Express parses into objects. Unknown keys are rejected so typos don't silently match everything. A column named like
- * a list parameter (see LIST_PARAMS) can't be filtered in the query string.
+ * one of the endpoint's other parameters (`reserved`, the list's by default) can't be filtered in the query string.
  */
-export const generateFilterSchema = (entity: IEntity) => {
+export const generateFilterSchema = (entity: IEntity, reserved: ReadonlySet<string> = RESERVED_LIST_PARAMS) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
     const { columnName } = field.dbConfig;
     const operators = filterOperators(field);
-    if (operators.length && !RESERVED_LIST_PARAMS.has(columnName)) {
+    if (operators.length && !reserved.has(columnName)) {
       shape[columnName] = filterSchema(field, operators, queryOperatorSchema).optional().describe(describeField(field));
     }
   }
@@ -362,11 +362,14 @@ export const generateFilterSchema = (entity: IEntity) => {
  * lists within one object parameter, so the docs list them one by one, and any client can send them. Requests are
  * still validated by generateFilterSchema, which reads the same names once Express has parsed the brackets.
  */
-const generateFilterDocsShape = (entity: IEntity): Shape => {
+export const generateFilterDocsShape = (
+  entity: IEntity,
+  reserved: ReadonlySet<string> = RESERVED_LIST_PARAMS,
+): Shape => {
   const shape: Shape = {};
   for (const field of entity.fields) {
     const column = field.dbConfig.columnName;
-    if (RESERVED_LIST_PARAMS.has(column)) continue;
+    if (reserved.has(column)) continue;
     const operators = filterOperators(field);
     const shorthand = defaultFilterOperator(operators);
     for (const operator of operators) {

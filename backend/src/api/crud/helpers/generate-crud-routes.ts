@@ -8,7 +8,8 @@ import { crudService } from "../crud-service";
 /** Build the CRUD router for one entity; it is mounted at /api/<tableName>. */
 const generateCrudRoutes = (entity: IEntity): Router => {
   const router = Router();
-  const { CreateEntitySchema, UpdateEntitySchema, ListQuerySchema, IdParamsSchema } = generateCrudModels(entity);
+  const { CreateEntitySchema, UpdateEntitySchema, ListQuerySchema, AggregateQuerySchema, IdParamsSchema } =
+    generateCrudModels(entity);
 
   router.get(
     "/",
@@ -16,6 +17,17 @@ const generateCrudRoutes = (entity: IEntity): Router => {
     asyncHandler(async (_req, res) => {
       const { page, pageSize, sort, search, ...filters } = res.locals.validated.query;
       handleServiceResponse(await crudService.findPage(entity, { filters, search, sort, page, pageSize }), res);
+    }),
+  );
+
+  // Before /:id, which would otherwise take "aggregate" for an id.
+  router.get(
+    "/aggregate",
+    validateRequest({ query: AggregateQuerySchema }),
+    asyncHandler(async (_req, res) => {
+      const { groupBy, sum, avg, min, max, sort, limit, search, ...filters } = res.locals.validated.query;
+      const query = { filters, search, groupBy, sum, avg, min, max, sort, limit };
+      handleServiceResponse(await crudService.aggregate(entity, query), res);
     }),
   );
 

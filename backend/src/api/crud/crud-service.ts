@@ -7,6 +7,11 @@ import { env } from "@/common/utils/envConfig";
 import { logger } from "@/common/utils/logger";
 import { escapeLike, quoteIdent } from "@/common/utils/sql";
 import {
+  AGGREGATE_FUNCTIONS,
+  type AggregateFunction,
+  type DateInterval,
+  aggregateColumns,
+  dateColumns,
   getPrimaryKeyField,
   isAutoTimestamp,
   isOperatorObject,
@@ -37,6 +42,25 @@ export type ListQuery = {
 
 /** One page of a list, counting pages from 1, with the number of matching rows on all pages. */
 export type PageQuery = Omit<ListQuery, "limit" | "offset"> & { page: number; pageSize: number };
+
+/** Group rows by a column's value or, for a date column, by the year, quarter, month, week or day it falls in. */
+export type GroupKey = { column: string; interval?: DateInterval };
+
+/**
+ * An aggregate of the rows that match the filters and search: one group for each combination of the `groupBy` values,
+ * or a single group without them, each with its row count and the requested functions of its columns.
+ */
+export type AggregateQuery = Pick<ListQuery, "filters" | "search"> &
+  Partial<Record<AggregateFunction, string[]>> & {
+    groupBy?: GroupKey[];
+    /** `count`, a grouped column, or a function of a column as `<function>.<column>`, such as `sum.price`. */
+    sort?: Array<{ by: string; descending?: boolean }>;
+    /** The most groups to return. */
+    limit?: number;
+  };
+
+/** How many groups an aggregate returns when the query doesn't say. */
+export const DEFAULT_AGGREGATE_LIMIT = 100;
 
 // https://www.postgresql.org/docs/current/errcodes-appendix.html
 const CONFLICT_CODES = new Set(["23505", "23503"]); // unique / foreign key violation
@@ -146,6 +170,19 @@ const orderClause = (entity: IEntity, sort: SortKey[] = []): string => {
 
 const notFound = () => ServiceResponse.failure("Record not found", null, StatusCodes.NOT_FOUND);
 
+// The SQL for each date interval and function comes from these tables, never from the request.
+const INTERVALS: Record<DateInterval, string> = {
+  year: "'year'",
+  quarter: "'quarter'",
+  month: "'month'",
+  week: "'week'",
+  day: "'day'",
+};
+const FUNCTIONS: Record<AggregateFunction, string> = { sum: "SUM", avg: "AVG", min: "MIN", max: "MAX" };
+
+/** node-postgres returns COUNT, and SUM and AVG of integers, as text, because they can exceed JavaScript's numbers. */
+const toNumber = (value: unknown) => (value === null || value === undefined ? null : Number(value));
+
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
@@ -227,6 +264,92 @@ export class CrudService {
       page,
       pageSize,
     });
+  }
+
+  /**
+   * Groups the matching rows and summarizes each group: its row count, and the requested functions of its columns.
+   * Groups are ordered by the sort keys, then by the grouped columns. A date bucket is its first day, as YYYY-MM-DD.
+   */
+  async aggregate(entity: IEntity, query: AggregateQuery = {}) {
+    const params: unknown[] = [];
+    const groupable = new Set(sortableColumns(entity));
+    const dates = new Set(dateColumns(entity));
+    const groups = (query.groupBy ?? []).filter(
+      (key, index, keys) =>
+        groupable.has(key.column) && keys.findIndex(({ column }) => column === key.column) === index,
+    );
+    const select = groups.map(({ column, interval }, index) => {
+      const name = quoteIdent(column);
+      const value =
+        interval && dates.has(column) ? `to_char(date_trunc(${INTERVALS[interval]}, ${name}), 'YYYY-MM-DD')` : name;
+      return `${value} AS "g${index}"`;
+    });
+    select.push('COUNT(*) AS "count"');
+
+    // The requested functions, plus any the sort names, each once. Aliases are generated, so no name from the request
+    // reaches the SQL text other than through quoteIdent.
+    const metrics: Array<{ fn: AggregateFunction; column: string; alias: string }> = [];
+    const metricAlias = (fn: AggregateFunction, column: string) => {
+      if (!aggregateColumns(entity, fn).includes(column)) return undefined;
+      let metric = metrics.find((candidate) => candidate.fn === fn && candidate.column === column);
+      if (!metric) {
+        metric = { fn, column, alias: `a${metrics.length}` };
+        metrics.push(metric);
+      }
+      return `"${metric.alias}"`;
+    };
+    for (const fn of AGGREGATE_FUNCTIONS) {
+      for (const column of query[fn] ?? []) metricAlias(fn, column);
+    }
+
+    const order: string[] = [];
+    for (const { by, descending } of query.sort ?? []) {
+      const [fn, column] = by.split(".");
+      const group = groups.findIndex((key) => key.column === by);
+      const alias =
+        by === "count"
+          ? '"count"'
+          : group >= 0
+            ? `"g${group}"`
+            : column !== undefined && (AGGREGATE_FUNCTIONS as readonly string[]).includes(fn)
+              ? metricAlias(fn as AggregateFunction, column)
+              : undefined;
+      if (alias && !order.some((key) => key.startsWith(alias))) order.push(`${alias}${descending ? " DESC" : ""}`);
+    }
+    for (let index = 0; index < groups.length; index++) {
+      if (!order.some((key) => key.startsWith(`"g${index}"`))) order.push(`"g${index}"`);
+    }
+    select.push(...metrics.map(({ fn, column, alias }) => `${FUNCTIONS[fn]}(${quoteIdent(column)}) AS "${alias}"`));
+
+    const limit = query.limit ?? DEFAULT_AGGREGATE_LIMIT;
+    const { filters, search } = query;
+    let sql = `SELECT ${select.join(", ")} FROM ${tableOf(entity)}${whereClause(entity, { filters, search }, params)}`;
+    if (groups.length) {
+      // One row more than the limit tells whether more groups exist.
+      params.push(limit + 1);
+      sql += ` GROUP BY ${groups.map((_, index) => index + 1).join(", ")} ORDER BY ${order.join(", ")} LIMIT $${params.length}`;
+    }
+
+    try {
+      const { rows } = await pool.query(sql, params);
+      const toGroup = (row: Values) => {
+        const result: Values = {
+          group: Object.fromEntries(groups.map(({ column }, index) => [column, row[`g${index}`]])),
+          count: Number(row.count),
+        };
+        for (const { fn, column, alias } of metrics) {
+          const value = fn === "sum" || fn === "avg" ? toNumber(row[alias]) : row[alias];
+          result[fn] = { ...(result[fn] as Values | undefined), [column]: value };
+        }
+        return result;
+      };
+      return ServiceResponse.success("Records aggregated", {
+        groups: rows.slice(0, limit).map(toGroup),
+        hasMore: rows.length > limit,
+      });
+    } catch (error) {
+      return toFailure("aggregate", error);
+    }
   }
 
   async findById(entity: IEntity, id: unknown) {

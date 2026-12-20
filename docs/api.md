@@ -1,6 +1,6 @@
 # Generated API
 
-Each entity gets five endpoints under `/api/<tableName>`. Every request is validated against the entity's definition, and every endpoint appears in the OpenAPI docs.
+Each entity gets six endpoints under `/api/<tableName>`. Every request is validated against the entity's definition, and every endpoint appears in the OpenAPI docs.
 
 - Swagger UI: http://localhost:8080/api-docs
 - OpenAPI document: http://localhost:8080/api-docs/swagger.json
@@ -12,12 +12,13 @@ AI agents can call the same operations as MCP tools, with the same validation: s
 | Method | Path | Does | Success status |
 | --- | --- | --- | --- |
 | `GET` | `/api/<table>` | List records a page at a time, with filters, sorting and search | 200 |
+| `GET` | `/api/<table>/aggregate` | Count records, and sum, average or find the lowest and highest values of their columns, in groups | 200 |
 | `GET` | `/api/<table>/:id` | Get one record | 200 |
 | `POST` | `/api/<table>` | Create a record | 201 |
 | `PATCH` | `/api/<table>/:id` | Update some fields of a record | 200 |
 | `DELETE` | `/api/<table>/:id` | Delete a record | 200 |
 
-`:id` is checked against the primary key's type: a UUID for `uuid` ids, digits for `integer` and `smallint` ids. Anything else is rejected with 400 before the database is queried.
+`:id` is checked against the primary key's type: a UUID for `uuid` ids, digits for `integer` and `smallint` ids. Anything else is rejected with 400 before the database is queried. In an entity with a text primary key, `GET /api/<table>/aggregate` is the aggregate endpoint, so a record whose id is `aggregate` can't be read by id.
 
 ## Examples
 
@@ -135,6 +136,51 @@ GET /api/books?genre=fiction&price[lt]=20&published_on[gte]=2000-01-01
 - A column named `page`, `pageSize`, `sort` or `search` can't be filtered in the query string, because the list parameter of that name takes precedence.
 - The API docs at `/api-docs` list a parameter for each column and operator, named as it's sent, such as `price` and `price[gte]`, so Swagger UI and generated clients can send any of them. Over [MCP](mcp.md), `describe_entities` lists each field's operators.
 
+## Aggregating
+
+`GET /api/<table>/aggregate` answers questions such as "how many books per genre?" or "how many users signed up each month?" without fetching the rows. It takes the same [filters](#filters) and `search` as the list, groups the matching rows, and returns each group's row count and the functions you ask for:
+
+```sh
+# Books in print, per genre: how many, their total price and their average length, most common genre first
+curl -g 'http://localhost:8080/api/books/aggregate?groupBy=genre&sum=price&avg=pages&in_print=true&sort=-count'
+
+# Users created each month
+curl 'http://localhost:8080/api/users/aggregate?groupBy=created_at:month'
+```
+
+```json
+{
+  "success": true,
+  "message": "Records aggregated",
+  "responseObject": {
+    "groups": [
+      { "group": { "genre": "fiction" }, "count": 2, "sum": { "price": 22.49 }, "avg": { "pages": 220 } },
+      { "group": { "genre": "technology" }, "count": 1, "sum": { "price": 45 }, "avg": { "pages": 657 } }
+    ],
+    "hasMore": false
+  },
+  "statusCode": 200
+}
+```
+
+| Parameter | Default | Does |
+| --- | --- | --- |
+| `groupBy` | none | Columns to group by, separated by commas, at most 3, each once. Any column but a `jsonb` one. A date column can be grouped by `year`, `quarter`, `month`, `week` or `day`, written `created_at:month`: the group's value is then the first day of the period, such as `2026-12-01`. Without `groupBy`, one group covers every matching row. |
+| `sum`, `avg` | none | Numeric columns to add up or average in each group, separated by commas. |
+| `min`, `max` | none | Numeric and date columns whose lowest or highest value each group reports. |
+| `sort` | the grouped columns | `count`, a grouped column, or a function of a column such as `sum.price`, separated by commas, each prefixed with `-` to sort descending. Sorting by a function computes it even if you didn't ask for it. Groups are then ordered by the grouped columns. |
+| `limit` | `100` | The most groups to return, up to 1000. `hasMore` is `true` when there are more. |
+| filters and `search` | none | As in the [list](#filters). |
+
+- Each group has `group`, the grouped columns and their values, and `count`, its number of rows. `sum`, `avg`, `min` and `max` appear when asked for, each an object of columns and values. A function of a column with no values in the group is `null`.
+- Rows with an empty grouped column form a group of their own, whose value is `null`.
+- Date periods follow the database's time zone, which is UTC unless you change it. Weeks start on Monday.
+- An unknown column, a function of a column it doesn't apply to, or a period on a column that isn't a date returns 400 and says what would work: `Invalid input: sum.0: Invalid enum value. Expected 'price' | 'pages', received 'title'`.
+- Entities without numeric columns don't take `sum` or `avg`, and those without numeric or date columns don't take `min` or `max`.
+- A column named `groupBy`, `sum`, `avg`, `min`, `max`, `sort`, `limit` or `search` can't be filtered here, because the parameter of that name takes precedence.
+
+Over MCP, the same aggregate is the [`<table>_aggregate`](mcp.md#table_aggregate) tool.
+
 ## Creating, updating and deleting
 
 - **`POST`** takes every column except a generated id and nullable columns. Properties that aren't columns are ignored. It returns 201 and the created row, including generated values.
@@ -191,6 +237,7 @@ Some other messages:
 | Unknown filter | `Invalid input: Unrecognized key(s) in object: 'rol'` |
 | Operator the column doesn't take | `Invalid input: is_active: Can't filter with "gt" here. This column's operators: eq, ne` |
 | Malformed filter value | `Invalid input: price.gte: Expected a number` |
+| Period on a column that isn't a date | `Invalid input: groupBy.0: Only date columns can be grouped by month. Date columns: published_on, created_at, updated_at` |
 | Unknown sort column | `Invalid input: sort: Can't sort by "age". Sortable columns: id, name, role, email, is_active` |
 | Page size over 100 | `Invalid input: pageSize: Number must be less than or equal to 100` |
 | Malformed id | `Invalid input: id: Invalid uuid` |

@@ -86,6 +86,7 @@ The [entity reference](docs/entities.md) covers every option, column type and va
 | Method | Endpoint | Does |
 | --- | --- | --- |
 | `GET` | `/api/products` | List records a page at a time, with filters, sorting and search, such as `?in_stock=true&price[lte]=50&sort=-price` |
+| `GET` | `/api/products/aggregate` | Count, sum and average records in groups, such as `?groupBy=category&sum=price` or `?groupBy=created_at:month` |
 | `GET` | `/api/products/:id` | Get one record |
 | `POST` | `/api/products` | Create a record (201) |
 | `PATCH` | `/api/products/:id` | Update some fields |

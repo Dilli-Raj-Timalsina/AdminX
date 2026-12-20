@@ -2,7 +2,7 @@ import { type IEntity, filterOperators } from "@adminx/entities";
 import { type CallToolResult, McpServer, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { crudService } from "@/api/crud/crud-service";
+import { type AggregateQuery, type GroupKey, crudService } from "@/api/crud/crud-service";
 import {
   getPrimaryKeyField,
   hasGeneratedPrimaryKey,
@@ -12,6 +12,7 @@ import {
   sortableColumns,
   withArticle,
 } from "@/api/crud/helpers/entity-utils";
+import { generateAggregateInputSchema } from "@/api/crud/helpers/generate-aggregate-schema";
 import {
   MAX_SORT_KEYS,
   generateCreateSchema,
@@ -27,14 +28,15 @@ import { toolSchema } from "./tool-schema";
 export const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 200;
 
-const ACTIONS = ["list", "get", "create", "update", "delete"] as const;
+const ACTIONS = ["list", "aggregate", "get", "create", "update", "delete"] as const;
 
 const INSTRUCTIONS = `AdminX generates a Postgres table, a REST API and an admin panel from each entity definition. These tools read and change the same data, with the same validation as the REST API.
 
 - Call describe_entities first to see every entity, its fields and their rules.
-- Each entity has <table>_list, <table>_get, <table>_create, <table>_update and <table>_delete tools.
+- Each entity has <table>_list, <table>_aggregate, <table>_get, <table>_create, <table>_update and <table>_delete tools.
 - Field names are column names. Send numbers and booleans as JSON values, and dates as strings.
 - To find rows, pass <table>_list a where object. A column's value matches exactly; operators such as {"gte": 10}, {"in": ["a", "b"]}, {"contains": "text"} and {"null": true} narrow further. describe_entities lists each field's operators.
+- To count, total, average or find trends, call <table>_aggregate rather than listing every row: it groups rows by columns or by date (year, quarter, month, week or day) and returns each group's count and the sum, avg, min and max you ask for.
 - A failed call says which field is wrong and why. Correct the input and call the tool again.`;
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
@@ -109,7 +111,7 @@ const describeEntitiesTool = (entities: IEntity[]): Registration => {
     );
 };
 
-/** The five CRUD tools for one entity, named <table>_<action>. Input goes through the REST API's Zod schemas. */
+/** The tools for one entity, named <table>_<action>. Input goes through the REST API's Zod schemas. */
 const entityTools = (entity: IEntity): Registration[] => {
   const { tableName } = entity.dbConfig;
   const { singularName, pluralName, description } = entity.display;
@@ -149,6 +151,7 @@ const entityTools = (entity: IEntity): Registration[] => {
       })
       .strict(),
   );
+  const aggregateInput = toolSchema(generateAggregateInputSchema(entity));
   const idInput = toolSchema(z.object({ id }).strict());
   const createInput = toolSchema(generateCreateSchema(entity).strict());
   const updateInput = toolSchema(
@@ -182,6 +185,34 @@ const entityTools = (entity: IEntity): Registration[] => {
               const hasMore = rows.length > limit;
               return { rows: rows.slice(0, limit), hasMore, ...(hasMore && { nextOffset: offset + limit }) };
             },
+          ),
+      ),
+
+    (server) =>
+      server.registerTool(
+        `${tableName}_aggregate`,
+        {
+          title: `Aggregate ${pluralName}`,
+          description: `Count ${pluralName}${about}, and sum, average or find the lowest and highest values of their columns, grouped by up to 3 columns or by date period. Takes the same where${searchable ? " and search" : ""} as ${tableName}_list. Returns { groups: [{ group, count, sum, avg, min, max }], hasMore }. Use it to answer how many, how much, or how something changed over time, instead of listing rows.`,
+          inputSchema: aggregateInput,
+          annotations: READ_ONLY,
+        },
+        // The schema has search and the functions only when the entity has columns they take, which is why their
+        // types are unknown here.
+        async ({ where, search, groupBy, sum, avg, min, max, sort, limit }) =>
+          respond(
+            await crudService.aggregate(entity, {
+              filters: where as Row | undefined,
+              search: search as string | undefined,
+              groupBy: groupBy as GroupKey[] | undefined,
+              sum: sum as string[] | undefined,
+              avg: avg as string[] | undefined,
+              min: min as string[] | undefined,
+              max: max as string[] | undefined,
+              sort: sort as AggregateQuery["sort"],
+              limit: limit as number,
+            }),
+            (result: Row) => result,
           ),
       ),
 

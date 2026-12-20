@@ -33,6 +33,28 @@ export const searchableColumns = (entity: IEntity): string[] =>
 export const sortableColumns = (entity: IEntity): string[] =>
   entity.fields.filter(isSortable).map((field) => field.dbConfig.columnName);
 
+const NUMBER_TYPES = new Set<IDbColumnType>(["smallint", "integer", "float"]);
+
+const columnsOfTypes = (entity: IEntity, types: Set<IDbColumnType>): string[] =>
+  entity.fields.filter((field) => types.has(field.dbConfig.type)).map((field) => field.dbConfig.columnName);
+
+/** The date and timestamp columns: an aggregate can group them by year, quarter, month, week or day. */
+export const dateColumns = (entity: IEntity): string[] => columnsOfTypes(entity, DATE_TIME_TYPES);
+
+/** The ways an aggregate can summarize a column, besides counting the rows. */
+export const AGGREGATE_FUNCTIONS = ["sum", "avg", "min", "max"] as const;
+export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
+
+const RANGE_TYPES = new Set<IDbColumnType>([...NUMBER_TYPES, ...DATE_TIME_TYPES]);
+
+/** The columns an aggregate function takes: numbers for `sum` and `avg`, and numbers and dates for `min` and `max`. */
+export const aggregateColumns = (entity: IEntity, fn: AggregateFunction): string[] =>
+  columnsOfTypes(entity, fn === "sum" || fn === "avg" ? NUMBER_TYPES : RANGE_TYPES);
+
+/** The date buckets an aggregate can group a date column by, as in `created_at:month`. */
+export const DATE_INTERVALS = ["year", "quarter", "month", "week", "day"] as const;
+export type DateInterval = (typeof DATE_INTERVALS)[number];
+
 /** Whether a list filter is an object of operators, such as `{ gte: 10 }`, rather than a bare value. */
 export const isOperatorObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
