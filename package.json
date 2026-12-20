@@ -41,6 +41,7 @@
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
+    "test:integration": "pnpm --filter adminxjs test:integration",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "pack:adminx": "pnpm --filter adminxjs pack --pack-destination dist",
     "db:up": "docker compose up -d --wait",
