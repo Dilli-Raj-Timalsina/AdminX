@@ -81,6 +81,7 @@ src/
     open-api-document-generator.ts    builds the OpenAPI document
     open-api-response-builders.ts     wraps a schema in the response envelope, for the docs
     open-api-router.ts                serves Swagger UI and swagger.json at /api-docs
+    llms-txt.ts                       builds and serves /llms.txt
   common/
     middleware/                       the rate limiter, the JSON 404 and the error handler
     models/service-response.ts        the response envelope and the field error types
@@ -133,7 +134,8 @@ If shutdown takes longer than 10 seconds, the process exits with status 1.
 | 6 | `/api/<table>` | One generated router per entity. |
 | 7 | `/health-check` | `{ database: "up" }`, or a 503 with `{ database: "down" }` when `SELECT 1` fails. |
 | 8 | `/api-docs` | Swagger UI, and the document itself at `/api-docs/swagger.json`. |
-| 9 | Error handlers | A JSON 404 for unknown routes, then a handler that turns uncaught errors into JSON. |
+| 9 | `/llms.txt` | A markdown summary of the API for language models. |
+| 10 | Error handlers | A JSON 404 for unknown routes, then a handler that turns uncaught errors into JSON. |
 
 Each entity's router, from [`generate-crud-routes.ts`](src/api/crud/helpers/generate-crud-routes.ts), has six routes:
 
@@ -307,6 +309,10 @@ The list endpoint is the one exception: its query string is documented by `ListQ
 
 [`open-api-router.ts`](src/api-docs/open-api-router.ts) builds the document once, at startup. It serves Swagger UI at `/api-docs`, and the document at `/api-docs/swagger.json`. The document's `info.version` is a fixed `1.0.0`, not the package version.
 
+Each operation's `operationId` is the name of its MCP tool, such as `users_list` or `users_aggregate`, and the health check's is `health_check`. A test checks that they're unique and match the tools.
+
+[`llms-txt.ts`](src/api-docs/llms-txt.ts) serves `/llms.txt`, a markdown summary of the API for language models ([llms.txt](https://llmstxt.org)). It's built once, at startup, from `describeEntity`, the same description of each entity that the MCP tool `describe_entities` returns, so the two can't disagree. Its links are paths on the server, so it never echoes a request's `Host` header.
+
 ## MCP server
 
 [`src/api/mcp/`](src/api/mcp/) serves the [MCP server](../docs/mcp.md) at `/mcp`:
@@ -365,7 +371,8 @@ it("filters by column", async () => {
 | [`generate-aggregate-schema.test.ts`](src/api/crud/helpers/__tests__/generate-aggregate-schema.test.ts) | The aggregate query string and MCP input, and their messages | Parses sample input |
 | [`generate-table-defination.test.ts`](src/api/crud/helpers/__tests__/generate-table-defination.test.ts) | Table and index DDL | Compares the SQL text |
 | [`mcp.test.ts`](src/api/mcp/__tests__/mcp.test.ts) | The MCP endpoint, its tools and its host checks | Connects the SDK's client over HTTP, once for each protocol version |
-| [`open-api-document.test.ts`](src/api-docs/__tests__/open-api-document.test.ts) | The list endpoint's documented filter parameters | Generates the OpenAPI document and inspects it |
+| [`open-api-document.test.ts`](src/api-docs/__tests__/open-api-document.test.ts) | The documented filter and aggregate parameters, and the operationIds | Generates the OpenAPI document and inspects it |
+| [`llms-txt.test.ts`](src/api-docs/__tests__/llms-txt.test.ts) | `/llms.txt` | Fetches it from `app`, and generates it for a test entity |
 | [`common/utils/__tests__/`](src/common/utils/__tests__/) | `quoteIdent`, `escapeLike` and the date parser | Unit tests |
 
 [`fixtures.ts`](src/api/crud/__tests__/fixtures.ts) defines `ProductEntity`, which uses most column types and options. Use it, or the real entities from `@adminx/entities`, in new tests. Add tests when you change SQL, schemas or MCP tools. Tests against a real Postgres are planned ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)).

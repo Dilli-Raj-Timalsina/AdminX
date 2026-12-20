@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { describeEntity } from "@/api/mcp/mcp-server";
+import { entityList } from "@adminx/entities";
 import { generateOpenAPIDocument } from "../open-api-document-generator";
 
 describe("OpenAPI document", () => {
@@ -43,6 +45,18 @@ describe("OpenAPI document", () => {
       expect.arrayContaining(["price[gte]", "groupBy", "sum", "avg", "min", "max", "sort", "limit"]),
     );
     expect(aggregate?.summary).toBe("Aggregate Books");
+  });
+
+  it("names each operation after its MCP tool", () => {
+    const operations = Object.values(document.paths).flatMap((item) =>
+      Object.values(item ?? {}).map((operation) => (operation as { operationId?: string }).operationId),
+    );
+    expect(new Set(operations).size).toBe(operations.length);
+    expect(operations).toContain("health_check");
+    const books = Object.entries(document.paths)
+      .filter(([path]) => path.startsWith("/api/books"))
+      .flatMap(([, item]) => Object.values(item ?? {}).map((operation) => operation.operationId));
+    expect(books.sort()).toEqual(describeEntity(entityList.find((entity) => entity.key === "books")!).tools.sort());
   });
 
   it("lists the paging, sort and search parameters after the filters", () => {

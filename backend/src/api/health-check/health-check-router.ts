@@ -16,6 +16,7 @@ const HealthSchema = z.object({ database: z.enum(["up", "down"]) });
 healthCheckRegistry.registerPath({
   method: "get",
   path: "/health-check",
+  operationId: "health_check",
   tags: ["Health Check"],
   responses: {
     ...createApiResponse(HealthSchema, "Service and database are reachable"),

@@ -35,6 +35,9 @@ const generateCrudPaths = (entity: IEntity) => {
   const { dbConfig, display } = entity;
   const path = `/api/${dbConfig.tableName}`;
   const tags = [display.pluralName];
+  // The same names as the MCP tools, such as users_list, so a client generated from this document and an agent's
+  // tool calls name each operation alike.
+  const operationId = (action: string) => `${dbConfig.tableName}_${action}`;
   const {
     EntitySchema,
     EntityPageSchema,
@@ -49,6 +52,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "get",
     path,
     tags,
+    operationId: operationId("list"),
     summary: `List ${display.pluralName}`,
     description:
       "One page of the rows that match every column filter and the search, in sort order and then by primary key. `total` counts the matching rows on all pages. A column's parameter matches its value exactly, and `column[operator]` parameters compare in other ways, such as `price[gte]=10` or `role[in]=admin,user`.",
@@ -63,6 +67,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "get",
     path: `${path}/aggregate`,
     tags,
+    operationId: operationId("aggregate"),
     summary: `Aggregate ${display.pluralName}`,
     description: `Counts the ${display.pluralName.toLowerCase()} that match the filters and search, as the list does, and sums, averages or finds the lowest and highest values of their columns, grouped by up to ${MAX_GROUP_KEYS} columns. A date column can be grouped by year, quarter, month, week or day, as in \`groupBy=created_at:month\`. Without \`groupBy\`, one group covers every matching row.`,
     request: { query: AggregateQueryDocsSchema },
@@ -76,6 +81,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "get",
     path: `${path}/{id}`,
     tags,
+    operationId: operationId("get"),
     summary: `Get ${withArticle(display.singularName)}`,
     request: { params: IdParamsSchema },
     responses: {
@@ -88,6 +94,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "post",
     path,
     tags,
+    operationId: operationId("create"),
     summary: `Create ${withArticle(display.singularName)}`,
     request: { body: jsonBody(CreateEntitySchema) },
     responses: {
@@ -100,6 +107,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "patch",
     path: `${path}/{id}`,
     tags,
+    operationId: operationId("update"),
     summary: `Update ${withArticle(display.singularName)}`,
     request: { params: IdParamsSchema, body: jsonBody(UpdateEntitySchema) },
     responses: {
@@ -112,6 +120,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "delete",
     path: `${path}/{id}`,
     tags,
+    operationId: operationId("delete"),
     summary: `Delete ${withArticle(display.singularName)}`,
     request: { params: IdParamsSchema },
     responses: {
