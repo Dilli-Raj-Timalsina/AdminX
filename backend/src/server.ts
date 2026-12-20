@@ -11,6 +11,7 @@ import { healthCheckRouter } from "@/api/health-check/health-check-router";
 import { mcpRouter } from "@/api/mcp/mcp-router";
 import errorHandler from "@/common/middleware/error-handler";
 import rateLimiter from "@/common/middleware/rate-limiter";
+import { requestLogger } from "@/common/middleware/request-logger";
 import { env } from "@/common/utils/envConfig";
 
 // Catch broken entity definitions at boot rather than on the first request.
@@ -26,6 +27,7 @@ const app: Express = express();
 app.set("trust proxy", "loopback");
 
 // Middlewares
+app.use(requestLogger());
 app.use(
   cors({
     origin: corsOrigin,
