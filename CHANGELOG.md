@@ -8,7 +8,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 - Request body and query string keys are no longer interpolated into SQL. Routes pass only validated data to the service, table and column names come from entity definitions, and values are always bound as parameters.
 - The backend no longer trusts `X-Forwarded-For` from any client, so the rate limit can't be bypassed by spoofing it.
-- Next.js upgraded from 14.2.16 to 14.2.35 for upstream security fixes.
+- The admin panel moves from Next.js 14 to 16.5, which resolves the 26 advisories reported against Next.js 14, three of them critical ([#1](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/1)).
 
 ### Added
 
@@ -23,6 +23,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Changed
 
+- The admin panel runs on Next.js 16 and React 19, builds with Turbopack, and lints with the ESLint 10 CLI and a flat config, since Next.js 16 removed `next lint`.
 - `POST` returns `201` with the created row.
 - Database errors map to HTTP statuses: 404 for missing rows, 409 for unique violations, 400 for invalid values.
 - `CORS_ORIGIN` is honoured instead of allowing every origin.

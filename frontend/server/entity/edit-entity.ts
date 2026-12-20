@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidateTag } from "next/cache";
 import axios from "axios";
 import { type ActionResult, toActionError } from "@/lib/action-error";
 
@@ -12,7 +11,6 @@ export async function editEntity(id: string, entity_name: string, data: any): Pr
       url: `/api/${entity_name}/${id}`,
       data: data,
     });
-    revalidateTag(entity_name);
 
     return {
       data: res.data,

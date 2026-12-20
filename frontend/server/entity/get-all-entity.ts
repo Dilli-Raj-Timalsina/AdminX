@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidateTag } from "next/cache";
 import axios from "axios";
 import { type ActionResult, toActionError } from "@/lib/action-error";
 
@@ -11,7 +10,6 @@ export const getAllEntities = async (entity_name: string): Promise<ActionResult>
       baseURL: process.env.NEXT_PUBLIC_API_URL,
       url: `/api/${entity_name}`,
     });
-    revalidateTag(entity_name);
 
     return {
       data: res.data,
