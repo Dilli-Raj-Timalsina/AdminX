@@ -4,6 +4,8 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
 ### Added
 
 - `dbConfig.timestamps: true` adds `created_at` and `updated_at` columns. The database fills them in, every update refreshes `updated_at`, and responses include them, but clients can't set them ([#4](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/4)). Fields can also use `dbConfig.autoTimestamp` directly.
@@ -16,11 +18,11 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Changed
 
+- **Breaking:** `GET /api/<table>` returns one page of rows instead of all of them, and its `responseObject` changes from an array of rows to `{ rows, total, page, pageSize }`. To upgrade, read the rows from `responseObject.rows`, and request further pages with `page`. The query parameters `page`, `pageSize`, `sort` and `search` no longer filter columns with those names ([#3](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/3)).
 - Entities are defined once, in the new `entities/` workspace package, and the API and the admin panel both import them, so adding an entity takes two edits instead of four ([#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2)). To upgrade, move your definitions from `backend/src/api/crud/entity/` into `entities/`, import `IEntity` from `./types`, register them in `entities/index.ts`, and delete the admin panel's copies in `frontend/lib/store/`.
 - Admin tables show dates and times in the reader's locale, and the labels of select and multi-select values instead of the stored values.
 - The admin panel's edit dialog sends only the fields that changed.
 - The backend refuses to start if a `multi-select` field's column isn't `jsonb` or it has no `selectOptions`.
-- **Breaking:** `GET /api/<table>` returns one page of rows instead of all of them, and its `responseObject` changes from an array of rows to `{ rows, total, page, pageSize }`. To upgrade, read the rows from `responseObject.rows`, and request further pages with `page`. The query parameters `page`, `pageSize`, `sort` and `search` no longer filter columns with those names ([#3](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/3)).
 
 ### Fixed
 
@@ -69,5 +71,6 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - The entity management page failed to build.
 - API docs said "a" before names that start with a vowel, such as "Create a Insight".
 
-[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/releases/tag/v0.1.0
