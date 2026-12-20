@@ -115,7 +115,7 @@ The [library guide](../packages/adminx/GUIDE.md) and the [admin panel guide](../
 | `core/table-definition.ts`, `core/sync-tables.ts` | DDL for tables and indexes, and running it |
 | `core/crud-schema.ts`, `core/aggregate-schema.ts`, `core/crud-model.ts` | Zod schemas for create, update, list and aggregate queries and rows |
 | `core/crud-service.ts` | SQL for each operation |
-| `http/` | Express routes, request validation, errors, the health check and the admin panel's files |
+| `http/` | Express routes, request validation, request logging, errors, the health check and the admin panel's files |
 | `openapi/` | The OpenAPI document, Swagger UI, llms.txt and the Markdown reference |
 | `mcp/` | The MCP server: tools, schema adapter and the endpoint |
 

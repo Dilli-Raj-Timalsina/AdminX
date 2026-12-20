@@ -22,6 +22,11 @@ export interface ServerOptions {
    * a proxy on the same machine. Behind a load balancer, set its hop count, such as 1.
    */
   trustProxy?: boolean | number | string;
+  /**
+   * Log one line per request through `logger`: method, URL, status, response time and request id. Each response
+   * carries the id in an X-Request-Id header, reusing the client's when it sends one. Default: true.
+   */
+  requestLog?: boolean;
 }
 
 export interface AdminxConfig {

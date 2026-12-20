@@ -120,6 +120,9 @@ Its options go in `server`:
 | `server.cors` | `CORS_ORIGIN`, or none | Origins that browsers may call the API from, such as `["https://app.example.com"]`, or `"*"`. The admin panel and the docs are on the same origin and don't need it. |
 | `server.rateLimit` | 1000 requests a minute | `{ windowMs, limit }`, or `false` to turn it off. |
 | `server.trustProxy` | `"loopback"` | Which proxies to trust for the client's IP address, as Express's [`trust proxy`](https://expressjs.com/en/guide/behind-proxies.html) setting. |
+| `server.requestLog` | `true` | Log one line per request through `logger`, such as `GET /api/products?page=2 200 4ms 9b1d…`: method, URL, status, response time and request id. `false` turns it off. |
+
+Each response carries its request id in an `X-Request-Id` header, which also ends the request's log line. A request that arrives with an `X-Request-Id` of up to 128 letters, digits, `_`, `-`, `.` or `:`, such as one set by a proxy, keeps it; any other value is replaced with a new UUID. Headers aren't logged, so credentials and cookies never reach the log.
 
 ### Behind a reverse proxy
 

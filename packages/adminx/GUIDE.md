@@ -206,12 +206,13 @@ Every part can be moved with its `path` option, and every part but the API can b
 | Order | What | Details |
 | --- | --- | --- |
 | 1 | Settings | `trust proxy` is `server.trustProxy`, `loopback` by default: `X-Forwarded-For` is trusted only from a proxy on the same machine. `x-powered-by` is off. |
-| 2 | CORS | Only when `server.cors` or `CORS_ORIGIN` names origins: `*`, or a list |
-| 3 | Helmet | Standard security headers. The Content Security Policy leaves out `upgrade-insecure-requests`, so the admin panel works over plain HTTP on a LAN address. |
-| 4 | Rate limiter | `server.rateLimit`: 1000 requests per IP address a minute by default, then a 429. `false` turns it off. |
-| 5 | The handler | Mounted at the root |
-| 6 | `GET /` | Redirects to the admin panel, or to the docs when the panel is off |
-| 7 | Error handlers | A JSON 404 for any other path, then the JSON error handler |
+| 2 | Request logger | Sets the `X-Request-Id` header and logs each request when its response finishes, unless `server.requestLog` is `false`. See [Logging](#logging). |
+| 3 | CORS | Only when `server.cors` or `CORS_ORIGIN` names origins: `*`, or a list |
+| 4 | Helmet | Standard security headers. The Content Security Policy leaves out `upgrade-insecure-requests`, so the admin panel works over plain HTTP on a LAN address. |
+| 5 | Rate limiter | `server.rateLimit`: 1000 requests per IP address a minute by default, then a 429. `false` turns it off. |
+| 6 | The handler | Mounted at the root |
+| 7 | `GET /` | Redirects to the admin panel, or to the docs when the panel is off |
+| 8 | Error handlers | A JSON 404 for any other path, then the JSON error handler |
 
 `startServer(config, { port, host })` builds the app and awaits `ready()`, closing the handler and rejecting if that fails. Then it listens on `port` (`server.port`, `PORT`, or 8080) and `host` (`server.host`, `HOST`, or `localhost`).
 
@@ -501,7 +502,9 @@ To add an option:
 
 [`logger.ts`](src/logger.ts) defines `Logger`: `info(message)`, `warn(message, error?)` and `error(message, error?)`. The `logger` option takes one, so an app can send AdminX's messages to its own logging, or `false` to turn them off. The default, `consoleLogger`, writes to the console with an `[adminx]` prefix.
 
-AdminX logs little: `Database tables ready: …`, missing columns, lost idle connections, failed MCP requests, tables it couldn't prepare, and the errors behind 500 responses. Pass the error as the second argument, so that its stack is kept: `logger.error("What failed", error)`. HTTP requests aren't logged ([#17](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/17)).
+AdminX logs little: `Database tables ready: …`, missing columns, lost idle connections, failed MCP requests, tables it couldn't prepare, and the errors behind 500 responses. Pass the error as the second argument, so that its stack is kept: `logger.error("What failed", error)`.
+
+The standalone server also logs each HTTP request, with [`request-logger.ts`](src/http/request-logger.ts): one line when its response finishes, such as `GET /api/users 200 12ms 9b1d…`, with the method, URL, status, response time and request id. Responses of 500 and up are logged with `error`, the rest with `info`; a connection that closes before its response finishes, such as a client that gave up, logs `closed` instead of a status. Headers aren't logged, so credentials and cookies never are. The id is also sent back in the `X-Request-Id` header: a request that arrives with an `X-Request-Id` of up to 128 letters, digits, `_`, `-`, `.` or `:`, such as one set by a proxy, keeps it, and any other gets a new UUID. `server.requestLog: false` turns it off. An app that mounts `adminx()` itself logs requests its own way.
 
 ## Testing
 

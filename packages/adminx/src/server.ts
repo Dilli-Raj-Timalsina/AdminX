@@ -10,6 +10,7 @@ import { type AdminxHandler, createHandler } from "@/adminx";
 import { type AdminxConfig, type ResolvedConfig, resolveConfig } from "@/config";
 import { ServiceResponse } from "@/core/service-response";
 import { jsonErrorHandler, notFound } from "@/http/error-handler";
+import { requestLogger } from "@/http/request-logger";
 
 const list = (value: string | undefined) =>
   value
@@ -17,7 +18,7 @@ const list = (value: string | undefined) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-/** An Express app with security headers, CORS, rate limiting and AdminX mounted at the root. */
+/** An Express app with request logging, security headers, CORS, rate limiting and AdminX mounted at the root. */
 export const createApp = (options: ResolvedConfig) => {
   const handler = createHandler(options);
   const { server, paths } = options;
@@ -26,6 +27,7 @@ export const createApp = (options: ResolvedConfig) => {
   // Trust X-Forwarded-For only from a reverse proxy on this machine by default; trusting every hop would let
   // clients spoof their IP and bypass the rate limiter.
   app.set("trust proxy", server.trustProxy ?? "loopback");
+  if (server.requestLog !== false) app.use(requestLogger(options.logger));
 
   const origins = server.cors ?? list(process.env.CORS_ORIGIN);
   if (origins && origins.length > 0) {
