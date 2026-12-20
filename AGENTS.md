@@ -33,6 +33,7 @@ pnpm dev                               # API on :8080, admin panel on :3000
 | `backend/src/api/crud/crud-service.ts` | The SQL for each operation |
 | `backend/src/api/mcp/` | The MCP server at `/mcp` |
 | `frontend/app/admin/` | Admin pages |
+| `backend/README.md`, `frontend/README.md` | How each app works, file by file, and how to extend it |
 | `docs/` | User documentation. [docs/architecture.md](docs/architecture.md) explains the whole flow. |
 
 ## Add an entity

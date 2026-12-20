@@ -4,6 +4,10 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- Guides to the backend and the admin panel, in `backend/README.md` and `frontend/README.md`: how each app works, file by file, and how to extend it.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

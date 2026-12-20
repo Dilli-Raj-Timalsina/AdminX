@@ -128,7 +128,7 @@ Then ask it to *"list the products that are out of stock"*. Tool calls are valid
 /add-entity tasks with a title, a status (todo, doing or done) and a due date
 ```
 
-The agent writes the definition, registers it in both apps and checks the result. The backend creates the table, the endpoints, the docs, the admin pages and the MCP tools. [AdminX and AI agents](docs/ai.md) explains the direction and what's next.
+The agent writes the definition, registers it in `entities/index.ts` and checks the result. The backend creates the table, the endpoints, the docs, the admin pages and the MCP tools. [AdminX and AI agents](docs/ai.md) explains the direction and what's next.
 
 ## Scripts
 
@@ -154,6 +154,8 @@ backend/                        Express API generator
   src/api/crud/crud-service.ts  parameterized SQL for each operation
   src/api/mcp/                  the MCP server for AI agents
 frontend/                       Next.js admin panel
+  app/admin/                    admin pages
+  components/admin/             the form builder, its inputs and the data table
 docs/                           documentation
 AGENTS.md                       instructions for AI coding agents
 .claude/skills/add-entity/      the /add-entity skill for Claude Code
@@ -168,10 +170,12 @@ docker-compose.yml              Postgres for local development
 - [AdminX and AI agents](docs/ai.md): what agents can do today, principles and roadmap
 - [Configuration](docs/configuration.md): environment variables, ports, database, proxies
 - [Architecture](docs/architecture.md): how the pieces fit together
+- [Backend guide](backend/README.md): how the API works, file by file, and how to extend it
+- [Admin panel guide](frontend/README.md): pages, data flow, forms and tables, and how to extend them
 
 ## Roadmap
 
-Next up: Zod 4, integration and browser tests, server-side pagination, relations, migrations and authentication. On the AI side: a JSON Schema for definitions, generating entities from a description, and authenticated MCP. The [roadmap](ROADMAP.md) lists everything by milestone.
+Next up: Zod 4, integration and browser tests, relations, migrations and authentication. On the AI side: a JSON Schema for definitions, generating entities from a description, and authenticated MCP. The [roadmap](ROADMAP.md) lists everything by milestone.
 
 ## Contributing
 

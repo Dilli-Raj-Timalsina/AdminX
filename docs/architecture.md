@@ -82,6 +82,8 @@ Request data never becomes part of the SQL text:
 
 ## Code map
 
+The [backend guide](../backend/README.md) and the [admin panel guide](../frontend/README.md) go through each app file by file.
+
 | Path | Responsibility |
 | --- | --- |
 | `entities/` | Entity definitions, registered in `index.ts`, the `IEntity` type in `types.ts`, and the rules both apps share, such as which columns a list can sort and search |
