@@ -2,17 +2,37 @@
 
 import {
   ColumnDef,
-  ColumnFiltersState,
   flexRender,
   getCoreRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
+  OnChangeFn,
+  PaginationState,
   SortingState,
   useReactTable,
   VisibilityState,
 } from "@tanstack/react-table";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+} from "@/components/ui/pagination";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -21,86 +41,94 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
-import { useState } from "react";
-import { Input } from "@/components/ui/input";
-import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-} from "@/components/ui/dropdown-menu";
-import { DropdownMenuContent } from "@/components/ui/dropdown-menu";
-import {
-  Pagination,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination";
-import { PaginationContent } from "@/components/ui/pagination";
-import {
-  Select,
-  SelectValue,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
+
+/** The page sizes on offer. The API accepts up to 100. */
+const PAGE_SIZES = [10, 25, 50, 100];
+
+/** The API sorts by at most five columns. */
+const MAX_SORT_COLUMNS = 5;
+
+export type SearchBox = {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  /** Which columns the search looks in, shown as the box's tooltip. */
+  hint: string;
+};
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
+  /** The rows of the current page. */
   data: TData[];
+  /** How many rows match, on all pages. */
+  rowCount: number;
+  pagination: PaginationState;
+  onPaginationChange: OnChangeFn<PaginationState>;
+  sorting: SortingState;
+  onSortingChange: OnChangeFn<SortingState>;
+  /** Left out for entities without text columns, which can't be searched. */
+  search?: SearchBox;
+  /** True while another page loads. The current rows stay on screen, dimmed. */
+  loading?: boolean;
 }
 
+/**
+ * A table that shows one page of rows from the API. It reports page, page size and sort changes, and the page
+ * that renders it fetches the matching rows.
+ */
 export function DataTable<TData, TValue>({
   columns,
   data,
+  rowCount,
+  pagination,
+  onPaginationChange,
+  sorting,
+  onSortingChange,
+  search,
+  loading = false,
 }: DataTableProps<TData, TValue>) {
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
 
   const table = useReactTable({
     data,
     columns,
     getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    onSortingChange: setSorting,
-
-    getSortedRowModel: getSortedRowModel(),
-    onColumnFiltersChange: setColumnFilters,
-    getFilteredRowModel: getFilteredRowModel(),
+    manualPagination: true,
+    manualSorting: true,
+    rowCount,
+    sortDescFirst: false,
+    maxMultiSortColCount: MAX_SORT_COLUMNS,
+    onPaginationChange,
+    onSortingChange,
     onColumnVisibilityChange: setColumnVisibility,
-
     state: {
+      pagination,
       sorting,
-      columnFilters,
       columnVisibility,
-    },
-    initialState: {
-      pagination: {
-        pageIndex: 0,
-      },
     },
   });
 
-  // Free-text filter on the second data column (the first is usually the id).
-  const dataColumns = table
-    .getAllLeafColumns()
-    .filter((column) => column.id !== "actions");
-  const filterColumn = dataColumns[1] ?? dataColumns[0];
+  const { pageIndex, pageSize } = pagination;
+  const pageCount = Math.max(table.getPageCount(), 1);
+  const firstRow = pageIndex * pageSize + 1;
+  const lastRow = Math.min((pageIndex + 1) * pageSize, rowCount);
 
   return (
     <div className="mx-10 my-2">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center py-4">
+      <div className="flex items-center justify-between gap-4 py-4">
+        {search ? (
           <Input
-            placeholder={`Filter ${filterColumn?.id ?? ""}...`}
-            value={(filterColumn?.getFilterValue() as string) ?? ""}
-            onChange={(event) =>
-              filterColumn?.setFilterValue(event.target.value)
-            }
+            type="search"
+            placeholder={search.placeholder}
+            aria-label={search.placeholder}
+            title={search.hint}
+            value={search.value}
+            onChange={(event) => search.onChange(event.target.value)}
             className="max-w-md md:w-72 w-44"
           />
-        </div>
+        ) : (
+          <div />
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" className="ml-auto">
@@ -128,13 +156,27 @@ export function DataTable<TData, TValue>({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <Table>
+      <Table
+        aria-busy={loading}
+        className={`transition-opacity ${loading ? "opacity-60" : ""}`}
+      >
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
               {headerGroup.headers.map((header) => {
+                const sorted = header.column.getIsSorted();
                 return (
-                  <TableHead key={header.id} className="border">
+                  <TableHead
+                    key={header.id}
+                    className="border"
+                    aria-sort={
+                      sorted === "asc"
+                        ? "ascending"
+                        : sorted === "desc"
+                          ? "descending"
+                          : undefined
+                    }
+                  >
                     {header.isPlaceholder
                       ? null
                       : flexRender(
@@ -164,67 +206,63 @@ export function DataTable<TData, TValue>({
           ) : (
             <TableRow>
               <TableCell colSpan={columns.length} className="h-24 text-center">
-                No results.
+                {search?.value.trim() ? "Nothing matches your search." : "No results."}
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
-      <div className="flex my-5 justify-between items-center">
-        {/* Items Per Page Selection */}
-        <div className="flex items-center space-x-2">
-          <span className="whitespace-nowrap">limit : </span>
+      <div className="flex my-5 justify-between items-center gap-4">
+        <div className="flex items-center gap-2 text-sm text-slate-600">
+          <span className="whitespace-nowrap">Rows per page</span>
           <Select
+            value={String(pageSize)}
             onValueChange={(value) => table.setPageSize(Number(value))}
-            defaultValue={String(table.getState().pagination.pageSize)}
           >
-            <SelectTrigger className="w-20">
-              <SelectValue placeholder="Select" />
+            <SelectTrigger className="w-20" aria-label="Rows per page">
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {[5, 10, 20, 50].map((size) => (
+              {PAGE_SIZES.map((size) => (
                 <SelectItem key={size} value={String(size)}>
                   {size}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          <span className="whitespace-nowrap">
+            {rowCount > 0 ? `${firstRow}–${lastRow} of ${rowCount}` : "0 rows"}
+          </span>
         </div>
-        {/* pagination */}
-        <Pagination className=" flex items-center mx-0">
-          <PaginationContent className="flex justify-between space-x-4 items-center">
+        <Pagination className="mx-0 w-auto">
+          <PaginationContent className="gap-3">
             <PaginationItem>
-              <PaginationPrevious
-                href="#"
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => table.previousPage()}
                 disabled={!table.getCanPreviousPage()}
-              />
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden />
+                Previous
+              </Button>
             </PaginationItem>
-            <PaginationItem className="flex justify-between items-center space-x-2">
-              {Array.from({ length: table.getPageCount() }, (_, index) => (
-                <Button
-                  key={index}
-                  variant={
-                    table.getState().pagination.pageIndex === index
-                      ? "default"
-                      : "outline"
-                  }
-                  size="sm"
-                  onClick={() => table.setPageIndex(index)}
-                >
-                  {index + 1}
-                </Button>
-              ))}
+            <PaginationItem
+              className="text-sm text-slate-600 whitespace-nowrap"
+              aria-live="polite"
+            >
+              Page {pageIndex + 1} of {pageCount}
             </PaginationItem>
-            {/* <PaginationItem>
-            <PaginationEllipsis />
-          </PaginationItem> */}
             <PaginationItem>
-              <PaginationNext
-                href="#"
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => table.nextPage()}
                 disabled={!table.getCanNextPage()}
-              />
+              >
+                Next
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              </Button>
             </PaginationItem>
           </PaginationContent>
         </Pagination>

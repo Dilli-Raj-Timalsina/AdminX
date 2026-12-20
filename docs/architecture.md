@@ -84,13 +84,13 @@ Request data never becomes part of the SQL text:
 
 | Path | Responsibility |
 | --- | --- |
-| `entities/` | Entity definitions, registered in `index.ts`, and the `IEntity` type in `types.ts` |
+| `entities/` | Entity definitions, registered in `index.ts`, the `IEntity` type in `types.ts`, and the rules both apps share, such as which columns a list can sort and search |
 | `backend/src/index.ts` | Startup and shutdown |
 | `backend/src/server.ts` | The Express app: middleware and route mounting |
 | `backend/src/api/crud/helpers/entity-utils.ts` | Primary key helpers and startup checks |
 | `backend/src/api/crud/helpers/generate-table-defination.ts` | DDL for tables and indexes |
 | `backend/src/api/crud/helpers/sync-entity-tables.ts` | Runs the DDL at startup |
-| `backend/src/api/crud/helpers/generate-crud-schema.ts` | Zod schemas for create, update, filters and rows |
+| `backend/src/api/crud/helpers/generate-crud-schema.ts` | Zod schemas for create, update, list queries and rows |
 | `backend/src/api/crud/crud-model.ts` | Groups each entity's schemas, plus the `:id` schema |
 | `backend/src/api/crud/helpers/generate-crud-routes.ts` | Express routes |
 | `backend/src/api/crud/helpers/generate-crud-paths.ts` | OpenAPI paths |
@@ -107,13 +107,13 @@ Request data never becomes part of the SQL text:
 The admin panel is a Next.js App Router app. Its pages are client components that load and save data through the server actions in [`frontend/server/entity/`](../frontend/server/entity/), which call the API with axios at `NEXT_PUBLIC_API_URL`. The browser never calls the API itself.
 
 - `/admin/<table>/create` renders a form from the entity's fields ([`form-builder.tsx`](../frontend/components/admin/form/form-builder.tsx)) and checks it with Zod before sending it.
-- `/admin/<table>/list` renders a data table ([`components/admin/datas/`](../frontend/components/admin/datas/)) with sorting, filtering, column visibility, editing and deleting.
+- `/admin/<table>/list` renders a data table ([`components/admin/datas/`](../frontend/components/admin/datas/)) that loads one page at a time from the API, which also sorts and searches. It has column visibility, editing and deleting.
 - `/admin/entity/manage-entity-defination` shows the registered definitions, and `/admin/create-entity-defination` builds a new definition and copies its code.
 
 ## Known limitations
 
 These are tracked on the [roadmap](../ROADMAP.md):
 
-- List endpoints have no pagination or sorting ([#3](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/3)).
+- List filters match exact values only ([#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36)).
 - Relations aren't created ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)), and changed definitions aren't migrated ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)).
 - There's no authentication ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)).

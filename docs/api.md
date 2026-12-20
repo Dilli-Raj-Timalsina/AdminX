@@ -11,7 +11,7 @@ AI agents can call the same operations as MCP tools, with the same validation: s
 
 | Method | Path | Does | Success status |
 | --- | --- | --- | --- |
-| `GET` | `/api/<table>` | List records, optionally filtered | 200 |
+| `GET` | `/api/<table>` | List records a page at a time, with filters, sorting and search | 200 |
 | `GET` | `/api/<table>/:id` | Get one record | 200 |
 | `POST` | `/api/<table>` | Create a record | 201 |
 | `PATCH` | `/api/<table>/:id` | Update some fields of a record | 200 |
@@ -31,6 +31,9 @@ curl -X POST http://localhost:8080/api/users \
 
 # List active admins
 curl 'http://localhost:8080/api/users?role=admin&is_active=true'
+
+# The second page of 10 users whose name, role or email contains "ada", by name
+curl 'http://localhost:8080/api/users?search=ada&sort=name&page=2&pageSize=10'
 
 # Deactivate a user
 curl -X PATCH http://localhost:8080/api/users/<id> \
@@ -64,18 +67,48 @@ Every response, successful or not, has the same shape:
 | --- | --- |
 | `success` | `true` for 2xx responses |
 | `message` | What happened, or what went wrong |
-| `responseObject` | The record, an array of records, or `null` |
+| `responseObject` | The record, a [page of records](#listing), or `null` |
 | `statusCode` | The HTTP status, repeated |
 
-## Listing and filtering
+## Listing
 
-`GET /api/<table>` returns every row. Query parameters filter by exact column values, combined with AND: `?role=admin&is_active=true`.
+`GET /api/<table>` returns one page of rows, and how many rows match on all pages:
 
-- Parameter names are column names. Unknown names return 400, so a typo can't silently return everything.
-- Values are converted by column type: `true` or `false` for booleans, numbers for numeric columns, and UUIDs and dates are checked.
-- `jsonb` columns can't be filtered.
+```json
+{
+  "success": true,
+  "message": "Records found",
+  "responseObject": {
+    "rows": [
+      { "id": "a0cd72ce-b3a1-40bc-bf76-3e5050b28de3", "name": "Ada Lovelace", "role": "admin", "email": "ada@example.com", "is_active": true }
+    ],
+    "total": 31,
+    "page": 1,
+    "pageSize": 25
+  },
+  "statusCode": 200
+}
+```
 
-Pagination and sorting aren't supported yet ([#3](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/3)).
+The last page is `Math.ceil(total / pageSize)`. A page past it has no rows.
+
+| Parameter | Default | Does |
+| --- | --- | --- |
+| `page` | `1` | The page to return, counting from 1. |
+| `pageSize` | `25` | How many rows a page holds, from 1 to 100. |
+| `sort` | the primary key | Columns to sort by, separated by commas, such as `?sort=-created_at,name`. A leading `-` sorts that column in descending order. Up to 5 columns. |
+| `search` | none | Text that at least one text column (`char`, `varchar` or `text`) must contain, ignoring case, such as `?search=ada`. Up to 200 characters, and an empty value matches every row. Entities without text columns don't accept it. |
+| `<column>` | none | Keep rows whose column equals the value, such as `?role=admin&is_active=true`. |
+
+- Filters and the search combine with AND.
+- Rows are ordered by the sort columns and then by primary key, so consecutive pages neither repeat nor skip rows.
+- Filter names are column names. Unknown names and unknown sort columns return 400, so a typo can't silently return everything.
+- Filter values are converted by column type: `true` or `false` for booleans, numbers for numeric columns, and UUIDs and dates are checked.
+- `jsonb` columns can't be filtered or sorted.
+- A column named `page`, `pageSize`, `sort` or `search` can't be filtered in the query string, because the list parameter of that name takes precedence.
+- The search matches `%` and `_` literally. It uses `ILIKE` on every text column, which reads the whole table. On large tables, filter on indexed columns as well, or add a [trigram index](https://www.postgresql.org/docs/current/pgtrgm.html) to the searched columns.
+
+Filters match exact values only. Operators such as greater than are being discussed in [#36](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/36).
 
 ## Creating, updating and deleting
 
@@ -91,7 +124,7 @@ Entities with [timestamps](entities.md#timestamps) also return `created_at` and 
 
 | Status | When |
 | --- | --- |
-| 400 | The request failed validation, has an unknown filter, isn't valid JSON, or holds a value Postgres rejects |
+| 400 | The request failed validation, has an unknown filter or sort column, isn't valid JSON, or holds a value Postgres rejects |
 | 404 | No record has that id, or the route doesn't exist |
 | 409 | A unique constraint was violated (foreign key violations too, once relations exist) |
 | 413 | The JSON body is larger than 100 kB |
@@ -116,6 +149,8 @@ Some other messages:
 | --- | --- |
 | Duplicate unique value | `Key (email)=(ada@example.com) already exists.` |
 | Unknown filter | `Invalid input: Unrecognized key(s) in object: 'rol'` |
+| Unknown sort column | `Invalid input: sort: Can't sort by "age". Sortable columns: id, name, role, email, is_active` |
+| Page size over 100 | `Invalid input: pageSize: Number must be less than or equal to 100` |
 | Malformed id | `Invalid input: id: Invalid uuid` |
 | Empty `PATCH` body | `Invalid input: Provide at least one field to update` |
 | Unknown route | `Route not found: GET /api/nope` |

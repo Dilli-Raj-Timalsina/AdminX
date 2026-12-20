@@ -1,4 +1,4 @@
-import type { IDbColumnType, IEntity, IEntityField } from "@adminx/entities";
+import { type IDbColumnType, type IEntity, type IEntityField, isSearchable, isSortable } from "@adminx/entities";
 
 import { quoteIdent } from "@/common/utils/sql";
 
@@ -21,6 +21,14 @@ const DATE_TIME_TYPES = new Set<IDbColumnType>(["date", "timestamp", "timestampt
 
 /** The database sets this column's value (see `dbConfig.autoTimestamp`), so clients never send it. */
 export const isAutoTimestamp = (field: EntityField): boolean => field.dbConfig.autoTimestamp !== undefined;
+
+/** The columns a list's `search` looks in: the text columns. The admin panel shares the rule (see isSearchable). */
+export const searchableColumns = (entity: IEntity): string[] =>
+  entity.fields.filter(isSearchable).map((field) => field.dbConfig.columnName);
+
+/** The columns a list can be sorted by: all but jsonb. The admin panel shares the rule (see isSortable). */
+export const sortableColumns = (entity: IEntity): string[] =>
+  entity.fields.filter(isSortable).map((field) => field.dbConfig.columnName);
 
 /** "a User", "an Insight": the indefinite article for an entity name, by its first letter. */
 export const withArticle = (name: string): string => `${/^[aeio]/i.test(name) ? "an" : "a"} ${name}`;

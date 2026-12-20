@@ -6,6 +6,7 @@ import {
   generateCreateSchema,
   generateFilterSchema,
   generateIdSchema,
+  generateListQuerySchema,
   generateUpdateSchema,
   generateWhereSchema,
 } from "../generate-crud-schema";
@@ -102,6 +103,78 @@ describe("generateFilterSchema", () => {
   it("rejects keys that are not filterable columns", () => {
     expect(issues(schema.safeParse({ "1": "1 OR 1=1" }))).toEqual([": Unrecognized key(s) in object: '1'"]);
     expect(schema.safeParse({ metadata: "{}" }).success).toBe(false);
+  });
+});
+
+describe("generateListQuerySchema", () => {
+  const schema = generateListQuerySchema(ProductEntity);
+  const withoutTextColumns = {
+    ...ProductEntity,
+    fields: ProductEntity.fields.filter((field) => !["char", "varchar", "text"].includes(field.dbConfig.type)),
+  };
+
+  it("defaults to the first page of 25 rows", () => {
+    expect(schema.parse({})).toEqual({ page: 1, pageSize: 25 });
+  });
+
+  it("coerces the page parameters and keeps the column filters", () => {
+    expect(schema.parse({ page: "3", pageSize: "100", stock: "3" })).toEqual({ page: 3, pageSize: 100, stock: 3 });
+  });
+
+  it("rejects pages below 1, fractions, and page sizes above 100", () => {
+    expect(schema.safeParse({ page: "0" }).success).toBe(false);
+    expect(schema.safeParse({ page: "two" }).success).toBe(false);
+    expect(schema.safeParse({ page: "1.5" }).success).toBe(false);
+    expect(schema.safeParse({ pageSize: "101" }).success).toBe(false);
+  });
+
+  it("parses sort into keys, descending where a column starts with -", () => {
+    expect(schema.parse({ sort: "-stock, name" }).sort).toEqual([
+      { column: "stock", descending: true },
+      { column: "name" },
+    ]);
+    expect(schema.parse({ sort: "" }).sort).toEqual([]);
+  });
+
+  it("rejects sorting by unknown or jsonb columns, or by too many", () => {
+    expect(issues(schema.safeParse({ sort: "colour" }))).toEqual([
+      'sort: Can\'t sort by "colour". Sortable columns: id, name, sku, warehouse, status, stock, price, is_active, launched_at',
+    ]);
+    expect(schema.safeParse({ sort: "-metadata" }).success).toBe(false);
+    expect(issues(schema.safeParse({ sort: "id,name,sku,warehouse,status,stock" }))).toEqual([
+      "sort: Sort by at most 5 columns",
+    ]);
+  });
+
+  it("trims the search text, ignores an empty one, and rejects a long one", () => {
+    expect(schema.parse({ search: "  desk " }).search).toBe("desk");
+    expect(schema.parse({ search: "   " })).toEqual({ page: 1, pageSize: 25, search: undefined });
+    expect(schema.safeParse({ search: "x".repeat(201) }).success).toBe(false);
+  });
+
+  it("offers search only when the entity has text columns", () => {
+    expect(issues(generateListQuerySchema(withoutTextColumns).safeParse({ search: "desk" }))).toEqual([
+      ": Unrecognized key(s) in object: 'search'",
+    ]);
+  });
+
+  it("reads a column named like a list parameter as the list parameter", () => {
+    const withPageColumn = {
+      ...ProductEntity,
+      fields: [
+        ...ProductEntity.fields,
+        {
+          key: "page",
+          dbConfig: { columnName: "page", type: "integer" as const },
+          inputOptions: { type: "number" as const, label: "Page" },
+        },
+      ],
+    };
+    expect(generateListQuerySchema(withPageColumn).parse({ page: "2" })).toEqual({ page: 2, pageSize: 25 });
+  });
+
+  it("rejects unknown parameters", () => {
+    expect(issues(schema.safeParse({ limit: "10" }))).toEqual([": Unrecognized key(s) in object: 'limit'"]);
   });
 });
 

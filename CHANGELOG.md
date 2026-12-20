@@ -7,10 +7,13 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 ### Added
 
 - `dbConfig.timestamps: true` adds `created_at` and `updated_at` columns. The database fills them in, every update refreshes `updated_at`, and responses include them, but clients can't set them ([#4](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/4)). Fields can also use `dbConfig.autoTimestamp` directly.
+- List endpoints paginate, sort and search on the server: `?page=2&pageSize=50&sort=-created_at,name&search=ada`. Pages hold 25 rows by default and at most 100, and unknown sort columns return 400. The MCP `<table>_list` tools take `sort` and `search` arguments too ([#3](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/3)).
+- The admin panel's tables load one page at a time from the API and sort and search there, so they work on tables of any size. They get a search box, sort direction arrows and page sizes up to 100.
 
 ### Changed
 
 - Entities are defined once, in the new `entities/` workspace package, and the API and the admin panel both import them, so adding an entity takes two edits instead of four ([#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2)). To upgrade, move your definitions from `backend/src/api/crud/entity/` into `entities/`, import `IEntity` from `./types`, register them in `entities/index.ts`, and delete the admin panel's copies in `frontend/lib/store/`.
+- **Breaking:** `GET /api/<table>` returns one page of rows instead of all of them, and its `responseObject` changes from an array of rows to `{ rows, total, page, pageSize }`. To upgrade, read the rows from `responseObject.rows`, and request further pages with `page`. The query parameters `page`, `pageSize`, `sort` and `search` no longer filter columns with those names ([#3](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/3)).
 
 ## [0.1.0] - 2026-12-20
 

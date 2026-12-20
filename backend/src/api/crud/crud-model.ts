@@ -6,7 +6,7 @@ import { getPrimaryKeyField } from "./helpers/entity-utils";
 import {
   generateCreateSchema,
   generateEntitySchema,
-  generateFilterSchema,
+  generateListQuerySchema,
   generateUpdateSchema,
 } from "./helpers/generate-crud-schema";
 
@@ -25,17 +25,31 @@ const idParamSchema = (entity: IEntity): z.ZodTypeAny => {
   }
 };
 
-export const generateCrudModels = (entity: IEntity) => ({
-  // GET responses
-  EntitySchema: generateEntitySchema(entity),
-  // POST /{entity}
-  CreateEntitySchema: generateCreateSchema(entity),
-  // PATCH /{entity}/{id}
-  UpdateEntitySchema: generateUpdateSchema(entity),
-  // GET /{entity}?column=value
-  FilterEntitySchema: generateFilterSchema(entity),
-  // GET, PATCH, DELETE /{entity}/{id}
-  IdParamsSchema: z.object({ id: idParamSchema(entity) }),
-});
+/** The GET list response: one page of rows and the number of rows on all pages. */
+const pageSchema = (rowSchema: z.ZodTypeAny) =>
+  z.object({
+    rows: z.array(rowSchema),
+    total: z.number().int().describe("How many rows match the filters and search, on all pages."),
+    page: z.number().int().describe("The page returned, counting from 1."),
+    pageSize: z.number().int().describe("How many rows a page holds."),
+  });
+
+export const generateCrudModels = (entity: IEntity) => {
+  const EntitySchema = generateEntitySchema(entity);
+  return {
+    // GET /{entity}/{id} and write responses
+    EntitySchema,
+    // GET /{entity} response
+    EntityPageSchema: pageSchema(EntitySchema),
+    // POST /{entity}
+    CreateEntitySchema: generateCreateSchema(entity),
+    // PATCH /{entity}/{id}
+    UpdateEntitySchema: generateUpdateSchema(entity),
+    // GET /{entity}?column=value&page=1&pageSize=25&sort=-column&search=text
+    ListQuerySchema: generateListQuerySchema(entity),
+    // GET, PATCH, DELETE /{entity}/{id}
+    IdParamsSchema: z.object({ id: idParamSchema(entity) }),
+  };
+};
 
 export type EntitySchemaType<T extends z.ZodType> = z.infer<T>;
