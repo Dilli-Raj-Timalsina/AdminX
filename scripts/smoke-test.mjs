@@ -47,7 +47,15 @@ try {
   run("npx", ["adminx", "generate", "docs"]);
   check(existsSync(join(dir, "api-docs/index.html")) && existsSync(join(dir, "api-docs/README.md")), "generate docs writes the site");
 
-  server = spawn("npx", ["adminx", "start", "--port", String(port)], { cwd: dir, env, stdio: ["ignore", "pipe", "inherit"] });
+  // The installed CLI, run by node itself rather than through npx: on Linux, npx doesn't pass SIGTERM on to the
+  // server, which then outlives this script and keeps it from exiting.
+  const installed = join(dir, "node_modules", "adminxjs");
+  const cli = join(installed, JSON.parse(readFileSync(join(installed, "package.json"), "utf8")).bin.adminx);
+  server = spawn(process.execPath, [cli, "start", "--port", String(port)], {
+    cwd: dir,
+    env,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   server.stdout.pipe(process.stdout);
   for (let attempt = 0; ; attempt++) {
     const health = await fetch(`${base}/health-check`).catch(() => undefined);
@@ -93,6 +101,12 @@ try {
   check((await mcp.text()).includes('"products_create"'), "the MCP endpoint lists the entity's tools");
   console.log("\nThe package works when installed.");
 } finally {
-  server?.kill("SIGTERM");
+  if (server && server.exitCode === null && server.signalCode === null) {
+    const exited = new Promise((done) => server.once("exit", done));
+    server.kill("SIGTERM");
+    const timer = setTimeout(() => server.kill("SIGKILL"), 10_000);
+    await exited;
+    clearTimeout(timer);
+  }
   rmSync(dir, { recursive: true, force: true });
 }
