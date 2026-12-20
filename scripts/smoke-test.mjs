@@ -67,6 +67,10 @@ try {
   check(invalid.status === 400, "an invalid POST gets a 400");
   const list = await (await fetch(`${base}/api/products?search=${encodeURIComponent(name)}`)).json();
   check(list.responseObject.total === 1, "GET /api/products finds it");
+  const filtered = await (await fetch(`${base}/api/products?price[gte]=10&category[in]=lighting,furniture`)).json();
+  check(filtered.responseObject.total === 1, "list filters with operators work");
+  const totals = await (await fetch(`${base}/api/products/aggregate?groupBy=category&sum=price`)).json();
+  check(totals.responseObject.groups[0]?.sum?.price === 10, "GET /api/products/aggregate totals it");
 
   const admin = await fetch(`${base}/admin/products/list`);
   check(admin.ok && (await admin.text()).includes('<base href="/admin/"'), "the admin panel serves deep links");
@@ -74,6 +78,8 @@ try {
   check(config.entities[0].dbConfig.tableName === "products", "the admin panel gets the entities");
   const docs = await fetch(`${base}/api-docs/swagger-ui-bundle.js`);
   check(docs.ok, "the API docs serve Swagger UI");
+  const llms = await fetch(`${base}/llms.txt`);
+  check(llms.ok && (await llms.text()).includes("/api/products"), "/llms.txt describes the API");
 
   const mcp = await fetch(`${base}/mcp`, {
     method: "POST",
