@@ -68,6 +68,20 @@ describe("CrudService", () => {
     ]);
   });
 
+  it("matches NULL with a bare null, in jsonb columns too", async () => {
+    const tags = {
+      key: "tags",
+      dbConfig: { columnName: "tags", type: "jsonb" as const, nullable: true },
+      inputOptions: { type: "multi-select" as const, label: "Tags", selectOptions: [{ label: "New", value: "new" }] },
+    };
+    const Tagged = { ...ProductEntity, fields: [...ProductEntity.fields, tags] };
+    await crudService.findAll(Tagged, { filters: { price: null, metadata: null, tags: null } });
+    expect(query).toHaveBeenLastCalledWith(
+      'SELECT * FROM "products" WHERE "price" IS NULL AND "metadata" IS NULL AND "tags" IS NULL ORDER BY "id"',
+      [],
+    );
+  });
+
   it("leaves out operators a column doesn't support, and anything that isn't an operator", async () => {
     await crudService.findAll(ProductEntity, {
       filters: { is_active: { gt: true }, stock: { contains: "3" }, metadata: { eq: {} }, name: { "1=1; --": "x" } },

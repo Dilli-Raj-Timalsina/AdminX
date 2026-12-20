@@ -47,3 +47,17 @@ export const filterOperators = (field: Field): FilterOperator[] => {
  */
 export const defaultFilterOperator = (operators: readonly FilterOperator[]): FilterOperator | undefined =>
   operators.find((operator) => operator === "eq" || operator === "has");
+
+/**
+ * The operator and value that a bare filter value stands for, or undefined if the column has no default operator.
+ * A bare `null` matches NULL in every nullable column: `eq: null` does that, so columns without `eq`, such as jsonb
+ * columns, get `null: true` instead.
+ */
+export const bareFilter = (
+  operators: readonly FilterOperator[],
+  value: unknown,
+): [FilterOperator, unknown] | undefined => {
+  const shorthand = defaultFilterOperator(operators);
+  if (value === null && shorthand !== "eq" && operators.includes("null")) return ["null", true];
+  return shorthand ? [shorthand, value] : undefined;
+};
