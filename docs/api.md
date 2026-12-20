@@ -5,6 +5,8 @@ Each entity gets five endpoints under `/api/<tableName>`. Every request is valid
 - Swagger UI: http://localhost:8080/api-docs
 - OpenAPI document: http://localhost:8080/api-docs/swagger.json
 
+AI agents can call the same operations as MCP tools, with the same validation: see the [MCP guide](mcp.md).
+
 ## Endpoints
 
 | Method | Path | Does | Success status |

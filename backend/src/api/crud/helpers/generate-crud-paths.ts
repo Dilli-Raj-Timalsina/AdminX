@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createApiResponse } from "@/api-docs/open-api-response-builders";
 import type { IEntity } from "@/types/entity";
 import { generateCrudModels } from "../crud-model";
+import { withArticle } from "./entity-utils";
 
 const CrudRegistry = new OpenAPIRegistry();
 
@@ -39,7 +40,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "get",
     path: `${path}/{id}`,
     tags,
-    summary: `Get a ${display.singularName}`,
+    summary: `Get ${withArticle(display.singularName)}`,
     request: { params: IdParamsSchema },
     responses: {
       ...createApiResponse(EntitySchema, display.singularName),
@@ -51,7 +52,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "post",
     path,
     tags,
-    summary: `Create a ${display.singularName}`,
+    summary: `Create ${withArticle(display.singularName)}`,
     request: { body: jsonBody(CreateEntitySchema) },
     responses: {
       ...createApiResponse(EntitySchema, `Created ${display.singularName}`, StatusCodes.CREATED),
@@ -63,7 +64,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "patch",
     path: `${path}/{id}`,
     tags,
-    summary: `Update a ${display.singularName}`,
+    summary: `Update ${withArticle(display.singularName)}`,
     request: { params: IdParamsSchema, body: jsonBody(UpdateEntitySchema) },
     responses: {
       ...createApiResponse(EntitySchema, `Updated ${display.singularName}`),
@@ -75,7 +76,7 @@ const generateCrudPaths = (entity: IEntity) => {
     method: "delete",
     path: `${path}/{id}`,
     tags,
-    summary: `Delete a ${display.singularName}`,
+    summary: `Delete ${withArticle(display.singularName)}`,
     request: { params: IdParamsSchema },
     responses: {
       ...createApiResponse(z.null(), `Deleted ${display.singularName}`),

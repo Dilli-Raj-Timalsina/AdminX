@@ -1,0 +1,215 @@
+import { type Server, request } from "node:http";
+import type { AddressInfo } from "node:net";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { app } from "@/server";
+
+const query = vi.fn();
+vi.mock("@/common/utils/db", () => ({ pool: { query: (...args: unknown[]) => query(...args) } }));
+
+const USER_ID = "9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b";
+const ada = { id: USER_ID, name: "Ada Lovelace", role: "admin", email: "ada@example.com", is_active: true };
+
+type ToolResult = Awaited<ReturnType<Client["callTool"]>>;
+const text = (result: ToolResult) => (result.content as Array<{ type: string; text: string }>)[0].text;
+
+let server: Server;
+let url: URL;
+
+beforeAll(async () => {
+  server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`);
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+beforeEach(() => {
+  query.mockReset();
+  query.mockResolvedValue({ rows: [ada] });
+});
+
+// The default client speaks the 2025 protocol, which today's MCP clients use; the pinned one speaks 2026-07-28.
+describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (protocol) => {
+  let client: Client;
+
+  beforeAll(async () => {
+    client = new Client(
+      { name: "adminx-test", version: "1.0.0" },
+      protocol === "2025" ? {} : { versionNegotiation: { mode: { pin: protocol } } },
+    );
+    await client.connect(new StreamableHTTPClientTransport(url));
+  });
+
+  afterAll(async () => {
+    await client.close();
+  });
+
+  it("negotiates the protocol and introduces the server", () => {
+    if (protocol === "2025") expect(client.getNegotiatedProtocolVersion()).toMatch(/^2025-/);
+    else expect(client.getNegotiatedProtocolVersion()).toBe(protocol);
+    expect(client.getServerVersion()).toMatchObject({ name: "adminx", title: "AdminX" });
+    expect(client.getInstructions()).toContain("describe_entities");
+  });
+
+  it("offers describe_entities and five tools per entity", async () => {
+    const { tools } = await client.listTools();
+    const expected = ["users", "posts", "insights"].flatMap((table) =>
+      ["list", "get", "create", "update", "delete"].map((action) => `${table}_${action}`),
+    );
+    expect(tools.map((tool) => tool.name).sort()).toEqual(["describe_entities", ...expected].sort());
+  });
+
+  it("advertises the entity's validation rules as JSON Schema", async () => {
+    const { tools } = await client.listTools();
+    const create = tools.find((tool) => tool.name === "users_create");
+    expect(create?.inputSchema).toMatchObject({
+      type: "object",
+      required: ["name", "role", "email", "is_active"],
+      additionalProperties: false,
+      properties: {
+        name: { type: "string", minLength: 1, maxLength: 255, description: "Name" },
+        role: { type: "string", enum: ["admin", "user", "guest"] },
+        is_active: { type: "boolean", description: "Active Status" },
+      },
+    });
+    expect(create?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(tools.find((tool) => tool.name === "users_list")?.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tools.find((tool) => tool.name === "users_delete")?.annotations).toMatchObject({ destructiveHint: true });
+  });
+
+  it("creates a record through the entity's rules and parameterized SQL", async () => {
+    const result = await client.callTool({
+      name: "users_create",
+      arguments: { name: "  Ada Lovelace ", role: "admin", email: "ada@example.com", is_active: true },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual(ada);
+    expect(JSON.parse(text(result))).toEqual(ada);
+    expect(query).toHaveBeenCalledWith(
+      'INSERT INTO "users" ("name", "role", "email", "is_active") VALUES ($1, $2, $3, $4) RETURNING *',
+      ["Ada Lovelace", "admin", "ada@example.com", true],
+    );
+  });
+
+  it("returns invalid input as a tool error the model can correct", async () => {
+    const result = await client.callTool({
+      name: "users_create",
+      arguments: { name: "Ada", role: "owner", is_active: true },
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("role: Invalid enum value. Expected 'admin' | 'user' | 'guest', received 'owner'");
+    expect(text(result)).toContain("email: Required");
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("rejects unknown fields instead of dropping them", async () => {
+    const result = await client.callTool({
+      name: "users_create",
+      arguments: { name: "Ada", role: "admin", email: "ada@example.com", is_active: true, isActive: false },
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("Unrecognized key(s) in object: 'isActive'");
+  });
+
+  it("lists one page of rows with typed filters", async () => {
+    query.mockResolvedValue({ rows: [ada, { ...ada, id: "b" }, { ...ada, id: "c" }] });
+    const result = await client.callTool({ name: "users_list", arguments: { where: { is_active: true }, limit: 2 } });
+    expect(query).toHaveBeenCalledWith(
+      'SELECT * FROM "users" WHERE "is_active" = $1 ORDER BY "id" LIMIT $2 OFFSET $3',
+      [true, 3, 0],
+    );
+    expect(result.structuredContent).toEqual({ rows: [ada, { ...ada, id: "b" }], hasMore: true, nextOffset: 2 });
+  });
+
+  it("reports a record that doesn't exist", async () => {
+    query.mockResolvedValue({ rows: [] });
+    const result = await client.callTool({ name: "users_get", arguments: { id: USER_ID } });
+    expect(result).toMatchObject({ isError: true, content: [{ type: "text", text: "Record not found" }] });
+  });
+
+  it("updates only the fields in changes", async () => {
+    const result = await client.callTool({
+      name: "users_update",
+      arguments: { id: USER_ID, changes: { is_active: false } },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(query).toHaveBeenCalledWith('UPDATE "users" SET "is_active" = $1 WHERE "id" = $2 RETURNING *', [
+      false,
+      USER_ID,
+    ]);
+  });
+
+  it("deletes by id", async () => {
+    const result = await client.callTool({ name: "users_delete", arguments: { id: USER_ID } });
+    expect(query).toHaveBeenCalledWith('DELETE FROM "users" WHERE "id" = $1 RETURNING *', [USER_ID]);
+    expect(result.structuredContent).toEqual({ id: USER_ID, deleted: true });
+  });
+
+  it("describes each entity's fields and tools", async () => {
+    const result = await client.callTool({ name: "describe_entities", arguments: {} });
+    const { entities } = result.structuredContent as { entities: Array<Record<string, any>> };
+    const users = entities.find((entity) => entity.table === "users");
+    expect(users).toMatchObject({
+      name: "User",
+      restPath: "/api/users",
+      tools: ["users_list", "users_get", "users_create", "users_update", "users_delete"],
+    });
+    expect(users?.fields[0]).toMatchObject({
+      column: "id",
+      primaryKey: true,
+      generated: true,
+      requiredOnCreate: false,
+    });
+    expect(users?.fields).toContainEqual({
+      column: "role",
+      label: "Role",
+      type: "varchar",
+      requiredOnCreate: true,
+      nullable: false,
+      unique: false,
+      options: ["admin", "user", "guest"],
+    });
+  });
+});
+
+describe("MCP endpoint protection", () => {
+  const initialize = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "adminx-test", version: "1.0.0" } },
+  };
+
+  const post = (headers: Record<string, string>) =>
+    new Promise<number>((resolve, reject) => {
+      const req = request(
+        url,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      req.on("error", reject);
+      req.end(JSON.stringify(initialize));
+    });
+
+  it("refuses requests addressed to another host, which is how DNS rebinding arrives", async () => {
+    expect(await post({ host: "attacker.example" })).toBe(403);
+  });
+
+  it("refuses browser requests from other origins", async () => {
+    expect(await post({ origin: "https://attacker.example" })).toBe(403);
+  });
+
+  it("serves local clients", async () => {
+    expect(await post({ origin: "http://localhost:6274" })).toBe(200);
+  });
+});

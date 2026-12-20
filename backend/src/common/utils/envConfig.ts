@@ -1,5 +1,5 @@
 import dotenv from "dotenv";
-import { cleanEnv, host, num, port, str, testOnly } from "envalid";
+import { bool, cleanEnv, host, num, port, str, testOnly } from "envalid";
 
 dotenv.config();
 
@@ -20,4 +20,8 @@ export const env = cleanEnv(process.env, {
   DB_USERNAME: str({ devDefault: testOnly("postgres") }),
   DB_PASSWORD: str({ devDefault: testOnly("randompassword") }),
   DB_NAME: str({ devDefault: testOnly("crud-test-db") }),
+
+  // MCP endpoint at /mcp, for AI agents
+  MCP_ENABLED: bool({ default: true }),
+  MCP_ALLOWED_HOSTS: str({ default: "localhost,127.0.0.1,[::1]" }), // Hostnames /mcp answers to
 });

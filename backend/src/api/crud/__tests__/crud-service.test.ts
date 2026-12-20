@@ -27,6 +27,19 @@ describe("CrudService", () => {
     expect(query).toHaveBeenCalledWith('SELECT * FROM "products"', []);
   });
 
+  it("matches a null filter with IS NULL", async () => {
+    await crudService.findAll(ProductEntity, { price: null, stock: 3 });
+    expect(query).toHaveBeenCalledWith('SELECT * FROM "products" WHERE "price" IS NULL AND "stock" = $1', [3]);
+  });
+
+  it("orders by primary key when asked for a page", async () => {
+    await crudService.findAll(ProductEntity, { is_active: true }, { limit: 10, offset: 20 });
+    expect(query).toHaveBeenCalledWith(
+      'SELECT * FROM "products" WHERE "is_active" = $1 ORDER BY "id" LIMIT $2 OFFSET $3',
+      [true, 10, 20],
+    );
+  });
+
   it("never updates the primary key", async () => {
     await crudService.update(ProductEntity, "abc", { id: "other", stock: 5 });
     expect(query).toHaveBeenCalledWith('UPDATE "products" SET "stock" = $1 WHERE "id" = $2 RETURNING *', [5, "abc"]);

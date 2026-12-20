@@ -1,6 +1,6 @@
 # AdminX
 
-**Define your data model once. Get Postgres tables, a validated REST API, OpenAPI docs and an admin panel.**
+**Define your data model once. Get Postgres tables, a validated REST API, OpenAPI docs, an admin panel and tools for AI agents.**
 
 [![CI](https://github.com/Dilli-Raj-Timalsina/AdminX/actions/workflows/ci.yml/badge.svg)](https://github.com/Dilli-Raj-Timalsina/AdminX/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -14,6 +14,7 @@ AdminX is an API generator for the Express ecosystem. Describe each entity in Ty
 - serves list, get, create, update and delete endpoints, validated with Zod and backed by parameterized SQL
 - documents every endpoint in OpenAPI, browsable in Swagger UI
 - renders a Next.js admin panel with forms and tables for each entity
+- gives AI agents tools for every entity over [MCP](docs/mcp.md), with the same validation as the API
 
 ![The AdminX admin panel listing users](docs/images/admin-panel.png)
 
@@ -38,6 +39,7 @@ pnpm dev                               # API and admin panel together
 | Admin panel | http://localhost:3000/admin |
 | REST API | http://localhost:8080/api/users |
 | Swagger UI | http://localhost:8080/api-docs |
+| MCP endpoint, for AI agents | http://localhost:8080/mcp |
 | Health check | http://localhost:8080/health-check |
 
 The database uses host port 5433 so it doesn't clash with a Postgres already on 5432. To use your own Postgres, point the `DB_*` variables in `backend/.env` at it ([configuration](docs/configuration.md)).
@@ -110,6 +112,24 @@ Invalid input gets a 400 that names every problem, duplicates of unique values g
 
 Also included: Helmet security headers, CORS, rate limiting, structured logging with pino, and a database-aware health check.
 
+## Use it with AI agents
+
+**Let an agent operate your data.** Every entity gets MCP tools (`products_list`, `products_get`, `products_create`, `products_update`, `products_delete`), plus `describe_entities`. Connect Claude Code, Cursor, VS Code or any MCP client:
+
+```sh
+claude mcp add --transport http adminx http://localhost:8080/mcp
+```
+
+Then ask it to *"list the products that are out of stock"*. Tool calls are validated exactly like API requests, and invalid input comes back as an error the agent can correct. See the [MCP guide](docs/mcp.md).
+
+**Let an agent build your API.** [`AGENTS.md`](AGENTS.md) tells coding agents how this repository works and how to add an entity. In Claude Code, one command does it end to end:
+
+```text
+/add-entity tasks with a title, a status (todo, doing or done) and a due date
+```
+
+The agent writes the definition, registers it in both apps and checks the result. The backend creates the table, the endpoints, the docs, the admin pages and the MCP tools. [AdminX and AI agents](docs/ai.md) explains the direction and what's next.
+
 ## Scripts
 
 Run these from the repository root.
@@ -131,9 +151,12 @@ backend/                        Express API generator
   src/common/constants/         entity-list.ts registers them
   src/api/crud/helpers/         table DDL, Zod schemas, routes and OpenAPI paths
   src/api/crud/crud-service.ts  parameterized SQL for each operation
+  src/api/mcp/                  the MCP server for AI agents
 frontend/                       Next.js admin panel
   lib/store/                    the panel's copy of the entity definitions
 docs/                           documentation
+AGENTS.md                       instructions for AI coding agents
+.claude/skills/add-entity/      the /add-entity skill for Claude Code
 docker-compose.yml              Postgres for local development
 ```
 
@@ -141,12 +164,14 @@ docker-compose.yml              Postgres for local development
 
 - [Entity definitions](docs/entities.md): options, column types, validation, indexes
 - [Generated API](docs/api.md): endpoints, filters, responses, errors
+- [MCP server](docs/mcp.md): connect AI agents, tools, results and security
+- [AdminX and AI agents](docs/ai.md): what agents can do today, principles and roadmap
 - [Configuration](docs/configuration.md): environment variables, ports, database, proxies
 - [Architecture](docs/architecture.md): how the pieces fit together
 
 ## Roadmap
 
-Next up: Next.js 16, Zod 4, integration and browser tests, server-side pagination, relations, migrations and authentication. The [roadmap](ROADMAP.md) lists everything by milestone.
+Next up: Zod 4, integration and browser tests, server-side pagination, relations, migrations and authentication. On the AI side: a JSON Schema for definitions, generating entities from a description, and authenticated MCP. The [roadmap](ROADMAP.md) lists everything by milestone.
 
 ## Contributing
 

@@ -1,0 +1,207 @@
+import { type CallToolResult, McpServer, type ToolAnnotations } from "@modelcontextprotocol/server";
+import { z } from "zod";
+
+import { crudService } from "@/api/crud/crud-service";
+import { getPrimaryKeyField, hasGeneratedPrimaryKey, withArticle } from "@/api/crud/helpers/entity-utils";
+import {
+  generateCreateSchema,
+  generateIdSchema,
+  generateUpdateSchema,
+  generateWhereSchema,
+} from "@/api/crud/helpers/generate-crud-schema";
+import type { ServiceResponse } from "@/common/models/service-response";
+import type { IEntity } from "@/types/entity";
+import { version } from "../../../package.json";
+import { toolSchema } from "./tool-schema";
+
+export const DEFAULT_LIMIT = 50;
+export const MAX_LIMIT = 200;
+
+const ACTIONS = ["list", "get", "create", "update", "delete"] as const;
+
+const INSTRUCTIONS = `AdminX generates a Postgres table, a REST API and an admin panel from each entity definition. These tools read and change the same data, with the same validation as the REST API.
+
+- Call describe_entities first to see every entity, its fields and their rules.
+- Each entity has <table>_list, <table>_get, <table>_create, <table>_update and <table>_delete tools.
+- Field names are column names. Send numbers and booleans as JSON values, and dates as strings.
+- A failed call says which field is wrong and why. Correct the input and call the tool again.`;
+
+const READ_ONLY: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
+
+type Registration = (server: McpServer) => void;
+type Row = Record<string, unknown>;
+
+const success = (data: Row): CallToolResult => {
+  // A JSON round trip sends dates and other driver values the way the REST API does.
+  const structuredContent: Row = JSON.parse(JSON.stringify(data));
+  return { content: [{ type: "text", text: JSON.stringify(structuredContent) }], structuredContent };
+};
+
+// A tool error, not a protocol error, so the model reads the message and can correct its input.
+const failure = (message: string): CallToolResult => ({ content: [{ type: "text", text: message }], isError: true });
+
+const respond = (response: ServiceResponse<any>, toResult: (data: any) => Row): CallToolResult =>
+  response.success ? success(toResult(response.responseObject)) : failure(response.message);
+
+/** What describe_entities reports about an entity: enough to plan calls without reading the source. */
+const describeEntity = (entity: IEntity) => {
+  const primaryKey = getPrimaryKeyField(entity);
+  const { tableName } = entity.dbConfig;
+  const { singularName, pluralName, description } = entity.display;
+  return {
+    name: singularName,
+    pluralName,
+    ...(description && { description }),
+    table: tableName,
+    restPath: `/api/${tableName}`,
+    tools: ACTIONS.map((action) => `${tableName}_${action}`),
+    fields: entity.fields.map((field) => {
+      const { columnName, type, nullable = false, unique = false } = field.dbConfig;
+      const { label, helpText, selectOptions } = field.inputOptions;
+      const isPrimaryKey = field === primaryKey;
+      const generated = isPrimaryKey && hasGeneratedPrimaryKey(field);
+      return {
+        column: columnName,
+        label,
+        type,
+        requiredOnCreate: !nullable && !generated,
+        nullable,
+        unique: unique || isPrimaryKey,
+        ...(isPrimaryKey && { primaryKey: true, generated }),
+        ...(field.inputOptions.type === "select" &&
+          selectOptions?.length && { options: selectOptions.map((option) => option.value) }),
+        ...(helpText && { helpText }),
+      };
+    }),
+  };
+};
+
+const describeEntitiesTool = (entities: IEntity[]): Registration => {
+  const result = { entities: entities.map(describeEntity) };
+  return (server) =>
+    server.registerTool(
+      "describe_entities",
+      {
+        title: "Describe entities",
+        description:
+          "List every entity (table) AdminX serves: its fields, their types and rules, and the tools that manage it. Call this before the other tools.",
+        annotations: READ_ONLY,
+      },
+      async () => success(result),
+    );
+};
+
+/** The five CRUD tools for one entity, named <table>_<action>. Input goes through the REST API's Zod schemas. */
+const entityTools = (entity: IEntity): Registration[] => {
+  const { tableName } = entity.dbConfig;
+  const { singularName, pluralName, description } = entity.display;
+  const about = description ? ` (${description})` : "";
+  const id = generateIdSchema(entity);
+
+  const listInput = toolSchema(
+    z
+      .object({
+        where: generateWhereSchema(entity)
+          .optional()
+          .describe("Keep only rows whose columns equal these values. null matches empty (NULL) values."),
+        limit: z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT).describe("The most rows to return."),
+        offset: z
+          .number()
+          .int()
+          .min(0)
+          .default(0)
+          .describe("How many rows to skip. To get the next page, pass the nextOffset of the previous result."),
+      })
+      .strict(),
+  );
+  const idInput = toolSchema(z.object({ id }).strict());
+  const createInput = toolSchema(generateCreateSchema(entity).strict());
+  const updateInput = toolSchema(
+    z
+      .object({ id, changes: generateUpdateSchema(entity, { strict: true }).describe("Only the fields to change.") })
+      .strict(),
+  );
+
+  return [
+    (server) =>
+      server.registerTool(
+        `${tableName}_list`,
+        {
+          title: `List ${pluralName}`,
+          description: `List ${pluralName}${about}, ordered by primary key. Returns { rows, hasMore }, plus nextOffset when more rows match.`,
+          inputSchema: listInput,
+          annotations: READ_ONLY,
+        },
+        async ({ where, limit, offset }) =>
+          // Ask for one extra row to learn whether another page exists.
+          respond(await crudService.findAll(entity, where ?? {}, { limit: limit + 1, offset }), (rows: Row[]) => {
+            const hasMore = rows.length > limit;
+            return { rows: rows.slice(0, limit), hasMore, ...(hasMore && { nextOffset: offset + limit }) };
+          }),
+      ),
+
+    (server) =>
+      server.registerTool(
+        `${tableName}_get`,
+        {
+          title: `Get ${singularName}`,
+          description: `Get ${withArticle(singularName)} by id.`,
+          inputSchema: idInput,
+          annotations: READ_ONLY,
+        },
+        async ({ id }) => respond(await crudService.findById(entity, id), (row: Row) => row),
+      ),
+
+    (server) =>
+      server.registerTool(
+        `${tableName}_create`,
+        {
+          title: `Create ${singularName}`,
+          description: `Create ${withArticle(singularName)}${about}. Returns the stored record, including values Postgres generates such as the id.`,
+          inputSchema: createInput,
+          annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        },
+        async (data) => respond(await crudService.create(entity, data), (row: Row) => row),
+      ),
+
+    (server) =>
+      server.registerTool(
+        `${tableName}_update`,
+        {
+          title: `Update ${singularName}`,
+          description: `Change ${withArticle(singularName)}: give its id, and only the fields to change in "changes". Returns the updated record.`,
+          inputSchema: updateInput,
+          annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        },
+        async ({ id, changes }) => respond(await crudService.update(entity, id, changes), (row: Row) => row),
+      ),
+
+    (server) =>
+      server.registerTool(
+        `${tableName}_delete`,
+        {
+          title: `Delete ${singularName}`,
+          description: `Delete ${withArticle(singularName)} by id. This can't be undone.`,
+          inputSchema: idInput,
+          annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        },
+        async ({ id }) => respond(await crudService.delete(entity, id), () => ({ id, deleted: true })),
+      ),
+  ];
+};
+
+/**
+ * Returns a factory for the MCP server that exposes these entities. Tool schemas are built once, here;
+ * the factory makes a fresh McpServer for each request, as the stateless HTTP handler expects.
+ */
+export const createMcpServerFactory = (entities: IEntity[]) => {
+  const registrations = [describeEntitiesTool(entities), ...entities.flatMap(entityTools)];
+  return () => {
+    const server = new McpServer(
+      { name: "adminx", title: "AdminX", version, websiteUrl: "https://github.com/Dilli-Raj-Timalsina/AdminX" },
+      { instructions: INSTRUCTIONS },
+    );
+    for (const register of registrations) register(server);
+    return server;
+  };
+};

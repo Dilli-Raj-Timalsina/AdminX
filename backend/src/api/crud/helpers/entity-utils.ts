@@ -16,6 +16,9 @@ export const getPrimaryKeyField = (entity: IEntity): EntityField => {
 export const hasGeneratedPrimaryKey = (field: EntityField): boolean =>
   field.dbConfig.type === "uuid" || field.dbConfig.type === "integer" || field.dbConfig.type === "smallint";
 
+/** "a User", "an Insight": the indefinite article for an entity name, by its first letter. */
+export const withArticle = (name: string): string => `${/^[aeio]/i.test(name) ? "an" : "a"} ${name}`;
+
 /** Index definitions may name fields by key or by column name. */
 export const resolveColumnName = (entity: IEntity, name: string): string => {
   const field = entity.fields.find((f) => f.key === name || f.dbConfig.columnName === name);

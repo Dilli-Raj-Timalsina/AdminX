@@ -2,7 +2,7 @@
 
 ## Backend
 
-The backend reads `backend/.env`. Copy it from [`backend/.env.example`](../backend/.env.example), whose values work with the Compose database. Every variable is required: the backend lists any missing or invalid ones and exits.
+The backend reads `backend/.env`. Copy it from [`backend/.env.example`](../backend/.env.example), whose values work with the Compose database. Every variable without a default is required: the backend lists any missing or invalid ones and exits.
 
 | Variable | Example | Description |
 | --- | --- | --- |
@@ -18,6 +18,8 @@ The backend reads `backend/.env`. Copy it from [`backend/.env.example`](../backe
 | `DB_USERNAME` | `adminx` | Postgres user. |
 | `DB_PASSWORD` | `adminx` | Postgres password. |
 | `DB_NAME` | `adminx` | Database name. |
+| `MCP_ENABLED` | `true` | Serve the [MCP endpoint](mcp.md) at `/mcp`. Defaults to `true`. |
+| `MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Hostnames `/mcp` answers to, comma-separated. Defaults to the localhost names; add any other name the backend is reached under. See [MCP security](mcp.md#security). |
 
 ## Admin panel
 
