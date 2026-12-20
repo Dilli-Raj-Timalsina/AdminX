@@ -1,6 +1,6 @@
 {
   "name": "adminxjs",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Define your data model once. Get Postgres tables, a validated REST API, OpenAPI docs, an admin panel and MCP tools for AI agents, in any Express app.",
   "keywords": [
     "express",
