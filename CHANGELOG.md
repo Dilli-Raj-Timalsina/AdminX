@@ -4,6 +4,10 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed
+
+- In the MCP list and aggregate tools' `where`, a bare `null` matches NULL in JSON (`jsonb`) columns again, as it did in 0.2, such as `{ "details": null }`. 0.3.0 refused it, and needed `{ "details": { "null": true } }`, which still works.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

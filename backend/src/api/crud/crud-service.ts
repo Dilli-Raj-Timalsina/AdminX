@@ -1,4 +1,4 @@
-import { type FilterOperator, type IEntity, defaultFilterOperator, filterOperators } from "@adminx/entities";
+import { type FilterOperator, type IEntity, bareFilter, filterOperators } from "@adminx/entities";
 import { StatusCodes } from "http-status-codes";
 
 import { type FieldErrors, ServiceResponse } from "@/common/models/service-response";
@@ -29,8 +29,8 @@ export type SortKey = { column: string; descending?: boolean };
 export type ListQuery = {
   /**
    * Conditions by column name: an object of operators and values, such as `{ gte: 10, lt: 20 }`, or a bare value for
-   * the column's default operator, as in `{ stock: 3 }` (see filterOperators and defaultFilterOperator). `null` as
-   * the value of `eq` matches NULL, and of `ne` anything else.
+   * the column's default operator, as in `{ stock: 3 }` (see filterOperators and bareFilter). A bare `null`, and
+   * `null` as the value of `eq`, match NULL, and `null` as the value of `ne` matches anything else.
    */
   filters?: Values;
   /** Case-insensitive text that at least one text column must contain. */
@@ -129,8 +129,8 @@ const filterConditions = (entity: IEntity, filters: Values, params: unknown[]): 
     const field = fields.get(column);
     if (!field || filter === undefined) continue;
     const operators = filterOperators(field);
-    const shorthand = defaultFilterOperator(operators);
-    const entries = isOperatorObject(filter) ? Object.entries(filter) : shorthand ? [[shorthand, filter]] : [];
+    const bare = isOperatorObject(filter) ? undefined : bareFilter(operators, filter);
+    const entries = isOperatorObject(filter) ? Object.entries(filter) : bare ? [bare] : [];
     for (const [operator, value] of entries) {
       if (value !== undefined && operators.includes(operator as FilterOperator)) {
         conditions.push(condition(column, operator as FilterOperator, value, params));
