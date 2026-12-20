@@ -1,25 +1,25 @@
 import dotenv from "dotenv";
-import { bool, cleanEnv, host, num, port, str, testOnly } from "envalid";
+import { bool, cleanEnv, host, num, port, str } from "envalid";
 
 dotenv.config();
 
 export const env = cleanEnv(process.env, {
   NODE_ENV: str({
-    devDefault: testOnly("test"),
+    testDefault: "test",
     choices: ["development", "production", "test"],
   }),
-  HOST: host({ devDefault: testOnly("localhost") }),
-  PORT: port({ devDefault: testOnly(3000) }),
-  CORS_ORIGIN: str({ devDefault: testOnly("*") }), // Allow CORS for all origins
-  COMMON_RATE_LIMIT_MAX_REQUESTS: num({ devDefault: testOnly(1000) }),
-  COMMON_RATE_LIMIT_WINDOW_MS: num({ devDefault: testOnly(1000) }),
+  HOST: host({ testDefault: "localhost" }),
+  PORT: port({ testDefault: 3000 }),
+  CORS_ORIGIN: str({ testDefault: "*" }), // Allow CORS for all origins
+  COMMON_RATE_LIMIT_MAX_REQUESTS: num({ testDefault: 1000 }),
+  COMMON_RATE_LIMIT_WINDOW_MS: num({ testDefault: 1000 }),
 
-  DB_TYPE: str({ devDefault: testOnly("postgres") }),
-  DB_HOST: str({ devDefault: testOnly("localhost") }),
-  DB_PORT: num({ devDefault: testOnly(5432) }),
-  DB_USERNAME: str({ devDefault: testOnly("postgres") }),
-  DB_PASSWORD: str({ devDefault: testOnly("randompassword") }),
-  DB_NAME: str({ devDefault: testOnly("crud-test-db") }),
+  DB_TYPE: str({ testDefault: "postgres" }),
+  DB_HOST: str({ testDefault: "localhost" }),
+  DB_PORT: num({ testDefault: 5432 }),
+  DB_USERNAME: str({ testDefault: "postgres" }),
+  DB_PASSWORD: str({ testDefault: "randompassword" }),
+  DB_NAME: str({ testDefault: "crud-test-db" }),
 
   // MCP endpoint at /mcp, for AI agents
   MCP_ENABLED: bool({ default: true }),
