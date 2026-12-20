@@ -1,26 +1,17 @@
 import { useState } from "react";
+import { toast } from "sonner";
+import type { IEntity } from "@adminx/entities";
+
+import { FormBuilder } from "@/components/admin/form/form-builder";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { IEntity } from "@adminx/entities";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { toast } from "sonner";
 import { editEntity } from "@/server/entity/edit-entity";
 
 type EditDialogProps = {
@@ -31,41 +22,17 @@ type EditDialogProps = {
 };
 
 export function EditDialog({ entity, initialData, onSaved }: EditDialogProps) {
-  const [formData, setFormData] = useState(initialData);
-  const [isLoading, setIsLoading] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
-  const handleOpenChange = (open: boolean) => {
-    // Start from the row's current values every time the dialog opens.
-    if (open) setFormData(initialData);
-    setIsDialogOpen(open);
-  };
-
-  const handleChange = (key: string, value: any) => {
-    setFormData((prevData) => ({
-      ...prevData,
-      [key]: value,
-    }));
-  };
-
-  const handleSubmit = async () => {
-    setIsLoading(true);
-    // Only editable fields are sent; the id and other read-only columns can't be changed.
-    const changes = Object.fromEntries(
-      entity.fields
-        .filter((field) => !field.inputOptions.readOnly)
-        .map((field) => [field.dbConfig.columnName, formData[field.dbConfig.columnName]])
-    );
+  const handleSubmit = async (changes: Record<string, unknown>) => {
     const res = await editEntity(initialData.id, entity.dbConfig.tableName, changes);
-    setIsLoading(false);
-
     if (res.error) {
       toast.error(res.error, {
         position: "bottom-right",
         duration: 5000,
         className: "text-red-500",
       });
-      return;
+      return res;
     }
     toast.success("Record updated successfully", {
       position: "bottom-right",
@@ -74,86 +41,35 @@ export function EditDialog({ entity, initialData, onSaved }: EditDialogProps) {
     });
     setIsDialogOpen(false);
     onSaved?.();
+    return res;
+  };
+
+  const handleUnchanged = () => {
+    toast.info("Nothing changed", { position: "bottom-right", duration: 3000 });
+    setIsDialogOpen(false);
   };
 
   return (
-    <Dialog open={isDialogOpen} onOpenChange={handleOpenChange}>
+    <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
       <DialogTrigger asChild>
         <Button variant="outline">Edit</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit {entity.display.singularName}</DialogTitle>
           <DialogDescription>
             Update the fields below, then save your changes.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 py-4">
-          {entity.fields.map((field) => {
-            const fieldValue = formData[field.dbConfig.columnName] ?? "";
-
-            return (
-              <div
-                key={field.dbConfig.columnName}
-                className="grid grid-cols-4 w-full items-center gap-4"
-              >
-                <Label
-                  htmlFor={field.dbConfig.columnName}
-                  className="text-right"
-                >
-                  {field.inputOptions.label}
-                </Label>
-                {field.inputOptions.type === "checkbox" ? (
-                  <Checkbox
-                    id={field.dbConfig.columnName}
-                    checked={!!fieldValue}
-                    onCheckedChange={(checked) => {
-                      handleChange(field.dbConfig.columnName, checked === true);
-                    }}
-                    disabled={field.inputOptions.readOnly}
-                  />
-                ) : field.inputOptions.type === "select" ? (
-                  <Select
-                    value={fieldValue}
-                    onValueChange={(value) => {
-                      handleChange(field.dbConfig.columnName, value);
-                    }}
-                    disabled={field.inputOptions.readOnly}
-                  >
-                    <SelectTrigger className="col-span-3">
-                      <SelectValue
-                        placeholder={field.inputOptions.placeholder}
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {field.inputOptions.selectOptions?.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input
-                    id={field.dbConfig.columnName}
-                    value={fieldValue}
-                    onChange={(e) =>
-                      handleChange(field.dbConfig.columnName, e.target.value)
-                    }
-                    placeholder={field.inputOptions.placeholder}
-                    disabled={field.inputOptions.readOnly}
-                    className="col-span-3"
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-        <DialogFooter>
-          <Button type="button" onClick={handleSubmit} isLoading={isLoading}>
-            Save changes
-          </Button>
-        </DialogFooter>
+        {/* The dialog's content mounts each time it opens, so the form starts from the row's current values. */}
+        <FormBuilder
+          entity={entity}
+          mode="edit"
+          initialData={initialData}
+          onSubmit={handleSubmit}
+          onUnchanged={handleUnchanged}
+          submitLabel="Save changes"
+        />
       </DialogContent>
     </Dialog>
   );

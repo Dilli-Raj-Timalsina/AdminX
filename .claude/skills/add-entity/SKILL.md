@@ -30,10 +30,11 @@ Infer what the domain obviously needs, and no more:
 | a price, amount or rate | `float`, with a `validate` that rejects negative values |
 | a count or quantity | `integer`, with a `validate` that rejects negative values |
 | a status, type or category with known values | `varchar` with a `select` input and `selectOptions` |
+| tags, formats or other choices where several apply | `jsonb` with a `multi-select` input and `selectOptions` |
 | a flag such as active or published | `boolean` with a `checkbox` input |
 | a description, body or notes | `text` with a `textarea` input, `nullable: true` unless it's essential |
 | a date or time | `date`, or `timestamptz` for a moment in time, `nullable: true` unless it's essential |
-| another entity, such as an author | a `uuid` column named `<entity>_id` with a `text` input; relations aren't implemented yet |
+| another entity, such as an author | a `uuid` column named `<entity>_id` with a `uuid` input; relations aren't implemented yet |
 
 When the request is ambiguous, for example about which values a status takes, choose sensible defaults and list them in your report instead of stopping. Ask first only when a wrong guess would destroy data, such as changing a table that already holds rows.
 
@@ -65,4 +66,3 @@ Tell the user:
 - the endpoints under `/api/<table>`, Swagger UI at http://localhost:8080/api-docs, and the admin pages at http://localhost:3000/admin/<table>/list
 - the MCP tools: `<table>_list`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`
 - the assumptions you made about fields and allowed values
-- that the admin create form can't render number, date or JSON inputs yet ([#10](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/10)), if the entity has any; such records can still be created through the API or the MCP tools

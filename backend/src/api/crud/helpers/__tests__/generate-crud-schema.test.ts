@@ -1,9 +1,12 @@
+import type { IEntity } from "@adminx/entities";
 import { describe, expect, it } from "vitest";
 
 import { ProductEntity, validProduct } from "../../__tests__/fixtures";
+import { assertValidEntities } from "../entity-utils";
 import {
   describeField,
   generateCreateSchema,
+  generateEntitySchema,
   generateFilterSchema,
   generateIdSchema,
   generateListQuerySchema,
@@ -62,6 +65,95 @@ describe("generateCreateSchema", () => {
 
   it("serialises jsonb values to JSON text", () => {
     expect(schema.parse({ ...validProduct, metadata: [1, { a: 2 }] }).metadata).toBe('[1,{"a":2}]');
+  });
+
+  it("gives saveOptions.validate the parsed jsonb value, not JSON text", () => {
+    const listOnly: IEntity = {
+      ...ProductEntity,
+      fields: ProductEntity.fields.map((field) =>
+        field.key === "metadata"
+          ? {
+              ...field,
+              saveOptions: { validate: (value) => (Array.isArray(value) ? undefined : { error: "Not a list" }) },
+            }
+          : field,
+      ),
+    };
+    const listSchema = generateCreateSchema(listOnly);
+    expect(listSchema.parse({ ...validProduct, metadata: [1] }).metadata).toBe("[1]");
+    expect(issues(listSchema.safeParse({ ...validProduct, metadata: { a: 1 } }))).toEqual(["metadata: Not a list"]);
+  });
+});
+
+describe("multi-select fields", () => {
+  const withFormats = (required?: boolean): IEntity => ({
+    ...ProductEntity,
+    fields: [
+      ...ProductEntity.fields,
+      {
+        key: "formats",
+        dbConfig: { columnName: "formats", type: "jsonb" },
+        inputOptions: {
+          type: "multi-select",
+          label: "Formats",
+          required,
+          selectOptions: [
+            { label: "Hardcover", value: "hardcover" },
+            { label: "E-book", value: "ebook" },
+          ],
+        },
+      },
+    ],
+  });
+  const schema = generateCreateSchema(withFormats());
+
+  it("takes a list of the options, keeps each once, and stores it as JSON text", () => {
+    const parse = (formats: unknown) => schema.parse({ ...validProduct, formats }).formats;
+    expect(parse(["ebook", "hardcover", "ebook"])).toBe('["ebook","hardcover"]');
+    expect(parse([])).toBe("[]");
+  });
+
+  it("rejects values that aren't options, and anything but a list", () => {
+    expect(issues(schema.safeParse({ ...validProduct, formats: ["vinyl"] }))[0]).toMatch(
+      /^formats\.0: Invalid enum value/,
+    );
+    expect(issues(schema.safeParse({ ...validProduct, formats: '["ebook"]' }))).toEqual([
+      "formats: Expected array, received string",
+    ]);
+    expect(issues(schema.safeParse(validProduct))).toEqual(["formats: Required"]);
+  });
+
+  it("needs at least one option when the field is required", () => {
+    const required = generateCreateSchema(withFormats(true));
+    expect(issues(required.safeParse({ ...validProduct, formats: [] }))).toEqual([
+      "formats: Choose at least one option",
+    ]);
+    expect(required.safeParse({ ...validProduct, formats: ["ebook"] }).success).toBe(true);
+  });
+
+  it("is refused at boot without a jsonb column and options", () => {
+    const [formats] = withFormats().fields.slice(-1);
+    const broken = (field: typeof formats): IEntity => ({ ...ProductEntity, fields: [...ProductEntity.fields, field] });
+    const message = 'uses a multi-select input on "formats", which needs a jsonb column and selectOptions';
+    expect(() =>
+      assertValidEntities([broken({ ...formats, dbConfig: { columnName: "formats", type: "text" } })]),
+    ).toThrow(message);
+    expect(() =>
+      assertValidEntities([broken({ ...formats, inputOptions: { ...formats.inputOptions, selectOptions: [] } })]),
+    ).toThrow(message);
+    expect(() => assertValidEntities([withFormats()])).not.toThrow();
+  });
+
+  it("describes the value as a list of the options, not any JSON", () => {
+    const [formats] = withFormats().fields.slice(-1);
+    expect(describeField(formats)).toBe("Formats: A list of the options, each at most once.");
+  });
+
+  it("documents the stored value as a list of the options", () => {
+    const { formats } = generateEntitySchema(withFormats()).shape;
+    expect(formats.safeParse(["ebook"]).success).toBe(true);
+    expect(formats.safeParse(["vinyl"]).success).toBe(false);
+    expect(formats.safeParse("ebook").success).toBe(false);
   });
 });
 

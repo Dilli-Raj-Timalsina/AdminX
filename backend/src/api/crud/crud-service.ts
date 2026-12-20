@@ -1,7 +1,7 @@
 import type { IEntity } from "@adminx/entities";
 import { StatusCodes } from "http-status-codes";
 
-import { ServiceResponse } from "@/common/models/service-response";
+import { type FieldErrors, ServiceResponse } from "@/common/models/service-response";
 import { pool } from "@/common/utils/db";
 import { env } from "@/common/utils/envConfig";
 import { logger } from "@/common/utils/logger";
@@ -9,7 +9,7 @@ import { escapeLike, quoteIdent } from "@/common/utils/sql";
 import { getPrimaryKeyField, isAutoTimestamp, searchableColumns, sortableColumns } from "./helpers/entity-utils";
 
 type Values = Record<string, unknown>;
-type PgError = Error & { code?: string; detail?: string };
+type PgError = Error & { code?: string; detail?: string; column?: string };
 
 /** Sort by a column, ascending unless `descending`. */
 export type SortKey = { column: string; descending?: boolean };
@@ -85,13 +85,35 @@ const orderClause = (entity: IEntity, sort: SortKey[] = []): string => {
 
 const notFound = () => ServiceResponse.failure("Record not found", null, StatusCodes.NOT_FOUND);
 
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * The body properties a Postgres error is about, so clients can show it on those inputs: the columns of a unique
+ * violation's key, as in `Key (sku, warehouse)=(D-1, A) already exists.`, or the error's own column.
+ */
+const errorsFor = ({ code, detail, column }: PgError, message: string): FieldErrors | null => {
+  const columns =
+    code === "23505"
+      ? (detail
+          ?.match(/^Key \(([^)]*)\)=/)?.[1]
+          .split(",")
+          .map((name) => name.trim()) ?? [])
+      : column
+        ? [column]
+        : [];
+  const named = columns.filter((name) => IDENTIFIER.test(name));
+  return named.length ? { errors: named.map((name) => ({ in: "body", path: [name], message })) } : null;
+};
+
 const toFailure = (operation: string, error: unknown) => {
-  const { code, detail, message } = error as PgError;
+  const pgError = error as PgError;
+  const { code, detail, message } = pgError;
   if (code && CONFLICT_CODES.has(code)) {
-    return ServiceResponse.failure(detail ?? message, null, StatusCodes.CONFLICT);
+    const text = detail ?? message;
+    return ServiceResponse.failure(text, errorsFor(pgError, text), StatusCodes.CONFLICT);
   }
   if (code && BAD_INPUT_CODES.has(code)) {
-    return ServiceResponse.failure(message, null, StatusCodes.BAD_REQUEST);
+    return ServiceResponse.failure(message, errorsFor(pgError, message), StatusCodes.BAD_REQUEST);
   }
   logger.error({ err: error }, `${operation} failed`);
   return ServiceResponse.failure(

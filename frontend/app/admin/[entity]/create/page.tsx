@@ -11,7 +11,7 @@ export default function CreatePage() {
   const entity = entityList.find((e) => e.dbConfig.tableName === tableName);
   const router = useRouter();
 
-  const handleSubmit = async (data: Record<string, any>) => {
+  const handleSubmit = async (data: Record<string, unknown>) => {
     const res = await createEntity(tableName, data);
     if (res.error) {
       toast.error(res.error, {
@@ -19,7 +19,7 @@ export default function CreatePage() {
         duration: 5000,
         className: "text-red-500",
       });
-      return;
+      return res;
     }
     toast.success("Record created successfully", {
       position: "bottom-right",
@@ -27,6 +27,7 @@ export default function CreatePage() {
       className: "text-blue-500",
     });
     router.push(`/admin/${tableName}/list`);
+    return res;
   };
 
   if (!entity) {
@@ -41,7 +42,7 @@ export default function CreatePage() {
         </h1>
       </div>
       <div className="rounded-md border p-4 max-w-lg">
-        <FormBuilder entity={entity} handleSubmit={handleSubmit} />
+        <FormBuilder entity={entity} onSubmit={handleSubmit} />
       </div>
     </div>
   );

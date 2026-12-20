@@ -66,4 +66,47 @@ describe("GET /api/<table>", () => {
     expect(body.message).toBe(`Invalid input: ${reason}`);
     expect(query).not.toHaveBeenCalled();
   });
+
+  it("lists each problem in responseObject.errors, with the request part and property it's about", async () => {
+    const { body } = await get("/api/users?page=0&limit=10");
+    expect(body.responseObject.errors).toEqual([
+      { in: "query", path: ["page"], message: "Number must be greater than or equal to 1" },
+      { in: "query", path: [], message: "Unrecognized key(s) in object: 'limit'" },
+    ]);
+  });
+});
+
+describe("POST /api/<table>", () => {
+  const post = async (path: string, data: unknown) => {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const user = { name: "Ada Lovelace", role: "admin", email: "ada@example.com", is_active: true };
+
+  it("names each invalid input, so a form can show the message next to it", async () => {
+    const { status, body } = await post("/api/users", { ...user, name: "A", role: "owner" });
+    expect(status).toBe(400);
+    expect(body.message).toMatch(/^Invalid input: name: Name too short; role: Invalid enum value/);
+    expect(body.responseObject.errors).toEqual([
+      { in: "body", path: ["name"], message: "Name too short" },
+      { in: "body", path: ["role"], message: expect.stringMatching(/^Invalid enum value/) },
+    ]);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("names the column of a duplicate value", async () => {
+    const detail = "Key (email)=(ada@example.com) already exists.";
+    query.mockRejectedValueOnce(Object.assign(new Error("duplicate key value"), { code: "23505", detail }));
+    const { status, body } = await post("/api/users", user);
+    expect(status).toBe(409);
+    expect(body).toMatchObject({
+      success: false,
+      message: detail,
+      responseObject: { errors: [{ in: "body", path: ["email"], message: detail }] },
+    });
+  });
 });

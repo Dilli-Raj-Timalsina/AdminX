@@ -100,13 +100,14 @@ Request data never becomes part of the SQL text:
 | `backend/src/common/` | Environment config, logger, database pool, SQL helpers, middleware |
 | `frontend/app/admin/` | Admin pages: dashboard, create and list pages per entity, entity viewer and designer |
 | `frontend/server/entity/` | Server actions that call the API |
-| `frontend/components/admin/` | The form builder and the data table |
+| `frontend/components/admin/` | The form builder, its inputs and the data table |
+| `frontend/lib/entity-form.ts` | A form's starting values and its Zod schema, from an entity's fields |
 
 ## Admin panel
 
 The admin panel is a Next.js App Router app. Its pages are client components that load and save data through the server actions in [`frontend/server/entity/`](../frontend/server/entity/), which call the API with axios at `NEXT_PUBLIC_API_URL`. The browser never calls the API itself.
 
-- `/admin/<table>/create` renders a form from the entity's fields ([`form-builder.tsx`](../frontend/components/admin/form/form-builder.tsx)) and checks it with Zod before sending it.
+- `/admin/<table>/create`, and the edit dialog on the list page, render a form from the entity's fields ([`form-builder.tsx`](../frontend/components/admin/form/form-builder.tsx)), with an input for each `inputOptions.type` ([`field-input.tsx`](../frontend/components/admin/form/field-input.tsx)). [`lib/entity-form.ts`](../frontend/lib/entity-form.ts) builds a Zod schema from the same definition, which checks each value by column type, `required`, `nullable` and `saveOptions.validate`, and turns the inputs' text into the values the API takes. An edit sends only the fields that changed. When the API names inputs in `responseObject.errors`, the form shows each message on its input.
 - `/admin/<table>/list` renders a data table ([`components/admin/datas/`](../frontend/components/admin/datas/)) that loads one page at a time from the API, which also sorts and searches. It has column visibility, editing and deleting.
 - `/admin/entity/manage-entity-defination` shows the registered definitions, and `/admin/create-entity-defination` builds a new definition and copies its code.
 

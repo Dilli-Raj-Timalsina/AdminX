@@ -9,11 +9,24 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - `dbConfig.timestamps: true` adds `created_at` and `updated_at` columns. The database fills them in, every update refreshes `updated_at`, and responses include them, but clients can't set them ([#4](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/4)). Fields can also use `dbConfig.autoTimestamp` directly.
 - List endpoints paginate, sort and search on the server: `?page=2&pageSize=50&sort=-created_at,name&search=ada`. Pages hold 25 rows by default and at most 100, and unknown sort columns return 400. The MCP `<table>_list` tools take `sort` and `search` arguments too ([#3](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/3)).
 - The admin panel's tables load one page at a time from the API and sort and search there, so they work on tables of any size. They get a search box, sort direction arrows and page sizes up to 100.
+- The admin panel's create form and edit dialog have an input for every field type: numbers, dates and date-times, JSON, UUIDs and multi-selects, as well as text, textareas, checkboxes and selects. They check each value against the entity's rules, including `saveOptions.validate`, before sending it, and show the API's message about an input, such as a duplicate value, on that input ([#10](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/10)).
+- `multi-select` fields store any number of their `selectOptions` values as a JSON array in a `jsonb` column. The REST API, the OpenAPI document and the MCP tools take them as arrays of the listed values.
+- 400 and 409 responses list the inputs at fault in `responseObject.errors`, each with the request part, the property and a message.
+- A `books` example entity that uses every kind of field.
 
 ### Changed
 
 - Entities are defined once, in the new `entities/` workspace package, and the API and the admin panel both import them, so adding an entity takes two edits instead of four ([#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2)). To upgrade, move your definitions from `backend/src/api/crud/entity/` into `entities/`, import `IEntity` from `./types`, register them in `entities/index.ts`, and delete the admin panel's copies in `frontend/lib/store/`.
+- Admin tables show dates and times in the reader's locale, and the labels of select and multi-select values instead of the stored values.
+- The admin panel's edit dialog sends only the fields that changed.
+- The backend refuses to start if a `multi-select` field's column isn't `jsonb` or it has no `selectOptions`.
 - **Breaking:** `GET /api/<table>` returns one page of rows instead of all of them, and its `responseObject` changes from an array of rows to `{ rows, total, page, pageSize }`. To upgrade, read the rows from `responseObject.rows`, and request further pages with `page`. The query parameters `page`, `pageSize`, `sort` and `search` no longer filter columns with those names ([#3](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/3)).
+
+### Fixed
+
+- `date` columns are returned as `YYYY-MM-DD` text. They were returned as midnight in the server's time zone, which is the previous day in UTC when the server is ahead of UTC.
+- `saveOptions.validate` and `saveOptions.transform` get `jsonb` values as parsed JSON instead of JSON text.
+- Double-clicking Save in an admin form no longer saves twice.
 
 ## [0.1.0] - 2026-12-20
 

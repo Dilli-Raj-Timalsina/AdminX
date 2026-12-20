@@ -81,6 +81,15 @@ export default function EntityGeneratorForm() {
         newErrors[`field-${index}-selectOptions`] =
           "Select options are required for select fields";
       }
+
+      // A multi-select keeps a JSON array of the chosen values, and the API refuses to start otherwise.
+      if (
+        field.inputOptions.type === "multi-select" &&
+        field.dbConfig.type !== "jsonb"
+      ) {
+        newErrors[`field-${index}-inputType`] =
+          "A multi-select needs the JSONB DB type, because it stores a list";
+      }
     });
 
     // Validate each relation's required properties
@@ -517,7 +526,10 @@ export const ${
                           updateField(index, updatedField);
                         }}
                       >
-                        <SelectTrigger className="col-span-3">
+                        <SelectTrigger
+                          id={`field-${index}-type`}
+                          className="col-span-3"
+                        >
                           <SelectValue placeholder="Select DB Type" />
                         </SelectTrigger>
                         <SelectContent>
@@ -561,9 +573,23 @@ export const ${
                           updateField(index, updatedField);
                         }}
                       >
-                        <SelectTrigger className="col-span-3">
-                          <SelectValue placeholder="Select Input Type" />
-                        </SelectTrigger>
+                        <div className="col-span-3">
+                          <SelectTrigger
+                            id={`field-${index}-inputType`}
+                            className={
+                              errors[`field-${index}-inputType`]
+                                ? "border-red-500"
+                                : ""
+                            }
+                          >
+                            <SelectValue placeholder="Select Input Type" />
+                          </SelectTrigger>
+                          {errors[`field-${index}-inputType`] && (
+                            <p className="text-red-500 text-sm mt-1">
+                              {errors[`field-${index}-inputType`]}
+                            </p>
+                          )}
+                        </div>
                         <SelectContent>
                           <SelectItem value="text">Text</SelectItem>
                           <SelectItem value="textarea">Textarea</SelectItem>
@@ -574,6 +600,8 @@ export const ${
                           </SelectItem>
                           <SelectItem value="number">Number</SelectItem>
                           <SelectItem value="date">Date</SelectItem>
+                          <SelectItem value="json">JSON</SelectItem>
+                          <SelectItem value="uuid">UUID</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>

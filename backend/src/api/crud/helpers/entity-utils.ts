@@ -22,6 +22,9 @@ const DATE_TIME_TYPES = new Set<IDbColumnType>(["date", "timestamp", "timestampt
 /** The database sets this column's value (see `dbConfig.autoTimestamp`), so clients never send it. */
 export const isAutoTimestamp = (field: EntityField): boolean => field.dbConfig.autoTimestamp !== undefined;
 
+/** A multi-select keeps the chosen option values as a JSON array, in a jsonb column (checked at boot). */
+export const isMultiSelect = (field: EntityField): boolean => field.inputOptions.type === "multi-select";
+
 /** The columns a list's `search` looks in: the text columns. The admin panel shares the rule (see isSearchable). */
 export const searchableColumns = (entity: IEntity): string[] =>
   entity.fields.filter(isSearchable).map((field) => field.dbConfig.columnName);
@@ -67,6 +70,11 @@ export const assertValidEntities = (entities: IEntity[]): void => {
       if (isAutoTimestamp(field) && !DATE_TIME_TYPES.has(field.dbConfig.type)) {
         throw new Error(
           `Entity "${entity.key}" sets autoTimestamp on "${columnName}", which needs a date, timestamp or timestamptz column`,
+        );
+      }
+      if (isMultiSelect(field) && (field.dbConfig.type !== "jsonb" || !field.inputOptions.selectOptions?.length)) {
+        throw new Error(
+          `Entity "${entity.key}" uses a multi-select input on "${columnName}", which needs a jsonb column and selectOptions`,
         );
       }
     }

@@ -67,7 +67,7 @@ Every response, successful or not, has the same shape:
 | --- | --- |
 | `success` | `true` for 2xx responses |
 | `message` | What happened, or what went wrong |
-| `responseObject` | The record, a [page of records](#listing), or `null` |
+| `responseObject` | The record, a [page of records](#listing), the [inputs at fault](#errors), or `null` |
 | `statusCode` | The HTTP status, repeated |
 
 ## Listing
@@ -118,6 +118,8 @@ Filters match exact values only. Operators such as greater than are being discus
 
 Entities with [timestamps](entities.md#timestamps) also return `created_at` and `updated_at`. The database sets them, so request bodies can't: `POST` and `PATCH` drop them like any other unknown property.
 
+A `date` column comes back as `YYYY-MM-DD` text, such as `"2019-09-13"`, the same calendar day whatever the server's time zone. A `timestamptz` column comes back as an ISO 8601 date-time in UTC, such as `"2026-12-20T06:45:00.000Z"`.
+
 [entities.md](entities.md#column-types) lists what each column type accepts.
 
 ## Errors
@@ -132,16 +134,29 @@ Entities with [timestamps](entities.md#timestamps) also return `created_at` and 
 | 500 | Something unexpected failed. In production the message is generic. |
 | 503 | Only from `/health-check`: the database is unreachable |
 
-Error messages say what to fix:
+Error messages say what to fix. A 400 or 409 also lists the inputs at fault in `responseObject.errors`, so a client can show each message next to its input:
 
 ```json
 {
   "success": false,
   "message": "Invalid input: role: Invalid enum value. Expected 'admin' | 'user' | 'guest', received 'owner'; email: Required",
-  "responseObject": null,
+  "responseObject": {
+    "errors": [
+      { "in": "body", "path": ["role"], "message": "Invalid enum value. Expected 'admin' | 'user' | 'guest', received 'owner'" },
+      { "in": "body", "path": ["email"], "message": "Required" }
+    ]
+  },
   "statusCode": 400
 }
 ```
+
+| Property | Contents |
+| --- | --- |
+| `in` | The part of the request: `body`, `query` or `params` |
+| `path` | The property, such as `["email"]`, or `["formats", 1]` for an item of a list. Empty when the problem is the whole part, such as an unknown query parameter. |
+| `message` | What's wrong with it |
+
+A duplicate value returns 409 with one item for each column of the unique constraint, and a value Postgres rejects returns 400 with its column, when Postgres names one. When an error isn't about particular inputs, `responseObject` is `null`.
 
 Some other messages:
 
