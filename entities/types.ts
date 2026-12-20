@@ -42,6 +42,12 @@ export interface IEntityField<
     nullable?: boolean;
     unique?: boolean;
     indexed?: boolean;
+    /**
+     * The database fills this column with the current time, and clients can't set it: "create" when the
+     * row is inserted, "update" on insert and on every update. Needs a date or time column type.
+     * `dbConfig.timestamps` on the entity adds both kinds for you.
+     */
+    autoTimestamp?: "create" | "update";
   };
 
   // How input for this field is shown in the Admin Client
@@ -103,6 +109,9 @@ export interface IEntity {
       fields: Array<string>;
       unique: boolean;
     }>;
+
+    /** Add created_at and updated_at columns, which record when each row was created and last changed. */
+    timestamps?: boolean;
   };
 
   // How this entity is shown in the Admin Client

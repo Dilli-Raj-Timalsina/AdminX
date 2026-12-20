@@ -53,7 +53,7 @@ import type { IEntity } from "./types";
 
 export const ProductEntity: IEntity = {
   key: "products",
-  dbConfig: { tableName: "products" },
+  dbConfig: { tableName: "products", timestamps: true }, // adds created_at and updated_at
   display: { singularName: "Product", pluralName: "Products" },
   fields: [
     {

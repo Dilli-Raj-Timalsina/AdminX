@@ -3,7 +3,12 @@ import { type CallToolResult, McpServer, type ToolAnnotations } from "@modelcont
 import { z } from "zod";
 
 import { crudService } from "@/api/crud/crud-service";
-import { getPrimaryKeyField, hasGeneratedPrimaryKey, withArticle } from "@/api/crud/helpers/entity-utils";
+import {
+  getPrimaryKeyField,
+  hasGeneratedPrimaryKey,
+  isAutoTimestamp,
+  withArticle,
+} from "@/api/crud/helpers/entity-utils";
 import {
   generateCreateSchema,
   generateIdSchema,
@@ -44,7 +49,7 @@ const respond = (response: ServiceResponse<any>, toResult: (data: any) => Row): 
   response.success ? success(toResult(response.responseObject)) : failure(response.message);
 
 /** What describe_entities reports about an entity: enough to plan calls without reading the source. */
-const describeEntity = (entity: IEntity) => {
+export const describeEntity = (entity: IEntity) => {
   const primaryKey = getPrimaryKeyField(entity);
   const { tableName } = entity.dbConfig;
   const { singularName, pluralName, description } = entity.display;
@@ -59,7 +64,8 @@ const describeEntity = (entity: IEntity) => {
       const { columnName, type, nullable = false, unique = false } = field.dbConfig;
       const { label, helpText, selectOptions } = field.inputOptions;
       const isPrimaryKey = field === primaryKey;
-      const generated = isPrimaryKey && hasGeneratedPrimaryKey(field);
+      // Postgres fills in generated primary keys and auto timestamps; clients can't set the timestamps at all.
+      const generated = isPrimaryKey ? hasGeneratedPrimaryKey(field) : isAutoTimestamp(field);
       return {
         column: columnName,
         label,
@@ -67,7 +73,8 @@ const describeEntity = (entity: IEntity) => {
         requiredOnCreate: !nullable && !generated,
         nullable,
         unique: unique || isPrimaryKey,
-        ...(isPrimaryKey && { primaryKey: true, generated }),
+        ...(isPrimaryKey && { primaryKey: true }),
+        ...((isPrimaryKey || generated) && { generated }),
         ...(field.inputOptions.type === "select" &&
           selectOptions?.length && { options: selectOptions.map((option) => option.value) }),
         ...(helpText && { helpText }),

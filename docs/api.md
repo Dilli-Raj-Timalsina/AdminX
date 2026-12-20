@@ -83,6 +83,8 @@ Pagination and sorting aren't supported yet ([#3](https://github.com/Dilli-Raj-T
 - **`PATCH`** takes at least one column and can't change the id. It returns 200 and the updated row.
 - **`DELETE`** returns 200 with `responseObject: null`.
 
+Entities with [timestamps](entities.md#timestamps) also return `created_at` and `updated_at`. The database sets them, so request bodies can't: `POST` and `PATCH` drop them like any other unknown property.
+
 [entities.md](entities.md#column-types) lists what each column type accepts.
 
 ## Errors

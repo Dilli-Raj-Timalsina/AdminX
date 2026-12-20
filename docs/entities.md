@@ -7,6 +7,7 @@ An entity describes one table: its columns, how each column is validated, and ho
 - [Field options](#field-options)
 - [Column types](#column-types)
 - [Primary keys](#primary-keys)
+- [Timestamps](#timestamps)
 - [Validation rules](#validation-rules)
 - [Indexes](#indexes)
 - [Relations](#relations)
@@ -49,6 +50,7 @@ interface IEntity {
 | `key` | Unique identifier for the entity. |
 | `dbConfig.tableName` | The Postgres table name. It's also the URL segment: `/api/<tableName>` and `/admin/<tableName>/list`. |
 | `dbConfig.indexes` | Composite indexes. See [Indexes](#indexes). |
+| `dbConfig.timestamps` | Adds `created_at` and `updated_at` columns that the database fills in. See [Timestamps](#timestamps). |
 | `display.singularName`, `display.pluralName` | Labels in the admin panel, such as "Create User" and "Users". |
 | `display.description` | Shown in the entity viewer. |
 | `fields` | The columns. See [Field options](#field-options). |
@@ -66,6 +68,7 @@ Table and column names must be plain identifiers: letters, digits and underscore
 | `dbConfig.nullable` | Allows `NULL`: the property may be omitted or sent as `null`. Without it, the column is `NOT NULL`. |
 | `dbConfig.unique` | Adds a `UNIQUE` constraint. Duplicates are rejected with 409. |
 | `dbConfig.indexed` | Creates an index on the column. |
+| `dbConfig.autoTimestamp` | `"create"` or `"update"`: the database fills the column with the current time, and clients can't set it. See [Timestamps](#timestamps). |
 | `inputOptions.type` | The admin panel input: `text`, `textarea`, `checkbox`, `select`, `number`, `date`, `json`, `uuid` or `multi-select`. |
 | `inputOptions.label` | The label in forms and table headers, also used in validation messages. |
 | `inputOptions.placeholder`, `inputOptions.helpText` | Hints shown in forms. |
@@ -113,6 +116,36 @@ Every entity needs a field with key `id`. It becomes the table's primary key and
 | any other type | No | Required |
 
 PATCH can't change the primary key. Mark generated ids `readOnly: true` so the admin panel doesn't ask for them.
+
+## Timestamps
+
+Set `dbConfig.timestamps: true` to record when each row was created and last changed:
+
+```ts
+dbConfig: { tableName: "products", timestamps: true },
+```
+
+This adds two `timestamptz` columns, `created_at` and `updated_at`, which default to `now()`. Every update sets `updated_at` to the current time. Responses include both columns, but clients can't set them: REST request bodies drop them, the MCP tools reject them, and the admin panel shows them read-only.
+
+The option adds two fields with `dbConfig.autoTimestamp`, which you can also put on fields of your own, for example to use other column names:
+
+```ts
+{
+  key: "insertedAt",
+  dbConfig: { columnName: "inserted_at", type: "timestamptz", autoTimestamp: "create" },
+  inputOptions: { type: "date", label: "Inserted at", readOnly: true },
+},
+```
+
+`"create"` fills the column when the row is inserted, and `"update"` also refreshes it on every update. The column must be a `date`, `timestamp` or `timestamptz`.
+
+Turning timestamps on for a table that already exists doesn't add the columns (see [Changing an entity](#changing-an-entity)), and updates fail until they exist. To add them:
+
+```sql
+ALTER TABLE products
+  ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+```
 
 ## Validation rules
 
@@ -181,6 +214,7 @@ export const ProductEntity: IEntity = {
   dbConfig: {
     tableName: "products",
     indexes: [{ fields: ["category", "name"], unique: true }],
+    timestamps: true,
   },
   display: {
     singularName: "Product",
@@ -243,7 +277,9 @@ CREATE TABLE IF NOT EXISTS "products" (
   "category" VARCHAR(255) NOT NULL,
   "price" DOUBLE PRECISION NOT NULL,
   "description" TEXT,
-  "in_stock" BOOLEAN NOT NULL
+  "in_stock" BOOLEAN NOT NULL,
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS "idx_products_category" ON "products" ("category");
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_products_category_name" ON "products" ("category", "name");

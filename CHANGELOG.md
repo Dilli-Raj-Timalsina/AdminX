@@ -4,6 +4,10 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- `dbConfig.timestamps: true` adds `created_at` and `updated_at` columns. The database fills them in, every update refreshes `updated_at`, and responses include them, but clients can't set them ([#4](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/4)). Fields can also use `dbConfig.autoTimestamp` directly.
+
 ### Changed
 
 - Entities are defined once, in the new `entities/` workspace package, and the API and the admin panel both import them, so adding an entity takes two edits instead of four ([#2](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/2)). To upgrade, move your definitions from `backend/src/api/crud/entity/` into `entities/`, import `IEntity` from `./types`, register them in `entities/index.ts`, and delete the admin panel's copies in `frontend/lib/store/`.

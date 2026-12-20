@@ -1,0 +1,114 @@
+import { type IEntity, resolveEntity } from "@adminx/entities";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { describeEntity } from "@/api/mcp/mcp-server";
+import { toJsonSchema } from "@/api/mcp/tool-schema";
+import { crudService } from "../crud-service";
+import { assertValidEntities } from "../helpers/entity-utils";
+import {
+  describeField,
+  generateCreateSchema,
+  generateEntitySchema,
+  generateFilterSchema,
+  generateUpdateSchema,
+} from "../helpers/generate-crud-schema";
+import { generateTableDefinition } from "../helpers/generate-table-defination";
+import { ProductEntity, validProduct } from "./fixtures";
+
+const query = vi.fn();
+vi.mock("@/common/utils/db", () => ({ pool: { query: (...args: unknown[]) => query(...args) } }));
+
+const Stamped: IEntity = resolveEntity({ ...ProductEntity, dbConfig: { ...ProductEntity.dbConfig, timestamps: true } });
+const columns = (entity: IEntity) => entity.fields.map((field) => field.dbConfig.columnName);
+const fieldOf = (entity: IEntity, column: string) => entity.fields.find((f) => f.dbConfig.columnName === column)!;
+
+describe("dbConfig.timestamps", () => {
+  beforeEach(() => {
+    query.mockReset();
+    query.mockResolvedValue({ rows: [{ id: "row-1" }] });
+  });
+
+  it("adds read-only created_at and updated_at fields", () => {
+    expect(columns(Stamped).slice(-2)).toEqual(["created_at", "updated_at"]);
+    expect(fieldOf(Stamped, "created_at")).toMatchObject({
+      key: "createdAt",
+      dbConfig: { type: "timestamptz", autoTimestamp: "create" },
+      inputOptions: { type: "date", readOnly: true },
+    });
+    expect(fieldOf(Stamped, "updated_at").dbConfig.autoTimestamp).toBe("update");
+  });
+
+  it("leaves entities without the option untouched", () => {
+    expect(resolveEntity(ProductEntity)).toBe(ProductEntity);
+    expect(generateTableDefinition(ProductEntity)).not.toContain("created_at");
+  });
+
+  it("refuses an entity that already has one of the columns", () => {
+    const clash: IEntity = {
+      ...Stamped,
+      fields: Stamped.fields.slice(0, -1),
+      dbConfig: { ...ProductEntity.dbConfig, timestamps: true },
+    };
+    expect(() => resolveEntity(clash)).toThrow('sets dbConfig.timestamps and also defines a "created_at" field');
+  });
+
+  it("creates both columns with a database default", () => {
+    const sql = generateTableDefinition(Stamped);
+    expect(sql).toContain('"created_at" TIMESTAMPTZ NOT NULL DEFAULT now()');
+    expect(sql).toContain('"updated_at" TIMESTAMPTZ NOT NULL DEFAULT now()');
+  });
+
+  it("keeps them out of create and update input", () => {
+    const stamps = { created_at: "2020-01-01T00:00:00Z", updated_at: "2020-01-01T00:00:00Z" };
+    expect(generateCreateSchema(Stamped).shape).not.toHaveProperty("created_at");
+    expect(generateCreateSchema(Stamped).parse({ ...validProduct, ...stamps })).not.toHaveProperty("created_at");
+    expect(generateUpdateSchema(Stamped).parse({ stock: 1, ...stamps })).toEqual({ stock: 1 });
+    expect(generateUpdateSchema(Stamped, { strict: true }).safeParse({ stock: 1, ...stamps }).success).toBe(false);
+  });
+
+  it("returns them as read-only, documented values and lets clients filter by them", () => {
+    const schema = toJsonSchema(generateEntitySchema(Stamped)) as { properties: Record<string, object> };
+    expect(schema.properties.created_at).toMatchObject({ type: "string", readOnly: true });
+    expect(describeField(fieldOf(Stamped, "updated_at"))).toBe(
+      "Updated at: Set by the server when the row is created or updated. A date-time, such as 2025-01-31T09:30:00Z.",
+    );
+    expect(generateFilterSchema(Stamped).parse({ created_at: "2025-01-31" })).toEqual({ created_at: "2025-01-31" });
+  });
+
+  it("refreshes updated_at on every update and never writes either column from input", async () => {
+    await crudService.update(Stamped, "abc", { stock: 5, created_at: "2020-01-01", updated_at: "2020-01-01" });
+    expect(query).toHaveBeenCalledWith(
+      'UPDATE "products" SET "stock" = $1, "updated_at" = now() WHERE "id" = $2 RETURNING *',
+      [5, "abc"],
+    );
+
+    await crudService.create(Stamped, { name: "Desk", created_at: "2020-01-01" });
+    expect(query).toHaveBeenLastCalledWith('INSERT INTO "products" ("name") VALUES ($1) RETURNING *', ["Desk"]);
+  });
+
+  it("rejects an update that only names the timestamps", async () => {
+    const response = await crudService.update(Stamped, "abc", { updated_at: "2020-01-01" });
+    expect(response.statusCode).toBe(400);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("tells agents the server sets them", () => {
+    const fields = describeEntity(Stamped).fields;
+    expect(fields.find((field) => field.column === "created_at")).toMatchObject({
+      generated: true,
+      requiredOnCreate: false,
+    });
+    expect(fields.find((field) => field.column === "name")).not.toHaveProperty("generated");
+  });
+
+  it("only allows autoTimestamp on date and time columns", () => {
+    const broken: IEntity = {
+      ...ProductEntity,
+      fields: ProductEntity.fields.map((field) =>
+        field.key === "sku" ? { ...field, dbConfig: { ...field.dbConfig, autoTimestamp: "create" } } : field,
+      ),
+    };
+    expect(() => assertValidEntities([broken])).toThrow('sets autoTimestamp on "sku"');
+    expect(() => assertValidEntities([Stamped])).not.toThrow();
+  });
+});

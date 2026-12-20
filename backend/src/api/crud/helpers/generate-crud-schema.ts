@@ -1,7 +1,11 @@
 import type { IDbColumnType, IEntity } from "@adminx/entities";
+import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 
-import { type EntityField, getPrimaryKeyField, hasGeneratedPrimaryKey } from "./entity-utils";
+import { type EntityField, getPrimaryKeyField, hasGeneratedPrimaryKey, isAutoTimestamp } from "./entity-utils";
+
+// For .openapi({ readOnly }) below. Extending twice is a no-op.
+extendZodWithOpenApi(z);
 
 type Shape = Record<string, z.ZodTypeAny>;
 
@@ -14,9 +18,22 @@ const FORMAT_HINTS: Partial<Record<IDbColumnType, string>> = {
   jsonb: "Any JSON value.",
 };
 
-/** How a field is described in the API docs and MCP tool schemas: its label, then its help text and value format. */
+const AUTO_TIMESTAMP_HINTS = {
+  create: "Set by the server when the row is created.",
+  update: "Set by the server when the row is created or updated.",
+} as const;
+
+/**
+ * How a field is described in the API docs and MCP tool schemas: its label, then its help text, whether the server
+ * sets it, and its value format.
+ */
 export const describeField = (field: EntityField): string => {
-  const details = [field.inputOptions.helpText, FORMAT_HINTS[field.dbConfig.type]].filter(Boolean);
+  const { autoTimestamp, type } = field.dbConfig;
+  const details = [
+    field.inputOptions.helpText,
+    autoTimestamp && AUTO_TIMESTAMP_HINTS[autoTimestamp],
+    FORMAT_HINTS[type],
+  ].filter(Boolean);
   return details.length ? `${field.inputOptions.label}: ${details.join(" ")}` : field.inputOptions.label;
 };
 
@@ -129,21 +146,21 @@ export const generateEntitySchema = (entity: IEntity) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
     const schema = field.dbConfig.type === "jsonb" ? z.unknown() : valueSchema(field);
-    shape[field.dbConfig.columnName] = (field.dbConfig.nullable ? schema.nullable() : schema).describe(
-      describeField(field),
-    );
+    const described = (field.dbConfig.nullable ? schema.nullable() : schema).describe(describeField(field));
+    shape[field.dbConfig.columnName] = isAutoTimestamp(field) ? described.openapi({ readOnly: true }) : described;
   }
   return z.object(shape);
 };
 
 /**
- * POST body. Keys that aren't entity columns are stripped when parsing.
- * A uuid or integer primary key is optional because Postgres generates it.
+ * POST body. Keys that aren't entity columns are stripped when parsing, and so are columns the database sets
+ * (`autoTimestamp`). A uuid or integer primary key is optional because Postgres generates it.
  */
 export const generateCreateSchema = (entity: IEntity) => {
   const primaryKey = getPrimaryKeyField(entity);
   const shape: Shape = {};
   for (const field of entity.fields) {
+    if (isAutoTimestamp(field)) continue;
     const schema = inputSchema(field);
     shape[field.dbConfig.columnName] =
       field === primaryKey && hasGeneratedPrimaryKey(field) ? schema.optional() : schema;
