@@ -1,3 +1,4 @@
+import type { IEntity } from "@adminx/entities";
 import { StatusCodes } from "http-status-codes";
 
 import { ServiceResponse } from "@/common/models/service-response";
@@ -5,7 +6,6 @@ import { pool } from "@/common/utils/db";
 import { env } from "@/common/utils/envConfig";
 import { logger } from "@/common/utils/logger";
 import { quoteIdent } from "@/common/utils/sql";
-import type { IEntity } from "@/types/entity";
 import { getPrimaryKeyField } from "./helpers/entity-utils";
 
 type Values = Record<string, unknown>;

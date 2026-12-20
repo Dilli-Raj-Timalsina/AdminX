@@ -1,5 +1,6 @@
+import type { IDbColumnType, IEntity, IEntityField } from "@adminx/entities";
+
 import { quoteIdent } from "@/common/utils/sql";
-import type { IDbColumnType, IEntity, IEntityField } from "@/types/entity";
 
 export type EntityField = IEntityField<IDbColumnType>;
 

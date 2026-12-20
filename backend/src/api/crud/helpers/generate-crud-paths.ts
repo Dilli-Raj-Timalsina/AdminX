@@ -1,9 +1,9 @@
+import type { IEntity } from "@adminx/entities";
 import { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { StatusCodes, getReasonPhrase } from "http-status-codes";
 import { z } from "zod";
 
 import { createApiResponse } from "@/api-docs/open-api-response-builders";
-import type { IEntity } from "@/types/entity";
 import { generateCrudModels } from "../crud-model";
 import { withArticle } from "./entity-utils";
 

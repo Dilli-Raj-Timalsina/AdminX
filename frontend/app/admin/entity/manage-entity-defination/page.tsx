@@ -21,8 +21,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { entityList } from "@/lib/store/entity-list";
-import { IEntity } from "@/types/entity";
+import { entityList } from "@adminx/entities";
+import { IEntity } from "@adminx/entities";
 
 // Functions in a definition (saveOptions.validate, displayOptions.format, ...) are not shown.
 const toCode = (entity: IEntity) =>

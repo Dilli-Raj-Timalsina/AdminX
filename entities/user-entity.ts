@@ -1,4 +1,4 @@
-import type { IEntity } from "@/types/entity";
+import type { IEntity } from "./types";
 
 export const UserEntity: IEntity = {
   key: "users",

@@ -1,7 +1,7 @@
 "use client";
 import { ColumnDef } from "@tanstack/react-table";
 import { ArrowUpDown } from "lucide-react";
-import { IEntity } from "@/types/entity";
+import { IEntity } from "@adminx/entities";
 import { Button } from "@/components/ui/button";
 import { EditDialog } from "@/components/edit-dialog";
 

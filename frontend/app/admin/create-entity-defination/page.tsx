@@ -28,7 +28,7 @@ import {
   IEntityField,
   IEntityRelation,
   IEntityRelationType,
-} from "@/@types/entity";
+} from "@adminx/entities";
 import { Plus, Trash2, Code } from "lucide-react";
 import { toast } from "sonner";
 
@@ -169,7 +169,8 @@ export default function EntityGeneratorForm() {
   };
 
   const generateEntityCode = (): string => {
-    return `import { IEntity } from "@/types/entity";
+    // The copied code is meant to be saved as a file in the entities/ package, next to types.ts.
+    return `import type { IEntity } from "./types";
 
 export const ${
       entity.display?.singularName || ""
@@ -189,7 +190,7 @@ export const ${
 
     const code = generateEntityCode();
     navigator.clipboard.writeText(code);
-    toast.success("Entity code copied to clipboard!", {
+    toast.success("Copied. Save it in entities/ and add it to entityList in entities/index.ts.", {
       position: "bottom-right",
       duration: 5000,
       className: "text-blue-500",

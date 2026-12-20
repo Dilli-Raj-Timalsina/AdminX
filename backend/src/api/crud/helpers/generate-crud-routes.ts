@@ -1,7 +1,7 @@
+import type { IEntity } from "@adminx/entities";
 import { Router } from "express";
 
 import { asyncHandler, handleServiceResponse, validateRequest } from "@/common/utils/http-handler";
-import type { IEntity } from "@/types/entity";
 import { generateCrudModels } from "../crud-model";
 import { crudService } from "../crud-service";
 

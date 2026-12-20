@@ -1,6 +1,6 @@
+import type { IDbColumnType, IEntity } from "@adminx/entities";
 import { describe, expect, it } from "vitest";
 
-import type { IDbColumnType, IEntity } from "@/types/entity";
 import { ProductEntity } from "../../__tests__/fixtures";
 import { generateTableDefinition, mapTypeToPostgres } from "../generate-table-defination";
 

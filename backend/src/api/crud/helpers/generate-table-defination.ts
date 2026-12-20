@@ -1,5 +1,6 @@
+import type { IDbColumnType, IEntity } from "@adminx/entities";
+
 import { quoteIdent } from "@/common/utils/sql";
-import type { IDbColumnType, IEntity } from "@/types/entity";
 import { getPrimaryKeyField, resolveColumnName } from "./entity-utils";
 
 const POSTGRES_TYPES: Record<IDbColumnType, string> = {
