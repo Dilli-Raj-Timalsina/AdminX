@@ -1,6 +1,6 @@
 {
   "name": "@adminx/entities",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Entity definitions, shared by the AdminX API and admin panel",
   "license": "MIT",
