@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { swaggerUiDir } from "@/assets";
@@ -30,7 +30,7 @@ ${bold("Commands")}
   check                Check the entity definitions and list what will be served
 
 ${bold("Options")}
-  -c, --config <file>  The config file ${dim("(default: adminx.config.ts, .mts, .js, .mjs or .cjs)")}
+  -c, --config <file>  The config file ${dim("(default: adminx.config.ts, .mts, .cts, .js, .mjs or .cjs)")}
   -p, --port <port>    Port to listen on ${dim("(dev, start; default: PORT or 8080)")}
   -H, --host <host>    Host to listen on ${dim("(dev, start; default: HOST or localhost)")}
   -o, --out <path>     Where to write ${dim("(generate)")}
@@ -64,11 +64,17 @@ const port = (value: string | undefined) => {
   return number;
 };
 
+/** A path to show: relative to the project when it's inside it, absolute otherwise. */
+const display = (cwd: string, path: string) => {
+  const shown = relative(cwd, path);
+  return !shown || shown.startsWith("..") || isAbsolute(shown) ? path : shown;
+};
+
 const writeOutput = (cwd: string, out: string, content: string) => {
   const path = resolve(cwd, out);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
-  return relative(cwd, path) || path;
+  return display(cwd, path);
 };
 
 const start = async (cwd: string, values: Values) => {
@@ -83,6 +89,7 @@ const start = async (cwd: string, values: Values) => {
     ["REST API", `${url}${paths.api}/<table>  ${dim(`(${shown})`)}`],
     ["API docs", paths.docs && `${url}${paths.docs}`],
     ["MCP", paths.mcp && `${url}${paths.mcp}`],
+    ["llms.txt", paths.llmsTxt && `${url}${paths.llmsTxt}`],
     ["Health", paths.health && `${url}${paths.health}`],
   ].filter((row): row is [string, string] => Boolean(row[1]));
   console.log(
@@ -152,7 +159,7 @@ const generate = async (cwd: string, what: string | undefined, values: Values) =
         mcpPath: resolved.paths.mcp,
       });
       writeFileSync(join(out, "README.md"), reference);
-      const dir = relative(cwd, out) || out;
+      const dir = display(cwd, out);
       console.log(`${green("Wrote")} API docs to ${dir}/`);
       console.log(`  ${dir}/index.html   Swagger UI, which also works opened from disk`);
       console.log(`  ${dir}/openapi.json OpenAPI 3.0 document, for client generators`);
@@ -184,6 +191,7 @@ const check = async (cwd: string, values: Values) => {
     ["Admin panel", paths.admin],
     ["API docs", paths.docs],
     ["MCP", paths.mcp],
+    ["llms.txt", paths.llmsTxt],
     ["Health", paths.health],
   ] as const) {
     console.log(`  ${label.padEnd(16)} ${path ?? dim("off")}`);

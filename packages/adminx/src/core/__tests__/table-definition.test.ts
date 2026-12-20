@@ -1,6 +1,7 @@
 import type { IDbColumnType, IEntity } from "@/entities";
 import { describe, expect, it } from "vitest";
 
+import { assertValidEntities } from "@/entities/utils";
 import { ProductEntity } from "../../__tests__/fixtures";
 import { generateTableDefinition, mapTypeToPostgres } from "../table-definition";
 
@@ -62,6 +63,18 @@ describe("generateTableDefinition", () => {
     expect(() => generateTableDefinition({ ...ProductEntity, fields: [id, badColumn, ...rest] })).toThrow(
       "Invalid SQL identifier",
     );
+  });
+
+  it("rejects indexes on fields the entity doesn't have, before anything reads them", () => {
+    const withIndex = (fields: string[]): IEntity => ({
+      ...ProductEntity,
+      dbConfig: { ...ProductEntity.dbConfig, indexes: [{ fields, unique: false }] },
+    });
+    expect(() => assertValidEntities([withIndex(["sku", "colour"])])).toThrow(
+      'Entity "products" has an index on unknown field "colour"',
+    );
+    expect(() => assertValidEntities([withIndex([])])).toThrow('Entity "products" has an index with no fields');
+    expect(() => assertValidEntities([withIndex(["sku"])])).not.toThrow();
   });
 
   it("requires an id field", () => {

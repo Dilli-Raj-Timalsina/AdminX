@@ -1,5 +1,6 @@
 import { type Request, Router } from "express";
 
+import { LIST_PAGE_SIZE } from "@/core/crud-schema";
 import type { IEntity } from "@/entities";
 import { describeEntity } from "@/mcp/server";
 
@@ -38,7 +39,7 @@ export const generateLlmsTxt = (
     "Paths are relative to this server, and requests and responses are JSON.",
     "",
     "- Every response is `{ success, message, responseObject, statusCode }`. A 400 or 409 lists the inputs at fault in `responseObject.errors`, each with the request part, the field and a message.",
-    `- List: \`GET ${apiPath}/<table>?page=1&pageSize=25&sort=-created_at,name&search=text\` returns \`{ rows, total, page, pageSize }\`. \`pageSize\` is 100 at most, and a leading \`-\` sorts descending.`,
+    `- List: \`GET ${apiPath}/<table>?page=1&pageSize=25&sort=-created_at,name&search=text\` returns \`{ rows, total, page, pageSize }\`. \`pageSize\` is ${LIST_PAGE_SIZE.max} at most, and a leading \`-\` sorts descending.`,
     "- Filter a list or an aggregate by column: `?column=value` matches exactly, and `?column[operator]=value` compares with `ne`, `gt`, `gte`, `lt`, `lte`, `in` (values separated by commas), `contains` (text, ignoring case), `has` (multi-select options) or `null` (`true` or `false`). The tables below list each field's operators.",
     `- Aggregate: \`GET ${apiPath}/<table>/aggregate?groupBy=column,date_column:month&sum=column&avg=column&min=column&max=column&sort=-count\` returns \`{ groups: [{ group, count, sum, avg, min, max }], hasMore }\`. Date columns group by year, quarter, month, week or day.`,
     `- Create with \`POST ${apiPath}/<table>\` and a JSON body, change with \`PATCH ${apiPath}/<table>/{id}\` and only the fields to change, and delete with \`DELETE ${apiPath}/<table>/{id}\`.`,
@@ -87,6 +88,8 @@ export const generateLlmsTxt = (
   return `${lines.join("\n")}\n`;
 };
 
+const MAX_CACHED_MOUNTS = 100;
+
 /**
  * Serves the llms.txt file. Its links include the path AdminX is mounted at, so the file is built once for each
  * mount path, the first time it's asked for there.
@@ -95,6 +98,8 @@ export const createLlmsTxtRouter = (
   entities: IEntity[],
   { path, apiPath, docsPath, mcpPath, title }: Required<LlmsTxtOptions> & { path: string },
 ): Router => {
+  // One copy for each mount path. A mount path with parameters, such as "/:tenant", has many, so the cache is cleared
+  // when it fills up rather than growing without bound.
   const built = new Map<string, string>();
   const forMount = (req: Request) => {
     const mount = req.baseUrl;
@@ -107,6 +112,7 @@ export const createLlmsTxtRouter = (
         docsPath: prefix(docsPath),
         mcpPath: prefix(mcpPath),
       });
+      if (built.size >= MAX_CACHED_MOUNTS) built.clear();
       built.set(mount, body);
     }
     return body;

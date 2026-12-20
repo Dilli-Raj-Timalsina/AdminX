@@ -1,4 +1,4 @@
-// Replaced with the package.json version when the package is built (see tsup.config.ts) and in tests.
+// Replaced with the package.json version when the package is built (see tsup.config.ts).
 declare const __ADMINX_VERSION__: string | undefined;
 
 /** The installed AdminX version, such as "0.3.0". "0.0.0-dev" when running from source. */

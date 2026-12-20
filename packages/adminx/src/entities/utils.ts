@@ -105,5 +105,10 @@ export const assertValidEntities = (entities: IEntity[]): void => {
         );
       }
     }
+
+    for (const index of entity.dbConfig.indexes ?? []) {
+      if (!index.fields.length) throw new Error(`Entity "${entity.key}" has an index with no fields`);
+      for (const name of index.fields) resolveColumnName(entity, name);
+    }
   }
 };

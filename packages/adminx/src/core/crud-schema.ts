@@ -229,10 +229,10 @@ export const generateUpdateSchema = (entity: IEntity, { strict = false } = {}) =
 };
 
 /** Page sizes of the REST list endpoint. */
-const LIST_PAGE_SIZE = { default: 25, max: 100 } as const;
+export const LIST_PAGE_SIZE = { default: 25, max: 100 } as const;
 
 /** Query parameters of the REST list endpoint that aren't column filters. */
-const LIST_PARAMS = ["page", "pageSize", "sort", "search"] as const;
+export const LIST_PARAMS = ["page", "pageSize", "sort", "search"] as const;
 const RESERVED_LIST_PARAMS = new Set<string>(LIST_PARAMS);
 
 export const MAX_SORT_KEYS = 5;

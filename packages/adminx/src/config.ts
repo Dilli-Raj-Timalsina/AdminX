@@ -38,8 +38,8 @@ export interface AdminxConfig {
   api?: {
     /** Default: "/api". */
     path?: string;
-    /** The largest request body accepted, as body-parser takes it. Default: "100kb". */
-    bodyLimit?: string;
+    /** The largest request body the API and the MCP endpoint accept: bytes, or a size such as "1mb". Default: "100kb". */
+    bodyLimit?: string | number;
   };
   /** OpenAPI document and Swagger UI. false turns them off. */
   docs?:
@@ -107,6 +107,19 @@ const list = (value: string | undefined): string[] | undefined => {
 };
 
 /** "/admin/" → "/admin". Paths must start with a slash and can't be the root, which would hide the app's routes. */
+const BYTE_UNITS: Record<string, number> = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
+
+/** A body size in bytes: a number, or text such as "100kb" or "1.5mb", as body-parser reads it. */
+export const parseByteSize = (size: string | number): number => {
+  const match = typeof size === "number" ? null : /^\s*(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?\s*$/i.exec(size);
+  const bytes =
+    typeof size === "number" ? size : match && Number(match[1]) * BYTE_UNITS[(match[2] ?? "b").toLowerCase()];
+  if (bytes === null || !Number.isFinite(bytes) || bytes <= 0) {
+    throw new Error(`AdminX: api.bodyLimit ${JSON.stringify(size)} isn't a size such as 102400, "100kb" or "1mb"`);
+  }
+  return Math.floor(bytes);
+};
+
 const normalizePath = (name: string, path: string): string => {
   const trimmed = path.replace(/\/+$/, "");
   if (!trimmed.startsWith("/") || /[?#*:]/.test(trimmed)) {
@@ -147,7 +160,7 @@ export const resolveConfig = (config: AdminxConfig) => {
     database: config.database,
     syncTables: config.syncTables ?? true,
     paths,
-    bodyLimit: config.api?.bodyLimit ?? "100kb",
+    bodyLimit: parseByteSize(config.api?.bodyLimit ?? "100kb"),
     docs: { title: docs.title ?? "AdminX API", version: docs.version, description: docs.description },
     admin: { title: admin.title ?? "AdminX" },
     mcp: { allowedHosts: mcp.allowedHosts ?? list(process.env.MCP_ALLOWED_HOSTS) ?? DEFAULT_ALLOWED_HOSTS },

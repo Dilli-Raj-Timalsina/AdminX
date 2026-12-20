@@ -1,8 +1,11 @@
-import { describeField } from "@/core/crud-schema";
-import { type EntityDefinition, type IEntity, resolveEntity } from "@/entities";
+import { AGGREGATE_LIMIT, MAX_GROUP_KEYS } from "@/core/aggregate-schema";
+import { LIST_PAGE_SIZE, LIST_PARAMS, describeField } from "@/core/crud-schema";
+import { type EntityDefinition, type IEntity, filterOperators, resolveEntity } from "@/entities";
 import {
   type EntityField,
+  aggregateColumns,
   assertValidEntities,
+  dateColumns,
   getPrimaryKeyField,
   hasGeneratedPrimaryKey,
   isAutoTimestamp,
@@ -92,12 +95,13 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
   );
   const example = Object.fromEntries(writable.map((field) => [field.dbConfig.columnName, exampleValue(field)]));
   const searchable = searchableColumns(entity);
-  const filterable = entity.fields
-    .filter(
-      (field) =>
-        field.dbConfig.type !== "jsonb" && !["page", "pageSize", "sort", "search"].includes(field.dbConfig.columnName),
-    )
-    .map((field) => code(field.dbConfig.columnName));
+  const reserved = new Set<string>(LIST_PARAMS);
+  const filterable = entity.fields.filter(
+    (field) => filterOperators(field).length > 0 && !reserved.has(field.dbConfig.columnName),
+  );
+  const numbers = aggregateColumns(entity, "sum");
+  const ranged = aggregateColumns(entity, "min");
+  const dates = dateColumns(entity);
 
   const lines = [
     `## ${pluralName}`,
@@ -108,6 +112,7 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
     "| Method | Path | Does |",
     "| --- | --- | --- |",
     `| GET | ${code(path)} | List ${pluralName.toLowerCase()}, a page at a time |`,
+    `| GET | ${code(`${path}/aggregate`)} | Count ${pluralName.toLowerCase()} and total their columns, by group |`,
     `| GET | ${code(`${path}/:id`)} | Get ${withArticle(singularName.toLowerCase())} |`,
     `| POST | ${code(path)} | Create ${withArticle(singularName.toLowerCase())} (201) |`,
     `| PATCH | ${code(`${path}/:id`)} | Change some fields of ${withArticle(singularName.toLowerCase())} |`,
@@ -115,23 +120,42 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
     "",
     "### Fields",
     "",
-    "| Column | Type | Required on create | Notes |",
-    "| --- | --- | --- | --- |",
+    "| Column | Type | Required on create | Filters | Notes |",
+    "| --- | --- | --- | --- | --- |",
     ...entity.fields.map(
       (field) =>
-        `| ${code(field.dbConfig.columnName)} | ${field.dbConfig.type}${field.dbConfig.nullable ? ", nullable" : ""} | ${requiredOnCreate(entity, field)} | ${cell(fieldNotes(entity, field))} |`,
+        `| ${code(field.dbConfig.columnName)} | ${field.dbConfig.type}${field.dbConfig.nullable ? ", nullable" : ""} | ${requiredOnCreate(entity, field)} | ${filterOperators(field).join(", ")} | ${cell(fieldNotes(entity, field))} |`,
     ),
     "",
     "### Listing",
     "",
-    `- ${code("page")} (from 1) and ${code("pageSize")} (1 to 100, 25 by default) pick the page.`,
+    `- ${code("page")} (from 1) and ${code("pageSize")} (1 to ${LIST_PAGE_SIZE.max}, ${LIST_PAGE_SIZE.default} by default) pick the page.`,
     `- ${code("sort")} takes columns separated by commas, each with a leading ${code("-")} to sort it in descending order. Sortable: ${sortableColumns(entity).map(code).join(", ")}.`,
     ...(searchable.length
       ? [`- ${code("search")} finds text, ignoring case, in ${searchable.map(code).join(", ")}.`]
       : []),
-    `- Any other parameter filters a column by its exact value: ${filterable.join(", ")}.`,
+    ...(filterable.length
+      ? [
+          `- ${code("column=value")} keeps the rows whose column has that value, and ${code("column[operator]=value")} compares with one of the operators in the Filters column: ${code("ne")}, ${code("gt")}, ${code("gte")}, ${code("lt")}, ${code("lte")}, ${code("in")} (values separated by commas), ${code("contains")} (text, ignoring case), ${code("has")} (an option of a list) or ${code("null")} (${code("true")} or ${code("false")}). Filterable: ${filterable.map((field) => code(field.dbConfig.columnName)).join(", ")}.`,
+        ]
+      : []),
     "",
     `The response's ${code("responseObject")} is ${code("{ rows, total, page, pageSize }")}.`,
+    "",
+    "### Aggregating",
+    "",
+    `- ${code("groupBy")} takes up to ${MAX_GROUP_KEYS} columns separated by commas, from ${sortableColumns(entity).map(code).join(", ")}${dates.length ? `. A date column can be grouped by period, such as ${code(`${dates[0]}:month`)}, with ${code("year")}, ${code("quarter")}, ${code("month")}, ${code("week")} or ${code("day")}` : ""}. Without it, the whole table is one group.`,
+    ...(numbers.length
+      ? [
+          `- ${code("sum")} and ${code("avg")} take number columns separated by commas: ${numbers.map(code).join(", ")}.`,
+        ]
+      : []),
+    ...(ranged.length
+      ? [`- ${code("min")} and ${code("max")} take number and date columns: ${ranged.map(code).join(", ")}.`]
+      : []),
+    `- The list's filters and ${code("search")} narrow the rows first. ${code("sort")} orders the groups by ${code("count")}, a grouped column or a function of a column, such as ${code("-count")}, and ${code("limit")} (1 to ${AGGREGATE_LIMIT.max}, ${AGGREGATE_LIMIT.default} by default) caps how many come back.`,
+    "",
+    `The response's ${code("responseObject")} is ${code("{ groups: [{ group, count, sum, avg, min, max }], hasMore }")}.`,
     "",
     "### Example",
     "",
@@ -144,7 +168,7 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
   ];
   if (mcpPath) {
     lines.push(
-      `AI agents connected to ${code(mcpPath)} manage ${pluralName.toLowerCase()} with the tools ${["list", "get", "create", "update", "delete"].map((action) => code(`${tableName}_${action}`)).join(", ")}.`,
+      `AI agents connected to ${code(mcpPath)} manage ${pluralName.toLowerCase()} with the tools ${["list", "aggregate", "get", "create", "update", "delete"].map((action) => code(`${tableName}_${action}`)).join(", ")}.`,
       "",
     );
   }

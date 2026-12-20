@@ -105,9 +105,10 @@ export function createHandler(options: ResolvedConfig): AdminxHandler {
       path: paths.mcp,
       apiPath: paths.api,
       allowedHosts: options.mcp.allowedHosts,
+      maxBodySize: options.bodyLimit,
+      ready: waitUntilReady,
       logger,
     });
-    router.use(paths.mcp, waitUntilReady);
     router.use(mcp.router);
     closers.push(mcp.close);
   }

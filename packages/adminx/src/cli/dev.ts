@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { type FSWatcher, watch } from "node:fs";
+import { dirname, join, relative } from "node:path";
 
 import { dim, yellow } from "./output";
 
@@ -25,7 +26,7 @@ export const dev = (cwd: string, cli: string, args: string[]) => {
     child = spawn(process.execPath, [...process.execArgv, cli, "start", ...args], {
       cwd,
       stdio: "inherit",
-      env: { ...process.env, ADMINX_DEV: "1", NODE_ENV: process.env.NODE_ENV ?? "development" },
+      env: { ...process.env, NODE_ENV: process.env.NODE_ENV ?? "development" },
     });
     child.once("exit", (code, signal) => {
       child = undefined;
@@ -50,18 +51,24 @@ export const dev = (cwd: string, cli: string, args: string[]) => {
     }, RESTART_DELAY_MS);
   };
 
-  let watcher: FSWatcher;
-  try {
-    watcher = watch(cwd, { recursive: true }, (_event, file) => {
-      if (file && WATCHED.test(file) && !IGNORED.test(file)) restart(file);
-    });
-  } catch (error) {
-    console.log(yellow(`Can't watch ${cwd} for changes (${(error as Error).message}). Running without restarts.`));
+  // The project's folder, and, when AdminX itself runs from source (developing AdminX), its own source folder.
+  const folders = cli.endsWith(".ts") ? [cwd, dirname(dirname(cli))] : [cwd];
+  const watchers: FSWatcher[] = [];
+  for (const folder of folders) {
+    try {
+      watchers.push(
+        watch(folder, { recursive: true }, (_event, file) => {
+          if (file && WATCHED.test(file) && !IGNORED.test(file)) restart(relative(cwd, join(folder, file)));
+        }),
+      );
+    } catch (error) {
+      console.log(yellow(`Can't watch ${folder} for changes (${(error as Error).message}). It won't restart AdminX.`));
+    }
   }
 
   const shutdown = async () => {
     stopping = true;
-    watcher?.close();
+    for (const watcher of watchers) watcher.close();
     clearTimeout(timer);
     await stopChild();
     process.exit(0);

@@ -1,6 +1,7 @@
 import { type FilterOperator, type IEntity, defaultFilterOperator, filterOperators } from "@/entities";
 import { StatusCodes } from "http-status-codes";
 
+import { AGGREGATE_LIMIT } from "@/core/aggregate-schema";
 import { type FieldErrors, ServiceResponse } from "@/core/service-response";
 import { escapeLike, quoteIdent } from "@/core/sql";
 import {
@@ -59,7 +60,6 @@ export type AggregateQuery = Pick<ListQuery, "filters" | "search"> &
   };
 
 /** How many groups an aggregate returns when the query doesn't say. */
-export const DEFAULT_AGGREGATE_LIMIT = 100;
 
 // https://www.postgresql.org/docs/current/errcodes-appendix.html
 const CONFLICT_CODES = new Set(["23505", "23503"]); // unique / foreign key violation
@@ -336,7 +336,7 @@ export class CrudService {
     }
     select.push(...metrics.map(({ fn, column, alias }) => `${FUNCTIONS[fn]}(${quoteIdent(column)}) AS "${alias}"`));
 
-    const limit = query.limit ?? DEFAULT_AGGREGATE_LIMIT;
+    const limit = query.limit ?? AGGREGATE_LIMIT.default;
     const { filters, search } = query;
     let sql = `SELECT ${select.join(", ")} FROM ${tableOf(entity)}${whereClause(entity, { filters, search }, params)}`;
     if (groups.length) {

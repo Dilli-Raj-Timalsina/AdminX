@@ -29,7 +29,7 @@ const jsonBody = (schema: z.ZodTypeAny) => ({
   required: true,
 });
 
-/** Document the five CRUD endpoints of an entity, served under `apiPath`, in the registry. */
+/** Document the six endpoints of an entity (list, aggregate, get, create, update and delete), served under `apiPath`, in the registry. */
 export const registerCrudPaths = (registry: OpenAPIRegistry, entity: IEntity, apiPath: string) => {
   const { dbConfig, display } = entity;
   const path = `${apiPath}/${dbConfig.tableName}`;

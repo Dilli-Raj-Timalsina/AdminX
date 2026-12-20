@@ -26,3 +26,6 @@ dist-ssr
 *.sw?
 # Copied from the repository root when packing
 LICENSE
+
+# Generated from the repository README when packing
+README.md

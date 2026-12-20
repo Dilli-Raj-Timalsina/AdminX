@@ -14,6 +14,14 @@ const source = readFileSync(cli, "utf8");
 if (!source.startsWith("#!")) writeFileSync(cli, `#!/usr/bin/env node\n${source}`);
 chmodSync(cli, 0o755);
 
+// The main entry's types use Node's http types. Reference them, so they load in projects whose tsconfig doesn't
+// list "node" in `types` (TypeScript 6 and later default to none). The entities entry stays free of Node types.
+for (const file of ["index.d.ts", "index.d.cts"]) {
+  const path = join(dist, file);
+  const types = readFileSync(path, "utf8");
+  if (!types.startsWith("/// <reference")) writeFileSync(path, `/// <reference types="node" />\n${types}`);
+}
+
 // Swagger UI, for the API docs. Copied rather than depended on, so installs don't pull in swagger-ui-dist's
 // telemetry postinstall script. Its license and notice go with it.
 const swaggerUi = dirname(require.resolve("swagger-ui-dist/package.json"));

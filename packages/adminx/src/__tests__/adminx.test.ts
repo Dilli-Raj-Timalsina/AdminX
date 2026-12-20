@@ -2,7 +2,7 @@ import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { adminx } from "@/adminx";
-import { resolveConfig } from "@/config";
+import { parseByteSize, resolveConfig } from "@/config";
 import { createApp } from "@/server";
 import { exampleEntities } from "./example-entities";
 import { fakeDatabase, listen } from "./helpers";
@@ -141,6 +141,50 @@ describe("adminx() in an Express app", () => {
     for (const path of ["/api-docs/openapi.json", "/admin/config.json", "/mcp", "/health-check", "/llms.txt"]) {
       expect(await (await fetch(`${url}${path}`)).text()).toBe("app 404");
     }
+  });
+
+  it("checks the MCP endpoint's host before it waits for the database", async () => {
+    query.mockRejectedValue(new Error("connect ECONNREFUSED"));
+    const app = express();
+    app.use(adminx(base));
+    const url = await serve(app);
+
+    // A browser page on another site is refused without starting table sync, even while the database is down.
+    const foreign = await fetch(`${url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://evil.example" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(foreign.status).toBe(403);
+    expect(query).not.toHaveBeenCalled();
+
+    // An allowed request waits for the tables, and gets the 503 the API gives.
+    const local = await fetch(`${url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(local.status).toBe(503);
+  });
+
+  it("applies api.bodyLimit to MCP requests as well as to the API", async () => {
+    const app = express();
+    app.use(adminx({ ...base, syncTables: false, api: { bodyLimit: "1kb" } }));
+    const url = await serve(app);
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { padding: "x".repeat(2048) } });
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+
+    expect((await fetch(`${url}/api/users`, { method: "POST", headers, body })).status).toBe(413);
+    expect((await fetch(`${url}/mcp`, { method: "POST", headers, body })).status).toBe(413);
+  });
+
+  it("reads body limits as body-parser does", () => {
+    expect(parseByteSize("100kb")).toBe(102_400);
+    expect(parseByteSize("1.5 MB")).toBe(1_572_864);
+    expect(parseByteSize("512")).toBe(512);
+    expect(parseByteSize(2048)).toBe(2048);
+    for (const bad of ["lots", "", "-1kb", 0]) expect(() => parseByteSize(bad)).toThrow("api.bodyLimit");
+    expect(() => adminx({ ...base, api: { bodyLimit: "10 megs" } })).toThrow('api.bodyLimit "10 megs"');
   });
 
   it("refuses paths that would clash or hide the app's routes", () => {

@@ -2,7 +2,7 @@ import { type IEntity, filterOperators } from "@/entities";
 import { type CallToolResult, McpServer, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { generateAggregateInputSchema } from "@/core/aggregate-schema";
+import { MAX_GROUP_KEYS, generateAggregateInputSchema } from "@/core/aggregate-schema";
 import {
   MAX_SORT_KEYS,
   generateCreateSchema,
@@ -193,7 +193,7 @@ const entityTools = (entity: IEntity, crudService: CrudService): Registration[] 
         `${tableName}_aggregate`,
         {
           title: `Aggregate ${pluralName}`,
-          description: `Count ${pluralName}${about}, and sum, average or find the lowest and highest values of their columns, grouped by up to 3 columns or by date period. Takes the same where${searchable ? " and search" : ""} as ${tableName}_list. Returns { groups: [{ group, count, sum, avg, min, max }], hasMore }. Use it to answer how many, how much, or how something changed over time, instead of listing rows.`,
+          description: `Count ${pluralName}${about}, and sum, average or find the lowest and highest values of their columns, grouped by up to ${MAX_GROUP_KEYS} columns or by date period. Takes the same where${searchable ? " and search" : ""} as ${tableName}_list. Returns { groups: [{ group, count, sum, avg, min, max }], hasMore }. Use it to answer how many, how much, or how something changed over time, instead of listing rows.`,
           inputSchema: aggregateInput,
           annotations: READ_ONLY,
         },
