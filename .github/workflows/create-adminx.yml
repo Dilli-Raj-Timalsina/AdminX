@@ -18,7 +18,7 @@ jobs:
 
       # The root package.json names pnpm as the package manager, which setup-node would
       # try to cache. This job doesn't install pnpm or any dependencies, so skip that.
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
