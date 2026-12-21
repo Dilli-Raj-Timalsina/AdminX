@@ -6,10 +6,75 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import type { IDbColumnType, IEntity, IEntityField, IEntityRelation, IEntityRelationType } from "adminxjs/entities";
+import {
+  type IDbColumnType,
+  type IEntity,
+  type IEntityField,
+  type IEntityRelation,
+  type IEntityRelationType,
+  INPUT_TYPES_BY_DB_TYPE,
+  isInputTypeAllowed,
+} from "adminxjs/entities";
 import { Code, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+
+type Field = IEntityField<IDbColumnType>;
+type InputType = Field["inputOptions"]["type"];
+
+const DB_TYPE_LABELS: Record<IDbColumnType, string> = {
+  boolean: "Boolean",
+  char: "Char",
+  varchar: "Varchar",
+  text: "Text",
+  smallint: "Smallint",
+  integer: "Integer",
+  float: "Float",
+  date: "Date",
+  timestamp: "Timestamp",
+  timestamptz: "Timestamp with time zone",
+  uuid: "UUID",
+  jsonb: "JSONB",
+};
+
+const INPUT_TYPE_LABELS: Record<InputType, string> = {
+  text: "Text",
+  textarea: "Textarea",
+  checkbox: "Checkbox",
+  select: "Select",
+  "multi-select": "Multi-Select",
+  number: "Number",
+  date: "Date",
+  json: "JSON",
+  uuid: "UUID",
+};
+
+const isSelectInput = (type: InputType): boolean => type === "select" || type === "multi-select";
+
+/** Sets the input type, keeping the select options for a select or multi-select and dropping them otherwise. */
+const withInputType = (field: Field, type: InputType): Field => {
+  const { selectOptions, ...inputOptions } = field.inputOptions;
+  return {
+    ...field,
+    inputOptions: isSelectInput(type)
+      ? { ...inputOptions, type, selectOptions: selectOptions ?? [] }
+      : { ...inputOptions, type },
+  } as Field;
+};
+
+/**
+ * Sets the DB type and, when the current input can't edit it, switches to one that can: a select becomes a
+ * multi-select on JSONB (and back on a text column) and keeps its options, and anything else gets the type's default.
+ */
+const withDbType = (field: Field, type: IDbColumnType): Field => {
+  const updated = { ...field, dbConfig: { ...field.dbConfig, type } };
+  const current = field.inputOptions.type;
+  if (isInputTypeAllowed(type, current)) return updated;
+
+  const allowed = INPUT_TYPES_BY_DB_TYPE[type];
+  const next = (isSelectInput(current) && allowed.find(isSelectInput)) || allowed[0];
+  return withInputType(updated, next);
+};
 
 export default function EntityGeneratorForm() {
   const [entity, setEntity] = useState<Partial<IEntity>>({
@@ -56,6 +121,10 @@ export default function EntityGeneratorForm() {
       // A multi-select keeps a JSON array of the chosen values, and the API refuses to start otherwise.
       if (field.inputOptions.type === "multi-select" && field.dbConfig.type !== "jsonb") {
         newErrors[`field-${index}-inputType`] = "A multi-select needs the JSONB DB type, because it stores a list";
+      } else if (!isInputTypeAllowed(field.dbConfig.type, field.inputOptions.type)) {
+        const allowed = INPUT_TYPES_BY_DB_TYPE[field.dbConfig.type].map((type) => INPUT_TYPE_LABELS[type]).join(", ");
+        newErrors[`field-${index}-inputType`] =
+          `A ${DB_TYPE_LABELS[field.dbConfig.type]} column needs one of these inputs: ${allowed}`;
       }
     });
 
@@ -426,30 +495,17 @@ export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
                       </Label>
                       <Select
                         value={field.dbConfig.type}
-                        onValueChange={(value) => {
-                          const updatedField = {
-                            ...field,
-                            dbConfig: {
-                              ...field.dbConfig,
-                              type: value as IDbColumnType,
-                            },
-                          };
-                          updateField(index, updatedField);
-                        }}
+                        onValueChange={(value) => updateField(index, withDbType(field, value as IDbColumnType))}
                       >
                         <SelectTrigger id={`field-${index}-type`} className="col-span-3">
                           <SelectValue placeholder="Select DB Type" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="boolean">Boolean</SelectItem>
-                          <SelectItem value="varchar">Varchar</SelectItem>
-                          <SelectItem value="text">Text</SelectItem>
-                          <SelectItem value="integer">Integer</SelectItem>
-                          <SelectItem value="float">Float</SelectItem>
-                          <SelectItem value="date">Date</SelectItem>
-                          <SelectItem value="timestamp">Timestamp</SelectItem>
-                          <SelectItem value="uuid">UUID</SelectItem>
-                          <SelectItem value="jsonb">JSONB</SelectItem>
+                          {(Object.keys(DB_TYPE_LABELS) as IDbColumnType[]).map((type) => (
+                            <SelectItem key={type} value={type}>
+                              {DB_TYPE_LABELS[type]}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -460,22 +516,7 @@ export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
                       </Label>
                       <Select
                         value={field.inputOptions.type as string}
-                        onValueChange={(value) => {
-                          const updatedField = {
-                            ...field,
-                            inputOptions: {
-                              ...field.inputOptions,
-                              type: value as any,
-                              // Initialize selectOptions if type is select
-                              ...(value === "select" || value === "multi-select"
-                                ? {
-                                    selectOptions: field.inputOptions.selectOptions || [],
-                                  }
-                                : {}),
-                            },
-                          };
-                          updateField(index, updatedField);
-                        }}
+                        onValueChange={(value) => updateField(index, withInputType(field, value as InputType))}
                       >
                         <div className="col-span-3">
                           <SelectTrigger
@@ -489,15 +530,12 @@ export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
                           )}
                         </div>
                         <SelectContent>
-                          <SelectItem value="text">Text</SelectItem>
-                          <SelectItem value="textarea">Textarea</SelectItem>
-                          <SelectItem value="checkbox">Checkbox</SelectItem>
-                          <SelectItem value="select">Select</SelectItem>
-                          <SelectItem value="multi-select">Multi-Select</SelectItem>
-                          <SelectItem value="number">Number</SelectItem>
-                          <SelectItem value="date">Date</SelectItem>
-                          <SelectItem value="json">JSON</SelectItem>
-                          <SelectItem value="uuid">UUID</SelectItem>
+                          {/* Only the inputs that can edit the DB type, so the form, validation and column agree. */}
+                          {INPUT_TYPES_BY_DB_TYPE[field.dbConfig.type].map((type) => (
+                            <SelectItem key={type} value={type}>
+                              {INPUT_TYPE_LABELS[type]}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>

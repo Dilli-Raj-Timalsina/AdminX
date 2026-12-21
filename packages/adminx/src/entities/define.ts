@@ -60,6 +60,30 @@ const DEFAULT_INPUT_TYPES: Record<IDbColumnType, InputType> = {
   uuid: "uuid",
 };
 
+/**
+ * The inputs that can edit each column type, the default first. A `select` stores one option's value, so it needs a
+ * text column, and a `multi-select` stores a list of them, so it needs `jsonb`. The admin panel's entity designer
+ * offers only these, so it can't generate a field whose form, validation and column disagree.
+ */
+export const INPUT_TYPES_BY_DB_TYPE: Readonly<Record<IDbColumnType, readonly InputType[]>> = {
+  boolean: ["checkbox"],
+  char: ["text", "select"],
+  varchar: ["text", "textarea", "select"],
+  text: ["textarea", "text", "select"],
+  smallint: ["number"],
+  integer: ["number"],
+  float: ["number"],
+  date: ["date"],
+  timestamp: ["date"],
+  timestamptz: ["date"],
+  jsonb: ["json", "multi-select"],
+  uuid: ["uuid"],
+};
+
+/** Whether `inputType` can edit a column of `dbType` (see INPUT_TYPES_BY_DB_TYPE). */
+export const isInputTypeAllowed = (dbType: IDbColumnType, inputType: InputType): boolean =>
+  INPUT_TYPES_BY_DB_TYPE[dbType]?.includes(inputType) ?? false;
+
 const defaultInputType = (field: FieldDefinition): InputType => {
   const { type } = field.dbConfig;
   if (field.inputOptions?.selectOptions?.length) {

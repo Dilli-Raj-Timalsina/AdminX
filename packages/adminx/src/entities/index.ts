@@ -10,7 +10,14 @@ export {
   isSearchable,
   isSortable,
 } from "./columns";
-export { defineEntity, resolveEntity, toLabel, toSnakeCase } from "./define";
+export {
+  INPUT_TYPES_BY_DB_TYPE,
+  defineEntity,
+  isInputTypeAllowed,
+  resolveEntity,
+  toLabel,
+  toSnakeCase,
+} from "./define";
 export type {
   EntityDefinition,
   FieldDefinition,

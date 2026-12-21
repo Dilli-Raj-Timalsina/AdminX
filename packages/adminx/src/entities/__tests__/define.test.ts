@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { defineEntity, toLabel, toSnakeCase } from "../define";
+import { INPUT_TYPES_BY_DB_TYPE, defineEntity, isInputTypeAllowed, toLabel, toSnakeCase } from "../define";
+import type { IDbColumnType } from "../types";
 
 describe("defineEntity", () => {
   const products = defineEntity({
@@ -100,5 +101,33 @@ describe("names", () => {
     ["isbn", "ISBN"],
   ])("%s as a label is %s", (name, expected) => {
     expect(toLabel(name)).toBe(expected);
+  });
+});
+
+describe("INPUT_TYPES_BY_DB_TYPE", () => {
+  it("starts each column type's list with the input defineEntity picks by default", () => {
+    for (const [type, inputs] of Object.entries(INPUT_TYPES_BY_DB_TYPE)) {
+      const entity = defineEntity({
+        key: "things",
+        fields: [{ key: "value", dbConfig: { type: type as IDbColumnType } }],
+      });
+      expect(entity.fields.find((field) => field.key === "value")?.inputOptions.type).toBe(inputs[0]);
+    }
+  });
+
+  it("allows a select only on text columns and a multi-select only on jsonb", () => {
+    expect(isInputTypeAllowed("varchar", "select")).toBe(true);
+    expect(isInputTypeAllowed("text", "select")).toBe(true);
+    expect(isInputTypeAllowed("jsonb", "multi-select")).toBe(true);
+    expect(isInputTypeAllowed("uuid", "select")).toBe(false);
+    expect(isInputTypeAllowed("integer", "select")).toBe(false);
+    expect(isInputTypeAllowed("varchar", "multi-select")).toBe(false);
+  });
+
+  it("refuses inputs that don't match the column", () => {
+    expect(isInputTypeAllowed("integer", "textarea")).toBe(false);
+    expect(isInputTypeAllowed("varchar", "checkbox")).toBe(false);
+    expect(isInputTypeAllowed("uuid", "text")).toBe(false);
+    expect(isInputTypeAllowed("varchar", "uuid")).toBe(false);
   });
 });
