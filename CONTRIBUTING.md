@@ -75,6 +75,13 @@ Keep each pull request to one change. Small pull requests are quicker to review 
 - Integration tests run against a real Postgres: `pnpm db:up`, then `pnpm test:integration`. They live in `packages/adminx/src/__tests__/integration/` as `*.integration.test.ts`, use `startIntegrationApp` from [`harness.ts`](packages/adminx/src/__tests__/integration/harness.ts), and each test file gets its own schema, dropped afterwards. They read `DATABASE_URL`, and default to the Compose database on `localhost:5433` (set it if you changed `ADMINX_DB_PORT`). `pnpm test` and `pnpm check` skip them and need no database; CI runs them on every pull request.
 - Browser tests ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)) are planned.
 
+### GitHub Actions workflows
+
+- Pin every action to a full commit SHA, with its version in a comment: `uses: actions/checkout@<sha> # v7.0.1`. Dependabot updates the SHA and the comment together.
+- Give each workflow `permissions: contents: read`, and grant more only to the job that needs it, such as `packages: write` to the job that publishes.
+- Check out with `persist-credentials: false` unless the job pushes, and pass `${{ … }}` values to `run:` scripts through `env:` instead of writing them into the script.
+- CI's "Audit the GitHub Actions workflows" job runs [zizmor](https://docs.zizmor.sh) and fails on medium or high findings. Run it locally with `pipx run zizmor .github/workflows`.
+
 ### Changelog
 
 For changes users will notice, add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
