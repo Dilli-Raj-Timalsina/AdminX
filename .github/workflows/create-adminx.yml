@@ -14,7 +14,7 @@ jobs:
     name: Pack the template and test the scaffolder
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # The root package.json names pnpm as the package manager, which setup-node would
       # try to cache. This job doesn't install pnpm or any dependencies, so skip that.
