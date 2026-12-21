@@ -72,7 +72,8 @@ Keep each pull request to one change. Small pull requests are quicker to review 
 - The library's unit tests use [Vitest](https://vitest.dev) and live in `__tests__` folders next to the code they test. Run `pnpm test`, or `pnpm --filter adminxjs test:watch` while you work.
 - Tests for SQL generation assert the exact query and parameters. [`crud-service.test.ts`](packages/adminx/src/core/__tests__/crud-service.test.ts) shows the pattern. HTTP tests mount `adminx()` on a fake database with `createTestApp` from [`helpers.ts`](packages/adminx/src/__tests__/helpers.ts).
 - For changes to packaging, the CLI or the admin panel's assets, run `pnpm pack:adminx` and then `DATABASE_URL=… node scripts/smoke-test.mjs dist/adminxjs-<version>.tgz`, which installs the tarball in an empty project and uses it as a user would. CI runs it on every pull request.
-- Integration tests against Postgres ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)) and browser tests ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)) are planned.
+- Integration tests run against a real Postgres: `pnpm db:up`, then `pnpm test:integration`. They live in `packages/adminx/src/__tests__/integration/` as `*.integration.test.ts`, use `startIntegrationApp` from [`harness.ts`](packages/adminx/src/__tests__/integration/harness.ts), and each test file gets its own schema, dropped afterwards. They read `DATABASE_URL`, and default to the Compose database on `localhost:5433` (set it if you changed `ADMINX_DB_PORT`). `pnpm test` and `pnpm check` skip them and need no database; CI runs them on every pull request.
+- Browser tests ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)) are planned.
 
 ### Changelog
 
