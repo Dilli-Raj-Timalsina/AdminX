@@ -49,6 +49,8 @@ Run these scripts from `packages/admin-ui/`, or from the root with `pnpm --filte
 | `pnpm lint` | Check `src/` and `vite.config.ts` with Biome |
 | `pnpm lint:fix` | Apply Biome's formatting and lint fixes |
 | `pnpm typecheck` | Type-check with TypeScript |
+| `pnpm test` | Run the unit and component tests once, with Vitest |
+| `pnpm test:watch` | Run them again whenever you save |
 
 ## Pages
 
@@ -368,9 +370,18 @@ Change `formatValue` in [`columns.tsx`](src/components/admin/datas/columns.tsx).
 
 ## Testing your changes
 
-The panel has no automated tests yet; browser tests are planned ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)). Before you open a pull request:
+The panel has fast unit and component tests, and browser tests in [`e2e/`](../../e2e/) (`pnpm test:e2e` from the root).
 
-1. Run `pnpm lint` and `pnpm typecheck` here, or `pnpm check` from the root, which also builds the panel and the library.
+**Unit and component tests** use [Vitest](https://vitest.dev) with jsdom and [Testing Library](https://testing-library.com). Run them with `pnpm test` here, `pnpm test:watch` while you work, or `pnpm --filter @adminx/admin-ui test` from the root. They need no API or database, and `pnpm check` runs them. To write one:
+
+- Put it in a `__tests__` folder next to the code, named `<file>.test.ts`, or `.test.tsx` for a component. Vitest finds `src/**/*.test.{ts,tsx}`.
+- Build entities with `defineEntity` from `adminxjs/entities`, as the server does, so defaults such as column names apply.
+- Render a component with `render` from `@testing-library/react`, find inputs by their label or role, and act with `@testing-library/user-event`. `src/test-setup.ts` adds the jest-dom matchers, cleans up after each test, and fills in the browser APIs that jsdom lacks and Radix UI needs.
+- To test code that calls the API, stub `fetch` with `vi.stubGlobal`, as [`api.test.ts`](src/lib/__tests__/api.test.ts) does.
+
+Before you open a pull request:
+
+1. Run `pnpm lint`, `pnpm typecheck` and `pnpm test` here, or `pnpm check` from the root, which also builds the panel and the library.
 2. With `pnpm dev` running, go through each entity you changed at http://localhost:3000/admin/. The playground's Books entity has every kind of input.
    - Create a record.
    - Find it in the list with search and sorting.
