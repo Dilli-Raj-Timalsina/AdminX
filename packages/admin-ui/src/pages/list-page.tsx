@@ -114,15 +114,16 @@ function EntityList({ entity }: { entity: IEntity }) {
     };
   }, [entityName, params, request]);
 
+  /** Deletes the confirmed row. The dialog closes when this resolves to true, and stays open on an error. */
   const handleConfirmDelete = async () => {
-    if (!pendingDelete) return;
+    if (!pendingDelete) return false;
     const res = await deleteEntity(pendingDelete.id, entityName);
     if (res.error) {
       toast.error(res.error, {
         position: "bottom-right",
         duration: 5000,
       });
-      return;
+      return false;
     }
     toast.success("Record deleted successfully", {
       position: "bottom-right",
@@ -130,6 +131,7 @@ function EntityList({ entity }: { entity: IEntity }) {
       className: "text-blue-500",
     });
     reload();
+    return true;
   };
 
   const columns = useMemo(

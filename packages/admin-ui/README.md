@@ -181,7 +181,7 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
   - The first load shows a spinner. While a later page loads, the current rows stay on screen, dimmed.
 - **Search** runs once typing has paused for 300 ms, and goes back to the first page, as a new sort does.
 - **Past the last page:** if a page comes back empty while earlier pages have rows, as after deleting the last record on the last page, the table shows the last page instead.
-- **Deleting** asks first, in a dialog named after the record's `name` or `title`.
+- **Deleting** asks first, in a dialog named after the record's `name` or `title`. Its Delete button sends one request and reads "Deleting…" until the API answers; the buttons are disabled meanwhile, and Escape doesn't close the dialog. It closes once the record is deleted. If the API refuses, an error toast shows and the dialog stays open, so you can try again or cancel.
 - **Reloading:** after an edit or a delete, the reload counter changes, and the page loads again.
 
 [`DataTable`](src/components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) in manual mode. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
