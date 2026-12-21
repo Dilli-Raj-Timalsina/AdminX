@@ -17,6 +17,6 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["src/**/*", "scripts/**/*", "tsup.config.ts", "vite.config.mts"],
+  "include": ["src/**/*", "scripts/**/*", "tsup.config.ts", "vite.config.mts", "vitest.integration.config.mts"],
   "exclude": ["node_modules", "dist"]
 }
