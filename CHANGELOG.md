@@ -8,11 +8,15 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 - Integration tests that run the generated API against a real Postgres: table sync, CRUD for every column type, 400, 404 and 409 responses, filters and unknown keys. Run them with `pnpm test:integration`; CI runs them on every pull request. `pnpm test` still needs no database ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)).
 - Browser tests of the admin panel with Playwright: creating, editing and deleting records, error toasts, the entity viewer and the docs page. Run them with `pnpm test:e2e`; CI runs them on every pull request and uploads the report when they fail ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)).
+- `adminxjs/entities` exports `findEntityProblems`, which returns every problem AdminX would refuse to start with, each with its entity, field and property; `identifierProblem`, which says why a name can't be a table or column name; and `COLUMN_INPUT_TYPES`, the inputs that suit each column type.
 
 ### Fixed
 
 - The admin panel's delete dialog waits for the API: it shows "Deleting…" and disables its buttons until the request ends, sends one request however often Delete is clicked, closes once the record is deleted, and stays open with the error when deleting fails. It used to close at once, and report nothing in the dialog ([#74](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/74)).
 - The admin panel smooths its text in Firefox on macOS too, as Tailwind's `antialiased` does ([#76](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/76)).
+- The entity designer checks a draft the way AdminX does before it copies the code: table, column and key names must be plain identifiers of at most 63 characters, keys and columns must not repeat, an `id` field needs a primary key type, and select options need a label and a unique value. Problems show under their inputs and on the tabs ([#77](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/77)).
+- The designer offers only the inputs that suit a field's DB type, such as Number for an integer, and switches the input when the DB type changes. It offers every DB type, `char`, `smallint` and `timestamptz` included ([#79](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/79)).
+- The designer names the copied code's constant from the singular name's words, such as `BlogPostEntity` for "Blog post", and asks for a singular name that starts with a letter, so the code always compiles ([#75](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/75)).
 
 ## [0.4.0] - 2026-12-20
 

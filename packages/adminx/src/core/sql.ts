@@ -1,5 +1,9 @@
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const MAX_IDENTIFIER_LENGTH = 63; // Postgres truncates longer names
+/** Postgres truncates longer names. */
+export const MAX_IDENTIFIER_LENGTH = 63;
+
+/** Whether a name has only letters, digits and underscores, and starts with a letter or underscore. Not its length. */
+export const isIdentifier = (name: string): boolean => IDENTIFIER.test(name);
 
 /**
  * Quote a table, column or index name for use in SQL text.

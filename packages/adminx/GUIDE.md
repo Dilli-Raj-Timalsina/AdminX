@@ -100,7 +100,7 @@ src/
   entities/              published as adminxjs/entities, which the admin panel imports too
     index.ts             what adminxjs/entities exports
     types.ts             IEntity, EntityDefinition and the other definition types
-    define.ts            defineEntity and resolveEntity: defaults and timestamps
+    define.ts            defineEntity and resolveEntity: defaults and timestamps, and COLUMN_INPUT_TYPES
     columns.ts           isSearchable, isSortable and filterOperators
     utils.ts             primary key and column helpers, and the checks run at startup
   http/
@@ -165,12 +165,14 @@ Every path AdminX serves is relative to where the handler is mounted: `app.use("
 `adminx(config)` does this before it returns, without querying the database:
 
 1. **Resolve the definitions.** [`resolveConfig`](src/config.ts) needs an `entities` array. It passes each definition through [`resolveEntity`](src/entities/define.ts), which fills in what's left out: table and column names in snake_case, labels, input types, and an `id` uuid primary key when no field has the key `id`. It also turns `dbConfig.timestamps: true` into `created_at` and `updated_at` fields, so nothing else handles that option, and throws if the entity defines either column itself. Entities from `defineEntity` are already resolved, and resolving them again changes nothing.
-2. **Check them.** `assertValidEntities` in [`entities/utils.ts`](src/entities/utils.ts) throws if any of these is true:
+2. **Check them.** `assertValidEntities` in [`entities/utils.ts`](src/entities/utils.ts) throws the first problem that `findEntityProblems` finds. These are the problems:
    - A table or column name isn't a plain identifier of at most 63 characters.
    - Two entities use the same table, or two fields of one entity the same column.
    - A field sets `autoTimestamp` but its column isn't a date or time.
    - A `multi-select` field doesn't have a `jsonb` column and `selectOptions`.
    - An entry in `dbConfig.indexes` has no fields, or names a field the entity doesn't have.
+
+   `findEntityProblems` returns all of them, each with the index of its entity and field and the property to change. `adminxjs/entities` exports it, with `identifierProblem`, so the admin panel's designer checks a draft with the same rules before it copies the code.
 3. **Resolve the options.** `resolveConfig` fills in every default, checks the paths ([Mount paths](#mount-paths)), and reads `api.bodyLimit` into bytes with `parseByteSize`.
 4. **Build the handler.** `createHandler` creates the database, the `CrudService`, the OpenAPI document and the MCP tool schemas, once, and mounts the routers.
 
@@ -325,7 +327,7 @@ Two input types narrow it: a `select` on a text column takes one of its `selectO
 
 A column named like one of these parameters can't be filtered here, although the list endpoint can filter it. `checkAggregate` applies the rules that span parameters, such as intervals only on date columns, to both the query string and the MCP tool's input.
 
-The admin panel imports `isSearchable` and `isSortable` from `adminxjs/entities`, which is [`src/entities/`](src/entities/), so the API and the panel offer the same sorts and searches. The filter operators are defined there too.
+The admin panel imports `isSearchable` and `isSortable` from `adminxjs/entities`, which is [`src/entities/`](src/entities/), so the API and the panel offer the same sorts and searches. The filter operators are defined there too, and so is `COLUMN_INPUT_TYPES`: the inputs that can edit each column type, the default first, which `defineEntity` and the designer both use.
 
 ## The CRUD service
 
