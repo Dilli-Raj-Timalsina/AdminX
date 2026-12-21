@@ -10,6 +10,10 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - Browser tests of the admin panel with Playwright: creating, editing and deleting records, error toasts, the entity viewer and the docs page. Run them with `pnpm test:e2e`; CI runs them on every pull request and uploads the report when they fail ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)).
 - `adminxjs/entities` exports `findEntityProblems`, which returns every problem AdminX would refuse to start with, each with its entity, field and property; `identifierProblem`, which says why a name can't be a table or column name; and `COLUMN_INPUT_TYPES`, the inputs that suit each column type.
 
+### Changed
+
+- The standalone server's rate limit counts IPv6 clients per /56 network instead of per address, so a client can't get a fresh limit by switching addresses within its own block (express-rate-limit 8). IPv4 clients are still counted per address.
+
 ### Fixed
 
 - The admin panel's delete dialog waits for the API: it shows "Deleting…" and disables its buttons until the request ends, sends one request however often Delete is clicked, closes once the record is deleted, and stays open with the error when deleting fails. It used to close at once, and report nothing in the dialog ([#74](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/74)).
