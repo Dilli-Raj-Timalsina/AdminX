@@ -7,6 +7,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 ### Added
 
 - Integration tests that run the generated API against a real Postgres: table sync, CRUD for every column type, 400, 404 and 409 responses, filters and unknown keys. Run them with `pnpm test:integration`; CI runs them on every pull request. `pnpm test` still needs no database ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)).
+- Browser tests of the admin panel with Playwright: creating, editing and deleting records, error toasts, the entity viewer and the docs page. Run them with `pnpm test:e2e`; CI runs them on every pull request and uploads the report when they fail ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)).
 
 ### Fixed
 

@@ -18,6 +18,7 @@ pnpm dev                                     # the playground's API on :8080, th
 | `pnpm check` | Lint, typecheck, test and build everything, as CI does. Run it before you finish. |
 | `pnpm --filter adminxjs test` | Run the library's tests (Vitest, no database needed) |
 | `pnpm test:integration` | Run the integration tests against Postgres (`pnpm db:up` first, `DATABASE_URL` if not on :5433). Not part of `pnpm check`; CI runs them. |
+| `pnpm test:e2e` | Run the browser tests of the admin panel in `e2e/` (Playwright; `pnpm db:up` and `pnpm build` first, `DATABASE_URL` if not on :5433). Not part of `pnpm check`; CI runs them. |
 | `pnpm --filter adminxjs lint:fix` | Apply Biome's formatting and lint fixes to the library |
 | `pnpm --filter @adminx/admin-ui lint:fix` | The same for the admin panel |
 | `pnpm dev:api` / `pnpm dev:admin` | Run the playground's API, or the admin panel's dev server, alone |
@@ -29,6 +30,7 @@ pnpm dev                                     # the playground's API on :8080, th
 
 | Path | What's there |
 | --- | --- |
+| `e2e/` | Playwright tests that drive the admin panel against the built playground |
 | `playground/entities/` | The sample entity definitions, one file each |
 | `playground/adminx.config.ts` | Registers them in `entities`, and sets the titles |
 | `packages/adminx/src/entities/` | The definition format (`IEntity` in `types.ts`), `defineEntity` and its defaults (`define.ts`) |
