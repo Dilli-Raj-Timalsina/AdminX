@@ -141,8 +141,8 @@ A failed call returns a tool error whose text says what went wrong, so the agent
 
 | Problem | Error text |
 | --- | --- |
-| A field fails validation | `Input validation error: Invalid arguments for tool users_create: role: Invalid enum value. Expected 'admin' \| 'user' \| 'guest', received 'owner'` |
-| An argument isn't a column | `… changes: Unrecognized key(s) in object: 'id'` |
+| A field fails validation | `Input validation error: Invalid arguments for tool users_create: role: Invalid option: expected one of "admin"\|"user"\|"guest"` |
+| An argument isn't a column | `… changes: Unrecognized key: "id"` |
 | A unique value is taken | `Key (email)=(ada@example.com) already exists.` |
 | No record has the id | `Record not found` |
 

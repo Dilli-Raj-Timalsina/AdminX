@@ -4,6 +4,10 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+- Moved to Zod 4 and `@asteasolutions/zod-to-openapi` 8, which fixes the memory exhaustion advisory GHSA-mrhx-c7xc-m3w5 in `pnpm audit --prod`. Validation messages now use Zod 4's wording, such as `Invalid option: expected one of "a"|"b"` and `Unrecognized key: "x"` ([#7](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/7)).
+
 ## [0.4.0] - 2026-12-20
 
 AdminX is now an npm package, [`adminxjs`](https://www.npmjs.com/package/adminxjs). Install it in your project instead of cloning this repository ([#15](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/15)).

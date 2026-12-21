@@ -221,7 +221,7 @@ The API checks every request against schemas generated from the entity before an
 A request that fails validation gets a 400 listing every problem:
 
 ```text
-Invalid input: role: Invalid enum value. Expected 'admin' | 'user' | 'guest', received 'owner'; email: Required
+Invalid input: role: Invalid option: expected one of "admin"|"user"|"guest"; email: Invalid input: expected string, received undefined
 ```
 
 The admin panel's forms check types and required values before sending them, and show the API's messages, such as those from `saveOptions.validate`, on the inputs they concern.
