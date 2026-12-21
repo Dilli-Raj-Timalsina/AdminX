@@ -33,6 +33,38 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  integration:
+    name: Integration tests against Postgres
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: adminx
+          POSTGRES_PASSWORD: adminx
+          POSTGRES_DB: adminx
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U adminx -d adminx"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:integration
+        env:
+          DATABASE_URL: postgres://adminx:adminx@localhost:5432/adminx
+
   package:
     name: Install the package and use it (Node ${{ matrix.node }})
     runs-on: ubuntu-latest

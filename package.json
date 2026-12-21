@@ -1,6 +1,6 @@
 {
   "name": "adminx",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "Define your data model once. Get Postgres tables, a validated REST API, OpenAPI docs, an admin panel and MCP tools for AI agents, in any Express app.",
   "keywords": [
@@ -41,6 +41,7 @@
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
+    "test:integration": "pnpm --filter adminxjs test:integration",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "pack:adminx": "pnpm --filter adminxjs pack --pack-destination dist",
     "db:up": "docker compose up -d --wait",

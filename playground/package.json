@@ -1,6 +1,6 @@
 {
   "name": "@adminx/playground",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "The example app that pnpm dev runs: AdminX with sample entities, used the way a project would use it",
   "type": "module",

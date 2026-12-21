@@ -4,6 +4,12 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- Integration tests that run the generated API against a real Postgres: table sync, CRUD for every column type, 400, 404 and 409 responses, filters and unknown keys. Run them with `pnpm test:integration`; CI runs them on every pull request. `pnpm test` still needs no database ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)).
+
+## [0.4.0] - 2026-12-20
+
 AdminX is now an npm package, [`adminxjs`](https://www.npmjs.com/package/adminxjs). Install it in your project instead of cloning this repository ([#15](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/15)).
 
 ### Added
@@ -119,7 +125,8 @@ AdminX is now an npm package, [`adminxjs`](https://www.npmjs.com/package/adminxj
 - The entity management page failed to build.
 - API docs said "a" before names that start with a vowel, such as "Create a Insight".
 
-[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Dilli-Raj-Timalsina/AdminX/compare/v0.1.0...v0.2.0
