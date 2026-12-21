@@ -14,13 +14,15 @@ on:
 
 permissions:
   contents: read
-  id-token: write # npm provenance, and trusted publishing once it's set up on npmjs.com
 
 jobs:
   publish:
     name: Publish adminxjs to npm
     runs-on: ubuntu-latest
     environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm provenance, and trusted publishing once it's set up on npmjs.com
     services:
       postgres:
         image: postgres:17-alpine
@@ -36,22 +38,27 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      # No dependency cache here: a poisoned cache entry from another workflow would end up in the published package.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          package-manager-cache: false
           registry-url: https://registry.npmjs.org
 
       - name: Check that the tag matches the package version
         if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
         run: |
           version=$(node -p "require('./packages/adminx/package.json').version")
-          if [ "${{ github.event.release.tag_name }}" != "v$version" ]; then
-            echo "::error::The release tag ${{ github.event.release.tag_name }} doesn't match the package version v$version."
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The release tag $TAG doesn't match the package version v$version."
             exit 1
           fi
 
@@ -72,6 +79,9 @@ jobs:
           version=$(node -p "require('./packages/adminx/package.json').version")
           tag=latest
           case "$version" in *-*) tag=next ;; esac
-          npm publish ./dist/adminxjs-*.tgz --access public --provenance --tag "$tag" ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry-run' || '' }}
+          dry_run=""
+          if [ "$DRY_RUN" = "true" ]; then dry_run="--dry-run"; fi
+          npm publish ./dist/adminxjs-*.tgz --access public --provenance --tag "$tag" $dry_run
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
