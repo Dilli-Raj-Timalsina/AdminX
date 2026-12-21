@@ -42,7 +42,7 @@ describe("generateAggregateQuerySchema", () => {
     [{ groupBy: "status:month" }, "groupBy.0: Only date columns can be grouped by month. Date columns: launched_at"],
     [{ groupBy: "launched_at:hour" }, 'groupBy.0: Unknown interval "hour". Intervals: year, quarter, month, week, day'],
     [{ groupBy: "status,status" }, "groupBy.1: Group by status once"],
-    [{ sum: "name" }, "sum.0: Invalid enum value. Expected 'stock' | 'price', received 'name'"],
+    [{ sum: "name" }, 'sum.0: Invalid option: expected one of "stock"|"price"'],
     [
       { sort: "-sum.name" },
       'sort: Can\'t sort by "sum.name". Sort by count, a grouped column, or a function of a column such as sum.price',
@@ -51,7 +51,7 @@ describe("generateAggregateQuerySchema", () => {
       { sort: "status" },
       "sort.0: Can't sort by status, which isn't grouped. Sort by count, a column in groupBy, or a function of a column such as sum.price",
     ],
-    [{ page: "2" }, ": Unrecognized key(s) in object: 'page'"],
+    [{ page: "2" }, ': Unrecognized key: "page"'],
   ])("refuses %o, saying what would work", (query, reason) => {
     expect(issues(schema.safeParse(query))).toEqual([reason]);
   });
@@ -70,7 +70,7 @@ describe("generateAggregateQuerySchema", () => {
     };
     expect(generateListQuerySchema(withMax).parse({ max: "3" })).toMatchObject({ max: { eq: 3 } });
     expect(issues(generateAggregateQuerySchema(withMax).safeParse({ max: "3" }))).toEqual([
-      "max.0: Invalid enum value. Expected 'stock' | 'price' | 'launched_at' | 'max', received '3'",
+      'max.0: Invalid option: expected one of "stock"|"price"|"launched_at"|"max"',
     ]);
   });
 });

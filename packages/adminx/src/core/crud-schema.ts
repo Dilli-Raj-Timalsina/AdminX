@@ -23,7 +23,7 @@ import {
 // For .openapi({ readOnly }) below. Extending twice is a no-op.
 extendZodWithOpenApi(z);
 
-type Shape = Record<string, z.ZodTypeAny>;
+type Shape = Record<string, z.ZodType>;
 
 const STRING_TYPES = new Set(["char", "varchar", "text"]);
 
@@ -65,7 +65,7 @@ const optionValues = (field: EntityField): [string, ...string[]] | undefined => 
  * The Zod type of a column value as it appears in a JSON request body. jsonb values come out as parsed JSON;
  * inputSchema turns them into JSON text for the database.
  */
-const valueSchema = (field: EntityField): z.ZodTypeAny => {
+const valueSchema = (field: EntityField): z.ZodType => {
   const { type } = field.dbConfig;
   const values = optionValues(field);
   if (field.inputOptions.type === "select" && values && STRING_TYPES.has(type)) {
@@ -109,7 +109,7 @@ const valueSchema = (field: EntityField): z.ZodTypeAny => {
 };
 
 /** A column value in a create/update body, with the field's required/saveOptions rules applied. */
-const inputSchema = (field: EntityField): z.ZodTypeAny => {
+const inputSchema = (field: EntityField): z.ZodType => {
   let schema = valueSchema(field);
 
   const { label, required } = field.inputOptions;
@@ -129,7 +129,7 @@ const inputSchema = (field: EntityField): z.ZodTypeAny => {
       } catch {
         error = "Invalid value";
       }
-      if (error) ctx.addIssue({ code: z.ZodIssueCode.custom, message: error });
+      if (error) ctx.addIssue({ code: "custom", message: error });
     });
   }
   if (transform) {
@@ -149,7 +149,7 @@ const inputSchema = (field: EntityField): z.ZodTypeAny => {
 const queryBooleanSchema = () => z.enum(["true", "false"]).transform((value) => value === "true");
 
 /** A filter value from the query string, where everything arrives as text. */
-const queryValueSchema = (field: EntityField): z.ZodTypeAny => {
+const queryValueSchema = (field: EntityField): z.ZodType => {
   switch (field.dbConfig.type) {
     case "boolean":
       return queryBooleanSchema();
@@ -180,7 +180,7 @@ const queryValueSchema = (field: EntityField): z.ZodTypeAny => {
 };
 
 /** A column value as the API returns it. */
-const responseValueSchema = (field: EntityField): z.ZodTypeAny => {
+const responseValueSchema = (field: EntityField): z.ZodType => {
   const values = optionValues(field);
   if (isMultiSelect(field) && values) return z.array(z.enum(values));
   return field.dbConfig.type === "jsonb" ? z.unknown() : valueSchema(field);
@@ -271,14 +271,14 @@ const containsSchema = () =>
     .transform((text) => text || undefined);
 
 /** A list in the query string: `role[in]=admin,user`, or `role[in]=admin&role[in]=user` for values with commas. */
-const queryListSchema = (item: z.ZodTypeAny) =>
+const queryListSchema = (item: z.ZodType) =>
   z.preprocess(
     (value) => (typeof value === "string" ? value.split(",").map((part) => part.trim()) : value),
     z.array(item).min(1).max(MAX_FILTER_VALUES),
   );
 
 /** An operator's value in the query string, where everything arrives as text. */
-const queryOperatorSchema = (field: EntityField, operator: FilterOperator): z.ZodTypeAny => {
+const queryOperatorSchema = (field: EntityField, operator: FilterOperator): z.ZodType => {
   switch (operator) {
     case "in":
       return queryListSchema(queryValueSchema(field));
@@ -294,7 +294,7 @@ const queryOperatorSchema = (field: EntityField, operator: FilterOperator): z.Zo
 };
 
 /** An operator's value in an MCP `where`, as a JSON value. */
-const whereOperatorSchema = (field: EntityField, operator: FilterOperator): z.ZodTypeAny => {
+const whereOperatorSchema = (field: EntityField, operator: FilterOperator): z.ZodType => {
   switch (operator) {
     case "eq":
     case "ne":
@@ -320,22 +320,18 @@ const whereOperatorSchema = (field: EntityField, operator: FilterOperator): z.Zo
 const filterSchema = (
   field: EntityField,
   operators: FilterOperator[],
-  operatorSchema: (field: EntityField, operator: FilterOperator) => z.ZodTypeAny,
+  operatorSchema: (field: EntityField, operator: FilterOperator) => z.ZodType,
 ) => {
   const shape: Shape = {};
   for (const operator of operators) {
     shape[operator] = operatorSchema(field, operator).optional().describe(OPERATOR_HINTS[operator]);
   }
-  const conditions = z
-    .object(shape, {
-      errorMap: (issue, ctx) =>
-        issue.code === z.ZodIssueCode.unrecognized_keys
-          ? {
-              message: `Can't filter with ${issue.keys.map((key) => `"${key}"`).join(", ")} here. This column's operators: ${operators.join(", ")}`,
-            }
-          : { message: ctx.defaultError },
-    })
-    .strict();
+  const conditions = z.strictObject(shape, {
+    error: (issue) =>
+      issue.code === "unrecognized_keys"
+        ? `Can't filter with ${issue.keys.map((key) => `"${key}"`).join(", ")} here. This column's operators: ${operators.join(", ")}`
+        : undefined,
+  });
   return z.preprocess((value) => {
     if (isOperatorObject(value)) return value;
     const bare = bareFilter(operators, value);
@@ -410,13 +406,13 @@ const sortSchema = (entity: IEntity) => {
       const unknown = keys.find((key) => !allowed.has(key.column));
       if (unknown) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: `Can't sort by "${unknown.column}". Sortable columns: ${sortable.join(", ")}`,
         });
         return z.NEVER;
       }
       if (keys.length > MAX_SORT_KEYS) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Sort by at most ${MAX_SORT_KEYS} columns` });
+        ctx.addIssue({ code: "custom", message: `Sort by at most ${MAX_SORT_KEYS} columns` });
         return z.NEVER;
       }
       return keys;

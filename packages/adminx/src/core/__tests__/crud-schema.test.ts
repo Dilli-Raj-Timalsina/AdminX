@@ -34,7 +34,7 @@ describe("generateCreateSchema", () => {
 
   it("validates a client-supplied id", () => {
     expect(schema.safeParse({ ...validProduct, id: UUID }).success).toBe(true);
-    expect(issues(schema.safeParse({ ...validProduct, id: "not-a-uuid" }))).toEqual(["id: Invalid uuid"]);
+    expect(issues(schema.safeParse({ ...validProduct, id: "not-a-uuid" }))).toEqual(["id: Invalid UUID"]);
   });
 
   it("applies saveOptions.trim and saveOptions.validate", () => {
@@ -47,12 +47,14 @@ describe("generateCreateSchema", () => {
   });
 
   it("only accepts configured select options", () => {
-    expect(issues(schema.safeParse({ ...validProduct, status: "archived" }))[0]).toMatch(/^status: Invalid enum value/);
+    expect(issues(schema.safeParse({ ...validProduct, status: "archived" }))[0]).toMatch(/^status: Invalid option/);
   });
 
   it("requires non-nullable columns and accepts null for nullable ones", () => {
     const { is_active: _omitted, ...withoutActive } = validProduct;
-    expect(issues(schema.safeParse(withoutActive))).toEqual(["is_active: Required"]);
+    expect(issues(schema.safeParse(withoutActive))).toEqual([
+      "is_active: Invalid input: expected boolean, received undefined",
+    ]);
     expect(schema.safeParse({ ...validProduct, price: null, launched_at: null }).success).toBe(true);
   });
 
@@ -114,13 +116,13 @@ describe("multi-select fields", () => {
   });
 
   it("rejects values that aren't options, and anything but a list", () => {
-    expect(issues(schema.safeParse({ ...validProduct, formats: ["vinyl"] }))[0]).toMatch(
-      /^formats\.0: Invalid enum value/,
-    );
+    expect(issues(schema.safeParse({ ...validProduct, formats: ["vinyl"] }))[0]).toMatch(/^formats\.0: Invalid option/);
     expect(issues(schema.safeParse({ ...validProduct, formats: '["ebook"]' }))).toEqual([
-      "formats: Expected array, received string",
+      "formats: Invalid input: expected array, received string",
     ]);
-    expect(issues(schema.safeParse(validProduct))).toEqual(["formats: Required"]);
+    expect(issues(schema.safeParse(validProduct))).toEqual([
+      "formats: Invalid input: expected array, received undefined",
+    ]);
   });
 
   it("needs at least one option when the field is required", () => {
@@ -253,7 +255,7 @@ describe("generateFilterSchema", () => {
     expect(tagged.parse({ tags: "new,sale" })).toEqual({ tags: { has: ["new", "sale"] } });
     expect(tagged.parse({ tags: { has: "sale" } })).toEqual({ tags: { has: ["sale"] } });
     expect(issues(tagged.safeParse({ tags: { has: "old" } }))).toEqual([
-      "tags.has.0: Invalid enum value. Expected 'new' | 'sale', received 'old'",
+      'tags.has.0: Invalid option: expected one of "new"|"sale"',
     ]);
   });
 
@@ -269,7 +271,7 @@ describe("generateFilterSchema", () => {
   });
 
   it("rejects keys that are not columns", () => {
-    expect(issues(schema.safeParse({ "1": "1 OR 1=1" }))).toEqual([": Unrecognized key(s) in object: '1'"]);
+    expect(issues(schema.safeParse({ "1": "1 OR 1=1" }))).toEqual([': Unrecognized key: "1"']);
   });
 });
 
@@ -325,7 +327,7 @@ describe("generateListQuerySchema", () => {
 
   it("offers search only when the entity has text columns", () => {
     expect(issues(generateListQuerySchema(withoutTextColumns).safeParse({ search: "desk" }))).toEqual([
-      ": Unrecognized key(s) in object: 'search'",
+      ': Unrecognized key: "search"',
     ]);
   });
 
@@ -345,7 +347,7 @@ describe("generateListQuerySchema", () => {
   });
 
   it("rejects unknown parameters", () => {
-    expect(issues(schema.safeParse({ limit: "10" }))).toEqual([": Unrecognized key(s) in object: 'limit'"]);
+    expect(issues(schema.safeParse({ limit: "10" }))).toEqual([': Unrecognized key: "limit"']);
   });
 });
 
@@ -353,9 +355,7 @@ describe("generateUpdateSchema with strict", () => {
   const schema = generateUpdateSchema(ProductEntity, { strict: true });
 
   it("rejects keys that are not columns instead of stripping them", () => {
-    expect(issues(schema.safeParse({ stock: 1, colour: "red" }))).toEqual([
-      ": Unrecognized key(s) in object: 'colour'",
-    ]);
+    expect(issues(schema.safeParse({ stock: 1, colour: "red" }))).toEqual([': Unrecognized key: "colour"']);
   });
 
   it("rejects the primary key, which can't change", () => {
@@ -377,9 +377,11 @@ describe("generateWhereSchema", () => {
       stock: { gte: 3, lt: 10 },
       price: { ne: null },
     });
-    expect(issues(schema.safeParse({ stock: { gte: "3" } }))).toEqual(["stock.gte: Expected number, received string"]);
+    expect(issues(schema.safeParse({ stock: { gte: "3" } }))).toEqual([
+      "stock.gte: Invalid input: expected number, received string",
+    ]);
     expect(issues(schema.safeParse({ status: { in: ["gone"] } }))).toEqual([
-      "status.in.0: Invalid enum value. Expected 'draft' | 'live', received 'gone'",
+      'status.in.0: Invalid option: expected one of "draft"|"live"',
     ]);
   });
 

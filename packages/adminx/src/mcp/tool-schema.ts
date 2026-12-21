@@ -10,7 +10,7 @@ type JsonSchema = Record<string, unknown>;
  * The JSON Schema of a Zod schema, from the same zod-to-openapi conversion that produces the API docs.
  * OpenAPI 3.1 schemas are JSON Schema 2020-12, the dialect MCP tool schemas use by default.
  */
-export const toJsonSchema = (schema: z.ZodTypeAny): JsonSchema => {
+export const toJsonSchema = (schema: z.ZodType): JsonSchema => {
   const registry = new OpenAPIRegistry();
   registry.register("Schema", schema);
   const { components } = new OpenApiGeneratorV31(registry.definitions).generateComponents();
@@ -26,7 +26,7 @@ export const toJsonSchema = (schema: z.ZodTypeAny): JsonSchema => {
  * Zod 4.2+ schemas implement both interfaces themselves; this adapter can go once the backend
  * moves to Zod 4 (#7).
  */
-export const toolSchema = <T extends z.ZodTypeAny>(schema: T): StandardSchemaWithJSON<z.input<T>, z.output<T>> => {
+export const toolSchema = <T extends z.ZodType>(schema: T): StandardSchemaWithJSON<z.input<T>, z.output<T>> => {
   const jsonSchema = toJsonSchema(schema);
   return {
     "~standard": {
