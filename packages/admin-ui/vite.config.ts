@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
-import { type Plugin, defineConfig } from "vite";
+import type { Plugin } from "vite";
+import { defineConfig } from "vitest/config";
 
 const src = fileURLToPath(new URL("./src", import.meta.url));
 const entities = fileURLToPath(new URL("../adminx/src/entities/index.ts", import.meta.url));
@@ -40,6 +41,11 @@ export default defineConfig(({ command }) => ({
       "/health-check": API,
       "/llms.txt": API,
     },
+  },
+  test: {
+    environment: "jsdom",
+    setupFiles: ["./src/test-setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
   },
   build: {
     outDir: "dist",
