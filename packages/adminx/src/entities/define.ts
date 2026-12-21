@@ -44,29 +44,34 @@ const singular = (plural: string): string => {
   return plural;
 };
 
-/** The input that edits a column type, when the definition doesn't name one. */
-const DEFAULT_INPUT_TYPES: Record<IDbColumnType, InputType> = {
-  boolean: "checkbox",
-  char: "text",
-  varchar: "text",
-  text: "textarea",
-  smallint: "number",
-  integer: "number",
-  float: "number",
-  date: "date",
-  timestamp: "date",
-  timestamptz: "date",
-  jsonb: "json",
-  uuid: "uuid",
+/**
+ * The inputs that edit each column type, the default first. Each one sends what the API accepts for the column: a
+ * `select` sends one of its option values, so it needs a text column, and a `multi-select` sends a list of them, so it
+ * needs `jsonb`. The admin panel's designer offers only these.
+ */
+export const COLUMN_INPUT_TYPES: Readonly<Record<IDbColumnType, readonly InputType[]>> = {
+  boolean: ["checkbox"],
+  char: ["text", "select"],
+  varchar: ["text", "select"],
+  text: ["textarea", "select"],
+  smallint: ["number"],
+  integer: ["number"],
+  float: ["number"],
+  date: ["date"],
+  timestamp: ["date"],
+  timestamptz: ["date"],
+  jsonb: ["json", "multi-select"],
+  uuid: ["uuid"],
 };
 
+/** The input that edits a column type, when the definition doesn't name one. */
 const defaultInputType = (field: FieldDefinition): InputType => {
-  const { type } = field.dbConfig;
+  const inputTypes = COLUMN_INPUT_TYPES[field.dbConfig.type];
   if (field.inputOptions?.selectOptions?.length) {
-    if (type === "jsonb") return "multi-select";
-    if (type === "varchar" || type === "char" || type === "text") return "select";
+    const choice = inputTypes.find((type) => type === "select" || type === "multi-select");
+    if (choice) return choice;
   }
-  return DEFAULT_INPUT_TYPES[type];
+  return inputTypes[0];
 };
 
 const ID_FIELD: FieldDefinition = { key: "id", dbConfig: { type: "uuid" } };

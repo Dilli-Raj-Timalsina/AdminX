@@ -181,7 +181,7 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
   - The first load shows a spinner. While a later page loads, the current rows stay on screen, dimmed.
 - **Search** runs once typing has paused for 300 ms, and goes back to the first page, as a new sort does.
 - **Past the last page:** if a page comes back empty while earlier pages have rows, as after deleting the last record on the last page, the table shows the last page instead.
-- **Deleting** asks first, in a dialog named after the record's `name` or `title`.
+- **Deleting** asks first, in a dialog named after the record's `name` or `title`. Its Delete button sends one request and reads "Deleting…" until the API answers; the buttons are disabled meanwhile, and Escape doesn't close the dialog. It closes once the record is deleted. If the API refuses, an error toast shows and the dialog stays open, so you can try again or cancel.
 - **Reloading:** after an edit or a delete, the reload counter changes, and the page loads again.
 
 [`DataTable`](src/components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) in manual mode. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
@@ -255,7 +255,7 @@ The API checks everything again. The form's checks are there for faster and clea
 ## The entity viewer and designer
 
 - **The viewer** (`/entities`) shows each entity in a tab: its key, table, API path and description, its fields with their column, types and flags, and its relations. It shows the definition as code, with the `IEntity` import, and copies it. The code is the resolved entity from `config.json`, so it includes what the server filled in, such as column names, labels, the id field and the timestamp fields. Functions such as `saveOptions.validate` aren't in it.
-- **The designer** (`/designer`) drafts a new definition in the browser: basic details, then fields with their database and input options, then relations. It checks the draft, previews it, and copies it as code that calls `defineEntity` from `adminxjs`. It doesn't save anything. Save the code in a file, and add the entity to the `entities` array of `adminx.config.ts`; in this repository, that's [`playground/adminx.config.ts`](../../playground/adminx.config.ts). Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)), and the API doesn't create relations yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
+- **The designer** (`/designer`) drafts a new definition in the browser: basic details, then fields with their database and input options, then relations. It checks the draft, previews it, and copies it as code that calls `defineEntity` from `adminxjs`. The Input Type menu offers only the inputs that suit the field's DB type (`COLUMN_INPUT_TYPES`), and changing the DB type switches the input to one that does. Before it copies, [`checkDraft`](src/lib/entity-draft.ts) checks names (plain identifiers of at most 63 characters), duplicate keys and columns, the `id` field's type, and select options, then runs `findEntityProblems`, the checks AdminX runs when it starts. Problems show in red under their inputs and as counts on the tabs, and update as you type. The code's constant is named from the singular name's words, such as `BlogPostEntity` for "Blog post", so the singular name must start with a letter. It doesn't save anything. Save the code in a file, and add the entity to the `entities` array of `adminx.config.ts`; in this repository, that's [`playground/adminx.config.ts`](../../playground/adminx.config.ts). Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)), and the API doesn't create relations yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
 
 ## Connect an AI client
 
@@ -333,7 +333,7 @@ There's nothing to change here. The sidebar, pages, forms and tables all come fr
    - In `valueSchema`, check what it holds and convert it to what the API takes.
 3. In [`src/components/admin/form/field-input.tsx`](src/components/admin/form/field-input.tsx), add a `case` that renders it. Spread `a11y` onto the focusable element, and pass it `ref`, `name`, `onBlur` and `disabled`, so that its label, error message and focus work.
 4. In [`src/components/admin/datas/columns.tsx`](src/components/admin/datas/columns.tsx), add it to `formatValue` if the table shouldn't show it as plain text.
-5. Offer it in the designer's Input Type menu, in [`src/pages/designer-page.tsx`](src/pages/designer-page.tsx).
+5. Add it to `COLUMN_INPUT_TYPES` in [`define.ts`](../adminx/src/entities/define.ts), for the column types it can edit, and to `INPUT_TYPE_LABELS` in [`src/lib/entity-draft.ts`](src/lib/entity-draft.ts). The designer's Input Type menu then offers it.
 6. If the API must treat it differently, change the library too ([library guide](../adminx/GUIDE.md)), and document it in [docs/entities.md](../../docs/entities.md).
 
 ### Add a page

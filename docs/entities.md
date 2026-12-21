@@ -87,7 +87,7 @@ interface IEntity {
 | `fields` | The columns. See [Field options](#field-options). |
 | `relations` | Declared links to other entities. Not created yet; see [Relations](#relations). |
 
-Table and column names must be plain identifiers: letters, digits and underscores, not starting with a digit, and at most 63 characters. AdminX refuses to start, and `adminx check` fails, with a message naming the problem, if a name is invalid, two entities share a table name, two fields share a column name, or an entity has no `id` field.
+Table and column names must be plain identifiers: letters, digits and underscores, not starting with a digit, and at most 63 characters. AdminX refuses to start, and `adminx check` fails, with a message naming the problem, if a name is invalid, two entities share a table name, two fields share a column name, or an entity has no `id` field. To run the same checks in your own tools, `findEntityProblems(entities)` from `adminxjs/entities` returns every problem with the entity, field and property it's about, and an empty list for entities AdminX accepts. Pass it resolved entities, from `defineEntity` or `resolveEntity`.
 
 ## Field options
 
