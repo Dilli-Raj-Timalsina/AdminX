@@ -65,12 +65,13 @@ jobs:
           DATABASE_URL: postgres://adminx:adminx@localhost:5432/adminx
 
       # pnpm pack has already replaced the workspace: versions, so npm publishes the tarball as it is. A prerelease
-      # version, such as 0.3.0-beta.1, goes to the "next" tag instead of "latest".
+      # version, such as 0.3.0-beta.1, goes to the "next" tag instead of "latest". The path starts with ./ because npm
+      # reads dist/<file> as a GitHub repository, dist/<file>, and tries to clone it.
       - name: Publish
         run: |
           version=$(node -p "require('./packages/adminx/package.json').version")
           tag=latest
           case "$version" in *-*) tag=next ;; esac
-          npm publish dist/adminxjs-*.tgz --access public --provenance --tag "$tag" ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry-run' || '' }}
+          npm publish ./dist/adminxjs-*.tgz --access public --provenance --tag "$tag" ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry-run' || '' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
