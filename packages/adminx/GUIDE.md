@@ -28,7 +28,7 @@ This guide explains how the library works and how to change it. To call the gene
 
 ## Run it
 
-You need Node.js 22 or later (24 is pinned in [`.nvmrc`](../../.nvmrc)), pnpm and Postgres 13 or later. The repository's [Docker Compose file](../../docker-compose.yml) runs Postgres 17 for you. From the repository root:
+To work on AdminX you need Node.js 22.22.1 or later, or 24.11 or later (24 is pinned in [`.nvmrc`](../../.nvmrc)), pnpm and Postgres 13 or later. The repository's [Docker Compose file](../../docker-compose.yml) runs Postgres 17 for you. From the repository root:
 
 ```sh
 pnpm install

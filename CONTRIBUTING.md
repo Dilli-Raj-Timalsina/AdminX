@@ -16,7 +16,7 @@ Comment on an issue before you start, so two people don't build the same thing. 
 
 You need:
 
-- **Node.js 24**, as pinned in [`.nvmrc`](.nvmrc) (22 also works). With nvm, run `nvm use`.
+- **Node.js 24**, as pinned in [`.nvmrc`](.nvmrc) (22.22.1 or later also works). With nvm, run `nvm use`.
 - **pnpm**, at the version pinned in [`package.json`](package.json). Run `corepack enable` and the right version is used automatically.
 - **Docker**, for the development database. Your own Postgres 13 or later works too.
 

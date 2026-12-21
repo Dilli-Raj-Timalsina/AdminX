@@ -30,7 +30,7 @@
   "author": "Dilli Raj Timalsina",
   "packageManager": "pnpm@12.16.1",
   "engines": {
-    "node": ">=22"
+    "node": "^22.22.1 || ^24.11.0 || >=26"
   },
   "scripts": {
     "dev": "pnpm --parallel --stream --filter @adminx/playground --filter @adminx/admin-ui run dev",
