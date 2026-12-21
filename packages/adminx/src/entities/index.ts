@@ -10,7 +10,8 @@ export {
   isSearchable,
   isSortable,
 } from "./columns";
-export { defineEntity, resolveEntity, toLabel, toSnakeCase } from "./define";
+export { COLUMN_INPUT_TYPES, defineEntity, resolveEntity, toLabel, toSnakeCase } from "./define";
+export { type EntityProblem, findEntityProblems, identifierProblem } from "./utils";
 export type {
   EntityDefinition,
   FieldDefinition,

@@ -6,13 +6,33 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import type { IDbColumnType, IEntity, IEntityField, IEntityRelation, IEntityRelationType } from "adminxjs/entities";
+import {
+  COLUMN_TYPE_LABELS,
+  type EntityDraft,
+  INPUT_TYPE_LABELS,
+  checkDraft,
+  entityCode,
+  inputTypeFor,
+} from "@/lib/entity-draft";
+import {
+  COLUMN_INPUT_TYPES,
+  type IDbColumnType,
+  type IEntityField,
+  type IEntityRelation,
+  type IEntityRelationType,
+} from "adminxjs/entities";
 import { Code, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+const COLUMN_TYPES = Object.keys(COLUMN_TYPE_LABELS) as IDbColumnType[];
+
+/** A tab's name, in red with the number of problems on it once the draft has been checked. */
+const tabLabel = (name: string, problems: number) =>
+  problems ? <span className="text-red-500">{`${name} (${problems})`}</span> : name;
+
 export default function EntityGeneratorForm() {
-  const [entity, setEntity] = useState<Partial<IEntity>>({
+  const [entity, setEntity] = useState<EntityDraft>({
     key: "",
     dbConfig: {
       tableName: "",
@@ -28,47 +48,13 @@ export default function EntityGeneratorForm() {
   });
 
   const [showPreview, setShowPreview] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  const validateRequiredFields = () => {
-    const newErrors: Record<string, string> = {};
-
-    // Validate main entity required fields
-    if (!entity.key) newErrors.key = "Entity key is required";
-    if (!entity.dbConfig?.tableName) newErrors.tableName = "Table name is required";
-    if (!entity.display?.singularName) newErrors.singularName = "Singular name is required";
-    if (!entity.display?.pluralName) newErrors.pluralName = "Plural name is required";
-
-    // Validate each field's required properties
-    entity.fields?.forEach((field, index) => {
-      if (!field.key) newErrors[`field-${index}-key`] = "Field key is required";
-      if (!field.dbConfig.columnName) newErrors[`field-${index}-columnName`] = "Column name is required";
-      if (!field.inputOptions.label) newErrors[`field-${index}-label`] = "Label is required";
-
-      // If field is select type, validate selectOptions
-      if (
-        (field.inputOptions.type === "select" || field.inputOptions.type === "multi-select") &&
-        (!field.inputOptions.selectOptions || field.inputOptions.selectOptions.length === 0)
-      ) {
-        newErrors[`field-${index}-selectOptions`] = "Select options are required for select fields";
-      }
-
-      // A multi-select keeps a JSON array of the chosen values, and the API refuses to start otherwise.
-      if (field.inputOptions.type === "multi-select" && field.dbConfig.type !== "jsonb") {
-        newErrors[`field-${index}-inputType`] = "A multi-select needs the JSONB DB type, because it stores a list";
-      }
-    });
-
-    // Validate each relation's required properties
-    entity.relations?.forEach((relation, index) => {
-      if (!relation.key) newErrors[`relation-${index}-key`] = "Relation key is required";
-      if (!relation.targetEntityKey) newErrors[`relation-${index}-targetEntityKey`] = "Target entity is required";
-      if (!relation.targetFieldKey) newErrors[`relation-${index}-targetFieldKey`] = "Target field is required";
-    });
-
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
+  // Problems show once the user first tries to copy the code, and then follow every change.
+  const [showProblems, setShowProblems] = useState(false);
+  const check = useMemo(() => checkDraft(entity), [entity]);
+  const errors = showProblems ? check.errors : {};
+  const general = showProblems ? check.general : [];
+  const problemsOn = (prefix: string) => Object.keys(errors).filter((id) => id.startsWith(prefix)).length;
+  const basicProblems = ["key", "tableName", "singularName", "pluralName"].filter((id) => id in errors).length;
 
   const addField = () => {
     const newField: IEntityField<IDbColumnType> = {
@@ -139,19 +125,11 @@ export default function EntityGeneratorForm() {
     });
   };
 
-  const generateEntityCode = (): string => {
-    // The copied code is meant to be saved as a file, such as entities/products.ts, and added to the
-    // `entities` array of adminx.config.ts.
-    const name = (entity.display?.singularName || "").replace(/\W/g, "");
-    return `import { defineEntity } from "adminxjs";
-
-export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
-`;
-  };
-
   const handleCopyCode = () => {
-    if (!validateRequiredFields()) {
-      toast.error("Please fill in all required fields", {
+    setShowProblems(true);
+    if (!check.ok) {
+      const count = Object.keys(check.errors).length + check.general.length;
+      toast.error(`Fix the ${count === 1 ? "problem" : `${count} problems`} marked in red first`, {
         position: "bottom-right",
         duration: 5000,
         className: "text-red-500",
@@ -159,7 +137,7 @@ export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
       return;
     }
 
-    const code = generateEntityCode();
+    const code = entityCode(entity);
     navigator.clipboard.writeText(code);
     toast.success("Copied. Save it in a file and add it to the entities array of adminx.config.ts.", {
       position: "bottom-right",
@@ -231,9 +209,9 @@ export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
       <CardContent>
         <Tabs defaultValue="basic" className="w-full">
           <TabsList className="mb-4">
-            <TabsTrigger value="basic">Basic Info</TabsTrigger>
-            <TabsTrigger value="fields">Fields</TabsTrigger>
-            <TabsTrigger value="relations">Relations</TabsTrigger>
+            <TabsTrigger value="basic">{tabLabel("Basic Info", basicProblems)}</TabsTrigger>
+            <TabsTrigger value="fields">{tabLabel("Fields", problemsOn("field-"))}</TabsTrigger>
+            <TabsTrigger value="relations">{tabLabel("Relations", problemsOn("relation-"))}</TabsTrigger>
             {showPreview && <TabsTrigger value="preview">Preview</TabsTrigger>}
           </TabsList>
 
@@ -358,6 +336,10 @@ export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
 
           <TabsContent value="fields">
             <div className="space-y-6">
+              <p className="text-sm text-muted-foreground">
+                AdminX adds an <code>id</code> primary key, a UUID that Postgres generates, unless you add a field with
+                the key <code>id</code>.
+              </p>
               {entity.fields?.map((field, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: items have no id while they are edited.
                 <Card key={index} className="p-4">
@@ -427,29 +409,33 @@ export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
                       <Select
                         value={field.dbConfig.type}
                         onValueChange={(value) => {
+                          const type = value as IDbColumnType;
+                          // The input follows the column type, so the pair is always one AdminX can save.
                           const updatedField = {
                             ...field,
-                            dbConfig: {
-                              ...field.dbConfig,
-                              type: value as IDbColumnType,
-                            },
-                          };
+                            dbConfig: { ...field.dbConfig, type },
+                            inputOptions: { ...field.inputOptions, type: inputTypeFor(field, type) },
+                          } as IEntityField<IDbColumnType>;
                           updateField(index, updatedField);
                         }}
                       >
-                        <SelectTrigger id={`field-${index}-type`} className="col-span-3">
-                          <SelectValue placeholder="Select DB Type" />
-                        </SelectTrigger>
+                        <div className="col-span-3">
+                          <SelectTrigger
+                            id={`field-${index}-type`}
+                            className={errors[`field-${index}-type`] ? "border-red-500" : ""}
+                          >
+                            <SelectValue placeholder="Select DB Type" />
+                          </SelectTrigger>
+                          {errors[`field-${index}-type`] && (
+                            <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-type`]}</p>
+                          )}
+                        </div>
                         <SelectContent>
-                          <SelectItem value="boolean">Boolean</SelectItem>
-                          <SelectItem value="varchar">Varchar</SelectItem>
-                          <SelectItem value="text">Text</SelectItem>
-                          <SelectItem value="integer">Integer</SelectItem>
-                          <SelectItem value="float">Float</SelectItem>
-                          <SelectItem value="date">Date</SelectItem>
-                          <SelectItem value="timestamp">Timestamp</SelectItem>
-                          <SelectItem value="uuid">UUID</SelectItem>
-                          <SelectItem value="jsonb">JSONB</SelectItem>
+                          {COLUMN_TYPES.map((type) => (
+                            <SelectItem key={type} value={type}>
+                              {COLUMN_TYPE_LABELS[type]}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -489,15 +475,12 @@ export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
                           )}
                         </div>
                         <SelectContent>
-                          <SelectItem value="text">Text</SelectItem>
-                          <SelectItem value="textarea">Textarea</SelectItem>
-                          <SelectItem value="checkbox">Checkbox</SelectItem>
-                          <SelectItem value="select">Select</SelectItem>
-                          <SelectItem value="multi-select">Multi-Select</SelectItem>
-                          <SelectItem value="number">Number</SelectItem>
-                          <SelectItem value="date">Date</SelectItem>
-                          <SelectItem value="json">JSON</SelectItem>
-                          <SelectItem value="uuid">UUID</SelectItem>
+                          {/* Only the inputs that can edit the column type. */}
+                          {COLUMN_INPUT_TYPES[field.dbConfig.type].map((type) => (
+                            <SelectItem key={type} value={type}>
+                              {INPUT_TYPE_LABELS[type]}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -808,11 +791,21 @@ export const ${name}Entity = defineEntity(${JSON.stringify(entity, null, 2)});
           {showPreview && (
             <TabsContent value="preview">
               <div className="bg-slate-100 dark:bg-slate-900 rounded-md p-4">
-                <pre className="text-sm overflow-auto whitespace-pre-wrap">{generateEntityCode()}</pre>
+                <pre className="text-sm overflow-auto whitespace-pre-wrap">{entityCode(entity)}</pre>
               </div>
             </TabsContent>
           )}
         </Tabs>
+        {general.length > 0 && (
+          <div role="alert" className="mt-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-700">
+            <p className="font-medium">AdminX would refuse this entity:</p>
+            <ul className="list-disc pl-5">
+              {general.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </CardContent>
       <CardFooter className="flex justify-between">
         <Button variant="outline" onClick={() => setShowPreview(!showPreview)}>
