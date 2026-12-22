@@ -17,6 +17,7 @@ pnpm dev                                     # the playground's API on :8080, th
 | --- | --- |
 | `pnpm check` | Lint, typecheck, test and build everything, as CI does. Run it before you finish. |
 | `pnpm --filter adminxjs test` | Run the library's tests (Vitest, no database needed) |
+| `pnpm --filter @adminx/admin-ui test` | Run the admin panel's unit and component tests (Vitest, Testing Library, jsdom; no database needed) |
 | `pnpm test:integration` | Run the integration tests against Postgres (`pnpm db:up` first, `DATABASE_URL` if not on :5433). Not part of `pnpm check`; CI runs them. |
 | `pnpm test:e2e` | Run the browser tests of the admin panel in `e2e/` (Playwright; `pnpm db:up` and `pnpm build` first, `DATABASE_URL` if not on :5433). Not part of `pnpm check`; CI runs them. |
 | `pnpm --filter adminxjs lint:fix` | Apply Biome's formatting and lint fixes to the library |
