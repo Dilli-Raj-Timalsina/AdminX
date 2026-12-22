@@ -1,14 +1,16 @@
 import { expect, test } from "@playwright/test";
 
-test("the entity viewer lists the entities and their fields", async ({ page }) => {
-  await page.goto("/admin/entities");
-  await expect(page.getByRole("heading", { name: "Entity Definitions" })).toBeVisible();
+import { EntityViewerPage } from "../pages/entity-viewer-page";
 
-  await page.getByRole("tab", { name: "Book" }).click();
-  const panel = page.getByRole("tabpanel");
-  await expect(panel.getByText("/api/books")).toBeVisible();
-  await expect(panel.getByRole("cell", { name: "isbn", exact: true })).toBeVisible();
-  await expect(panel.getByRole("cell", { name: "in_print", exact: true })).toBeVisible();
+test("the entity viewer lists the entities and their fields", async ({ page }) => {
+  const entityViewer = new EntityViewerPage(page);
+  await entityViewer.goto();
+  await expect(entityViewer.heading).toBeVisible();
+
+  await entityViewer.selectEntity("Book");
+  await expect(entityViewer.apiPath("/api/books")).toBeVisible();
+  await expect(entityViewer.field("isbn")).toBeVisible();
+  await expect(entityViewer.field("in_print")).toBeVisible();
 });
 
 test("the docs page renders the API", async ({ page }) => {
