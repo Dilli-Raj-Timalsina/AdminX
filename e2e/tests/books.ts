@@ -23,10 +23,18 @@ export const findBooks = async (request: APIRequestContext, search: string) => {
   return responseObject.rows as Array<Record<string, any>>;
 };
 
-/** Opens the list of books and searches it, so only the test's own rows show. */
+/** Opens the list of books, searches it, and waits until only the test's own rows show. */
 export const searchBooks = async (page: Page, search: string) => {
   await page.goto("/admin/books/list");
   await page.getByPlaceholder("Search books…").fill(search);
+  // The search runs once typing pauses, and until it does the table lists every book, other tests' too. Check all
+  // rows in one go, so a click that follows can't land on a row from before the search.
+  await expect
+    .poll(async () => {
+      const rows = await bookRows(page).allInnerTexts();
+      return rows.length > 0 && rows.every((row) => row.includes(search));
+    })
+    .toBe(true);
 };
 
 /** The table's body rows: the ones with action buttons. */

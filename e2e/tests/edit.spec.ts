@@ -8,6 +8,7 @@ test("edits a record from the list and shows the new values", async ({ page, req
   await createBook(request, { title, price: 10 });
 
   await searchBooks(page, title);
+  await expect(bookRows(page)).toHaveCount(1);
   await bookRows(page).first().getByRole("button", { name: "Edit" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Edit Book" });
