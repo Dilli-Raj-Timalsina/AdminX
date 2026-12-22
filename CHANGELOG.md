@@ -20,6 +20,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Fixed
 
+- Generated names for indexes on long table names now retain a hash suffix, so distinct unique indexes don't collapse to the same PostgreSQL name and leave a uniqueness constraint unenforced.
 - The admin panel's delete dialog waits for the API: it shows "Deleting…" and disables its buttons until the request ends, sends one request however often Delete is clicked, closes once the record is deleted, and stays open with the error when deleting fails. It used to close at once, and report nothing in the dialog ([#74](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/74)).
 - The admin panel smooths its text in Firefox on macOS too, as Tailwind's `antialiased` does ([#76](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/76)).
 - The entity designer checks a draft the way AdminX does before it copies the code: table, column and key names must be plain identifiers of at most 63 characters, keys and columns must not repeat, an `id` field needs a primary key type, and select options need a label and a unique value. Problems show under their inputs and on the tabs ([#77](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/77)).

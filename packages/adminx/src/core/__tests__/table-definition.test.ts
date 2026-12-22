@@ -40,6 +40,26 @@ describe("generateTableDefinition", () => {
     );
   });
 
+  it("keeps long generated index names distinct", () => {
+    const tableName = "a".repeat(63);
+    const entity: IEntity = {
+      ...ProductEntity,
+      dbConfig: {
+        tableName,
+        indexes: [
+          { fields: ["sku"], unique: true },
+          { fields: ["warehouse"], unique: true },
+        ],
+      },
+    };
+
+    const indexStatements = lines(generateTableDefinition(entity)).filter((line) => line.startsWith("CREATE UNIQUE INDEX"));
+    const indexNames = indexStatements.map((statement) => statement.match(/"([^"]+)"/)?.[1]);
+
+    expect(indexStatements).toHaveLength(2);
+    expect(new Set(indexNames).size).toBe(2);
+  });
+
   it("uses an identity column for integer primary keys", () => {
     const entity: IEntity = {
       ...ProductEntity,
