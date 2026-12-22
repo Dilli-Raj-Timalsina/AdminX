@@ -247,8 +247,8 @@ Some other messages:
 | Malformed filter value | `Invalid input: price.gte: Expected a number` |
 | Period on a column that isn't a date | `Invalid input: groupBy.0: Only date columns can be grouped by month. Date columns: published_on, created_at, updated_at` |
 | Unknown sort column | `Invalid input: sort: Can't sort by "age". Sortable columns: id, name, role, email, is_active` |
-| Page size over 100 | `Invalid input: pageSize: Number must be less than or equal to 100` |
-| Malformed id | `Invalid input: id: Invalid uuid` |
+| Page size over 100 | `Invalid input: pageSize: Too big: expected number to be <=100` |
+| Malformed id | `Invalid input: id: Invalid GUID` |
 | Empty `PATCH` body | `Invalid input: Provide at least one field to update` |
 | Unknown route | `Route not found: GET /api/nope` |
 

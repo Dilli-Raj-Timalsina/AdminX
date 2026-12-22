@@ -81,8 +81,8 @@ describe("GET /api/<table>", () => {
   it.each([
     ["/api/users?is_active[gt]=true", `is_active: Can't filter with "gt" here. This column's operators: eq, ne`],
     ["/api/users?sort=password", 'sort: Can\'t sort by "password". Sortable columns: id, name, role, email, is_active'],
-    ["/api/users?pageSize=500", "pageSize: Number must be less than or equal to 100"],
-    ["/api/users?page=0", "page: Number must be greater than or equal to 1"],
+    ["/api/users?pageSize=500", "pageSize: Too big: expected number to be <=100"],
+    ["/api/users?page=0", "page: Too small: expected number to be >=1"],
     ["/api/users?limit=10", "Unrecognized key(s) in object: 'limit'"],
   ])("answers %s with 400 and the reason, without querying", async (path, reason) => {
     const { status, body } = await get(path);
@@ -94,7 +94,7 @@ describe("GET /api/<table>", () => {
   it("lists each problem in responseObject.errors, with the request part and property it's about", async () => {
     const { body } = await get("/api/users?page=0&limit=10");
     expect(body.responseObject.errors).toEqual([
-      { in: "query", path: ["page"], message: "Number must be greater than or equal to 1" },
+      { in: "query", path: ["page"], message: "Too small: expected number to be >=1" },
       { in: "query", path: [], message: "Unrecognized key(s) in object: 'limit'" },
     ]);
   });

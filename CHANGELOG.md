@@ -14,6 +14,8 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Changed
 
+- Moved to Zod 4 and `@asteasolutions/zod-to-openapi` 8, which fixes the memory exhaustion advisory GHSA-mrhx-c7xc-m3w5 in `pnpm audit --prod`. Error messages keep their wording for missing fields (`Required`), options and unknown keys; other messages, such as `Too big: expected number to be <=100`, use Zod 4's ([#7](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/7)).
+- Ids are checked as any 8-4-4-4-12 hex string, as before, not only as RFC 9562 UUIDs, so rows with other ids stay reachable.
 - The standalone server's rate limit counts IPv6 clients per /56 network instead of per address, so a client can't get a fresh limit by switching addresses within its own block (express-rate-limit 8). IPv4 clients are still counted per address.
 
 ### Fixed

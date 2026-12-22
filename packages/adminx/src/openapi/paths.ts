@@ -24,7 +24,7 @@ const errorResponses = (...statusCodes: StatusCodes[]) =>
     ),
   );
 
-const jsonBody = (schema: z.ZodTypeAny) => ({
+const jsonBody = (schema: z.ZodType) => ({
   content: { "application/json": { schema } },
   required: true,
 });

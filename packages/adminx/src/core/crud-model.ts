@@ -15,10 +15,10 @@ import {
 extendZodWithOpenApi(z);
 
 /** The `:id` route param, validated against the primary key's column type. */
-const idParamSchema = (entity: IEntity): z.ZodTypeAny => {
+const idParamSchema = (entity: IEntity): z.ZodType => {
   switch (getPrimaryKeyField(entity).dbConfig.type) {
     case "uuid":
-      return z.string().uuid();
+      return z.guid().openapi({ format: "uuid" });
     case "integer":
     case "smallint":
       return z.string().regex(/^\d+$/, "Expected an integer id").transform(Number);
@@ -28,7 +28,7 @@ const idParamSchema = (entity: IEntity): z.ZodTypeAny => {
 };
 
 /** The GET list response: one page of rows and the number of rows on all pages. */
-const pageSchema = (rowSchema: z.ZodTypeAny) =>
+const pageSchema = (rowSchema: z.ZodType) =>
   z.object({
     rows: z.array(rowSchema),
     total: z.number().int().describe("How many rows match the filters and search, on all pages."),

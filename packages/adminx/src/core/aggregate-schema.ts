@@ -21,7 +21,7 @@ import {
 
 extendZodWithOpenApi(z);
 
-type Shape = Record<string, z.ZodTypeAny>;
+type Shape = Record<string, z.ZodType>;
 
 /** How many columns an aggregate can group by. */
 export const MAX_GROUP_KEYS = 3;
@@ -76,19 +76,19 @@ const checkAggregate =
     for (const { column, interval, index } of groups) {
       if (interval && !dates.includes(column)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["groupBy", index],
           message: `Only date columns can be grouped by ${interval}. Date columns: ${dates.join(", ") || "none"}`,
         });
       }
       if (groups.find((key) => key.column === column)?.index !== index) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["groupBy", index], message: `Group by ${column} once` });
+        ctx.addIssue({ code: "custom", path: ["groupBy", index], message: `Group by ${column} once` });
       }
     }
     for (const { by, index } of parsedItems(sort, "by")) {
       if (by !== "count" && !by.includes(".") && !groups.some((key) => key.column === by)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["sort", index],
           message: `Can't sort by ${by}, which isn't grouped. Sort by count, a column in groupBy, or a function of a column such as sum.price`,
         });
@@ -97,7 +97,7 @@ const checkAggregate =
   };
 
 /** The functions the entity has columns for, as `make` builds them, such as `sum: z.array(z.enum(["price"]))`. */
-const functionShape = (entity: IEntity, make: (columns: [string, ...string[]]) => z.ZodTypeAny): Shape => {
+const functionShape = (entity: IEntity, make: (columns: [string, ...string[]]) => z.ZodType): Shape => {
   const shape: Shape = {};
   for (const fn of AGGREGATE_FUNCTIONS) {
     const columns = aggregateColumns(entity, fn);
@@ -107,7 +107,7 @@ const functionShape = (entity: IEntity, make: (columns: [string, ...string[]]) =
 };
 
 /** A list in the query string, as values separated by commas: `sum=price,pages`. */
-const commaList = (item: z.ZodTypeAny, max: number) =>
+const commaList = (item: z.ZodType, max: number) =>
   z.preprocess(
     (value) =>
       typeof value === "string"
@@ -126,7 +126,7 @@ const groupKeyText = (entity: IEntity) => {
     const [column, interval, ...rest] = text.split(":");
     if (!groupable.includes(column)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: `Can't group by "${column}". Columns: ${groupable.join(", ")}`,
       });
       return z.NEVER;
@@ -134,7 +134,7 @@ const groupKeyText = (entity: IEntity) => {
     if (interval === undefined) return { column };
     if (rest.length || !(DATE_INTERVALS as readonly string[]).includes(interval)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: `Unknown interval "${[interval, ...rest].join(":")}". Intervals: ${DATE_INTERVALS.join(", ")}`,
       });
       return z.NEVER;
@@ -155,13 +155,13 @@ const sortText = (entity: IEntity) => {
     const unknown = parsed.find(({ by }) => !keys.includes(by));
     if (unknown) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: `Can't sort by "${unknown.by}". Sort by count, a grouped column, or a function of a column such as sum.price`,
       });
       return z.NEVER;
     }
     if (parsed.length > MAX_SORT_KEYS) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Sort by at most ${MAX_SORT_KEYS} keys` });
+      ctx.addIssue({ code: "custom", message: `Sort by at most ${MAX_SORT_KEYS} keys` });
       return z.NEVER;
     }
     return parsed;
@@ -259,13 +259,16 @@ export const aggregateResultSchema = z.object({
   groups: z.array(
     z.object({
       group: z
-        .record(z.unknown())
+        .record(z.string(), z.unknown())
         .describe("The grouped columns and their values. A date period is its first day, such as 2026-12-01."),
       count: z.number().int().describe("How many rows the group has."),
       ...Object.fromEntries(
         AGGREGATE_FUNCTIONS.map((fn) => [
           fn,
-          z.record(z.unknown()).optional().describe(`Each requested column's ${fn}, or null when it has no values.`),
+          z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe(`Each requested column's ${fn}, or null when it has no values.`),
         ]),
       ),
     }),

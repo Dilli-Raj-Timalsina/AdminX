@@ -68,7 +68,7 @@ export const initialFormValues = (entity: IEntity, mode: FormMode, record: Recor
   );
 
 const fail = (ctx: z.RefinementCtx, message: string) => {
-  ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+  ctx.addIssue({ code: "custom", message });
   return z.NEVER;
 };
 
@@ -76,7 +76,7 @@ const fail = (ctx: z.RefinementCtx, message: string) => {
  * Turns an input's value into what the API takes, or reports what's wrong. An empty input becomes null for a
  * nullable column; otherwise it's an error, except for text inputs that aren't `required`.
  */
-const valueSchema = (field: EntityField): z.ZodTypeAny => {
+const valueSchema = (field: EntityField): z.ZodType => {
   const { label, required } = field.inputOptions;
   const { type, nullable = false } = field.dbConfig;
   const options = field.inputOptions.selectOptions ?? [];
