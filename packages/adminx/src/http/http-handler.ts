@@ -3,6 +3,7 @@ import { StatusCodes } from "http-status-codes";
 import type { ZodType } from "zod";
 
 import { type FieldError, ServiceResponse } from "@/core/service-response";
+import { errorMap } from "@/core/zod-error";
 import { parseQuery } from "./query";
 
 export const handleServiceResponse = (serviceResponse: ServiceResponse<any>, response: Response) => {
@@ -25,7 +26,7 @@ export const validateRequest =
       if (!schema) continue;
 
       // The query is parsed here rather than taken from req.query, which depends on the app's query parser.
-      const result = schema.safeParse(part === "query" ? parseQuery(req) : (req[part] ?? {}));
+      const result = schema.safeParse(part === "query" ? parseQuery(req) : (req[part] ?? {}), { error: errorMap });
       if (!result.success) {
         const errors: FieldError[] = result.error.issues.map(({ path, message }) => ({
           in: part,

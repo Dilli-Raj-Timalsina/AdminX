@@ -1,7 +1,7 @@
 import { isSearchable, isSortable } from "./columns";
 import type { IDbColumnType, IEntity, IEntityField } from "./types";
 
-import { quoteIdent } from "../core/sql";
+import { MAX_IDENTIFIER_LENGTH, isIdentifier } from "../core/sql";
 
 export type EntityField = IEntityField<IDbColumnType>;
 
@@ -72,43 +72,106 @@ export const resolveColumnName = (entity: IEntity, name: string): string => {
   return field.dbConfig.columnName;
 };
 
-/** Fail fast at boot on definitions that would otherwise break at request time. */
-export const assertValidEntities = (entities: IEntity[]): void => {
+/**
+ * Why a name can't be a table or column name, or undefined when it can. Postgres names in AdminX are plain
+ * identifiers, the same rule `quoteIdent` enforces.
+ */
+export const identifierProblem = (name: string): string | undefined => {
+  if (!name) return "is empty";
+  if (!isIdentifier(name)) return "may use only letters, digits and underscores, and must start with a letter or _";
+  if (name.length > MAX_IDENTIFIER_LENGTH) return `is ${name.length} characters long, and may have at most 63`;
+  return undefined;
+};
+
+/** A definition problem that stops AdminX from starting, and where it is. */
+export type EntityProblem = {
+  message: string;
+  /** The entity's index in the list that was checked. */
+  entity: number;
+  /** The field's index in the entity's `fields`, for a problem with one field. */
+  field?: number;
+  /** What to change. `fields` means a field is missing. */
+  property: "tableName" | "fields" | "columnName" | "type" | "inputType" | "selectOptions" | "indexes";
+};
+
+/**
+ * Every problem with these resolved entities that would stop AdminX from starting, or break requests later. An empty
+ * list means AdminX accepts them. The admin panel's designer checks its drafts with this, and the server with
+ * `assertValidEntities`.
+ */
+export const findEntityProblems = (entities: IEntity[]): EntityProblem[] => {
+  const problems: EntityProblem[] = [];
   const tableNames = new Set<string>();
-  for (const entity of entities) {
+
+  entities.forEach((entity, entityIndex) => {
+    const problem = (property: EntityProblem["property"], message: string, field?: number) =>
+      problems.push({ message, entity: entityIndex, property, ...(field !== undefined && { field }) });
+
     const { tableName } = entity.dbConfig;
-    quoteIdent(tableName);
-    if (tableNames.has(tableName)) {
-      throw new Error(`Two entities use the table name "${tableName}"`);
+    const tableNameProblem = identifierProblem(tableName);
+    if (tableNameProblem) {
+      problem("tableName", `Invalid SQL identifier: ${JSON.stringify(tableName)}. A table name ${tableNameProblem}.`);
+    } else if (tableNames.has(tableName)) {
+      problem("tableName", `Two entities use the table name "${tableName}"`);
     }
     tableNames.add(tableName);
 
-    getPrimaryKeyField(entity);
+    if (!entity.fields.some((field) => field.key === "id")) {
+      problem("fields", `Entity "${entity.key}" must define a field with key "id" (its primary key)`);
+    }
 
     const columnNames = new Set<string>();
-    for (const field of entity.fields) {
+    entity.fields.forEach((field, fieldIndex) => {
       const { columnName } = field.dbConfig;
-      quoteIdent(columnName);
-      if (columnNames.has(columnName)) {
-        throw new Error(`Entity "${entity.key}" has two fields using the column "${columnName}"`);
+      const columnNameProblem = identifierProblem(columnName);
+      if (columnNameProblem) {
+        problem(
+          "columnName",
+          `Invalid SQL identifier: ${JSON.stringify(columnName)}. A column name ${columnNameProblem}.`,
+          fieldIndex,
+        );
+      } else if (columnNames.has(columnName)) {
+        problem("columnName", `Entity "${entity.key}" has two fields using the column "${columnName}"`, fieldIndex);
       }
       columnNames.add(columnName);
 
       if (isAutoTimestamp(field) && !DATE_TIME_TYPES.has(field.dbConfig.type)) {
-        throw new Error(
+        problem(
+          "type",
           `Entity "${entity.key}" sets autoTimestamp on "${columnName}", which needs a date, timestamp or timestamptz column`,
+          fieldIndex,
         );
       }
-      if (isMultiSelect(field) && (field.dbConfig.type !== "jsonb" || !field.inputOptions.selectOptions?.length)) {
-        throw new Error(
+      if (isMultiSelect(field) && field.dbConfig.type !== "jsonb") {
+        problem(
+          "inputType",
           `Entity "${entity.key}" uses a multi-select input on "${columnName}", which needs a jsonb column and selectOptions`,
+          fieldIndex,
+        );
+      } else if (isMultiSelect(field) && !field.inputOptions.selectOptions?.length) {
+        problem(
+          "selectOptions",
+          `Entity "${entity.key}" uses a multi-select input on "${columnName}", which needs a jsonb column and selectOptions`,
+          fieldIndex,
         );
       }
-    }
+    });
 
     for (const index of entity.dbConfig.indexes ?? []) {
-      if (!index.fields.length) throw new Error(`Entity "${entity.key}" has an index with no fields`);
-      for (const name of index.fields) resolveColumnName(entity, name);
+      if (!index.fields.length) problem("indexes", `Entity "${entity.key}" has an index with no fields`);
+      for (const name of index.fields) {
+        if (!entity.fields.some((f) => f.key === name || f.dbConfig.columnName === name)) {
+          problem("indexes", `Entity "${entity.key}" has an index on unknown field "${name}"`);
+        }
+      }
     }
-  }
+  });
+
+  return problems;
+};
+
+/** Fail fast at boot on definitions that would otherwise break at request time, with the first problem found. */
+export const assertValidEntities = (entities: IEntity[]): void => {
+  const [first] = findEntityProblems(entities);
+  if (first) throw new Error(first.message);
 };

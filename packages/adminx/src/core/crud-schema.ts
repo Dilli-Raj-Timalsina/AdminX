@@ -100,7 +100,7 @@ const valueSchema = (field: EntityField): z.ZodType => {
     case "timestamptz":
       return dateString();
     case "uuid":
-      return z.string().uuid();
+      return z.guid().openapi({ format: "uuid" });
     case "jsonb":
       return z.unknown().refine((value) => value !== undefined, { message: "Required" });
     default:
@@ -167,7 +167,7 @@ const queryValueSchema = (field: EntityField): z.ZodType => {
         .transform(Number)
         .openapi({ type: "number" });
     case "uuid":
-      return z.string().uuid();
+      return z.guid().openapi({ format: "uuid" });
     case "date":
     case "timestamp":
     case "timestamptz":

@@ -30,7 +30,7 @@
   "author": "Dilli Raj Timalsina",
   "packageManager": "pnpm@12.16.1",
   "engines": {
-    "node": ">=22"
+    "node": "^22.22.1 || ^24.11.0 || >=26"
   },
   "scripts": {
     "dev": "pnpm --parallel --stream --filter @adminx/playground --filter @adminx/admin-ui run dev",
@@ -41,6 +41,8 @@
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
+    "test:integration": "pnpm --filter adminxjs test:integration",
+    "test:e2e": "pnpm --filter @adminx/e2e test:e2e",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "pack:adminx": "pnpm --filter adminxjs pack --pack-destination dist",
     "db:up": "docker compose up -d --wait",
@@ -50,6 +52,6 @@
   },
   "devDependencies": {
     "husky": "^9.1.7",
-    "lint-staged": "^15.3.0"
+    "lint-staged": "^17.7.0"
   }
 }

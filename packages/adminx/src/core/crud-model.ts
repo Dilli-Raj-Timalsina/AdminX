@@ -18,7 +18,7 @@ extendZodWithOpenApi(z);
 const idParamSchema = (entity: IEntity): z.ZodType => {
   switch (getPrimaryKeyField(entity).dbConfig.type) {
     case "uuid":
-      return z.string().uuid();
+      return z.guid().openapi({ format: "uuid" });
     case "integer":
     case "smallint":
       return z.string().regex(/^\d+$/, "Expected an integer id").transform(Number);

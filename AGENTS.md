@@ -17,6 +17,8 @@ pnpm dev                                     # the playground's API on :8080, th
 | --- | --- |
 | `pnpm check` | Lint, typecheck, test and build everything, as CI does. Run it before you finish. |
 | `pnpm --filter adminxjs test` | Run the library's tests (Vitest, no database needed) |
+| `pnpm test:integration` | Run the integration tests against Postgres (`pnpm db:up` first, `DATABASE_URL` if not on :5433). Not part of `pnpm check`; CI runs them. |
+| `pnpm test:e2e` | Run the browser tests of the admin panel in `e2e/` (Playwright; `pnpm db:up` and `pnpm build` first, `DATABASE_URL` if not on :5433). Not part of `pnpm check`; CI runs them. |
 | `pnpm --filter adminxjs lint:fix` | Apply Biome's formatting and lint fixes to the library |
 | `pnpm --filter @adminx/admin-ui lint:fix` | The same for the admin panel |
 | `pnpm dev:api` / `pnpm dev:admin` | Run the playground's API, or the admin panel's dev server, alone |
@@ -28,6 +30,7 @@ pnpm dev                                     # the playground's API on :8080, th
 
 | Path | What's there |
 | --- | --- |
+| `e2e/` | Playwright tests that drive the admin panel against the built playground |
 | `playground/entities/` | The sample entity definitions, one file each |
 | `playground/adminx.config.ts` | Registers them in `entities`, and sets the titles |
 | `packages/adminx/src/entities/` | The definition format (`IEntity` in `types.ts`), `defineEntity` and its defaults (`define.ts`) |
@@ -109,7 +112,7 @@ In this repository, the entities live in the playground. In a project that uses 
 
 - **SQL safety is not negotiable.** Request data never goes into SQL text. Table and column names come from entity definitions through `quoteIdent()`, values are bound as `$n` parameters, and route handlers read only `res.locals.validated`, never `req.body` or `req.query`.
 - **Style:** TypeScript strict mode, formatted and linted by Biome (two spaces, 120 columns) in every package. Import from `@/…` instead of long relative paths.
-- **Tests:** Vitest files go in `__tests__/` next to the code. Pass a fake database as [`crud-service.test.ts`](packages/adminx/src/core/__tests__/crud-service.test.ts) does, or use `createTestApp` from [`helpers.ts`](packages/adminx/src/__tests__/helpers.ts) for HTTP tests. Add tests when you change SQL, schemas or MCP tools.
+- **Tests:** Vitest files go in `__tests__/` next to the code. Pass a fake database as [`crud-service.test.ts`](packages/adminx/src/core/__tests__/crud-service.test.ts) does, or use `createTestApp` from [`helpers.ts`](packages/adminx/src/__tests__/helpers.ts) for HTTP tests. Add tests when you change SQL, schemas or MCP tools. For behavior only Postgres can confirm (constraints, DDL, real queries), add a `*.integration.test.ts` under `__tests__/integration/` using `startIntegrationApp`.
 - **The library is a library:** code in `packages/adminx/src` runs inside other people's apps. Read environment variables only as defaults, in `config.ts`, `core/database.ts`, `server.ts` and `cli/`. Don't change global state (such as `pg`'s type parsers), call `process.exit` outside `cli/`, or depend on the host app's middleware. Anything exported from `src/index.ts` is public API: changing it is a breaking change.
 - **Admin panel:** Vite, React 19 and wouter. Entity definitions reach it as JSON from `config.json`, so it never sees functions such as `saveOptions.validate`.
 - **Docs:** update `docs/` when behavior changes, and add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) for anything users will notice.

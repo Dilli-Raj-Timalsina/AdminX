@@ -34,7 +34,9 @@ describe("generateCreateSchema", () => {
 
   it("validates a client-supplied id", () => {
     expect(schema.safeParse({ ...validProduct, id: UUID }).success).toBe(true);
-    expect(issues(schema.safeParse({ ...validProduct, id: "not-a-uuid" }))).toEqual(["id: Invalid UUID"]);
+    expect(issues(schema.safeParse({ ...validProduct, id: "not-a-uuid" }))).toEqual(["id: Invalid GUID"]);
+    // Any 8-4-4-4-12 hex id, as Postgres accepts, not only RFC 9562 UUIDs.
+    expect(schema.safeParse({ ...validProduct, id: "12345678-1234-1234-1234-123456789abc" }).success).toBe(true);
   });
 
   it("applies saveOptions.trim and saveOptions.validate", () => {

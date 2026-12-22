@@ -4,9 +4,25 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- Integration tests that run the generated API against a real Postgres: table sync, CRUD for every column type, 400, 404 and 409 responses, filters and unknown keys. Run them with `pnpm test:integration`; CI runs them on every pull request. `pnpm test` still needs no database ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)).
+- Browser tests of the admin panel with Playwright: creating, editing and deleting records, error toasts, the entity viewer and the docs page. Run them with `pnpm test:e2e`; CI runs them on every pull request and uploads the report when they fail ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)).
+- `adminxjs/entities` exports `findEntityProblems`, which returns every problem AdminX would refuse to start with, each with its entity, field and property; `identifierProblem`, which says why a name can't be a table or column name; and `COLUMN_INPUT_TYPES`, the inputs that suit each column type.
+
 ### Changed
 
-- Moved to Zod 4 and `@asteasolutions/zod-to-openapi` 8, which fixes the memory exhaustion advisory GHSA-mrhx-c7xc-m3w5 in `pnpm audit --prod`. Validation messages now use Zod 4's wording, such as `Invalid option: expected one of "a"|"b"` and `Unrecognized key: "x"` ([#7](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/7)).
+- Moved to Zod 4 and `@asteasolutions/zod-to-openapi` 8, which fixes the memory exhaustion advisory GHSA-mrhx-c7xc-m3w5 in `pnpm audit --prod`. Error messages keep their wording for missing fields (`Required`), options and unknown keys; other messages, such as `Too big: expected number to be <=100`, use Zod 4's ([#7](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/7)).
+- Ids are checked as any 8-4-4-4-12 hex string, as before, not only as RFC 9562 UUIDs, so rows with other ids stay reachable.
+- The standalone server's rate limit counts IPv6 clients per /56 network instead of per address, so a client can't get a fresh limit by switching addresses within its own block (express-rate-limit 8). IPv4 clients are still counted per address.
+
+### Fixed
+
+- The admin panel's delete dialog waits for the API: it shows "Deleting…" and disables its buttons until the request ends, sends one request however often Delete is clicked, closes once the record is deleted, and stays open with the error when deleting fails. It used to close at once, and report nothing in the dialog ([#74](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/74)).
+- The admin panel smooths its text in Firefox on macOS too, as Tailwind's `antialiased` does ([#76](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/76)).
+- The entity designer checks a draft the way AdminX does before it copies the code: table, column and key names must be plain identifiers of at most 63 characters, keys and columns must not repeat, an `id` field needs a primary key type, and select options need a label and a unique value. Problems show under their inputs and on the tabs ([#77](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/77)).
+- The designer offers only the inputs that suit a field's DB type, such as Number for an integer, and switches the input when the DB type changes. It offers every DB type, `char`, `smallint` and `timestamptz` included ([#79](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/79)).
+- The designer names the copied code's constant from the singular name's words, such as `BlogPostEntity` for "Blog post", and asks for a singular name that starts with a letter, so the code always compiles ([#75](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/75)).
 
 ## [0.4.0] - 2026-12-20
 

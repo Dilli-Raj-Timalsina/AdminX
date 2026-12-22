@@ -183,7 +183,7 @@ curl 'http://localhost:8080/api/users/aggregate?groupBy=created_at:month'
 - Each group has `group`, the grouped columns and their values, and `count`, its number of rows. `sum`, `avg`, `min` and `max` appear when asked for, each an object of columns and values. A function of a column with no values in the group is `null`.
 - Rows with an empty grouped column form a group of their own, whose value is `null`.
 - Date periods follow the database's time zone, which is UTC unless you change it. Weeks start on Monday.
-- An unknown column, a function of a column it doesn't apply to, or a period on a column that isn't a date returns 400 and says what would work: `Invalid input: sum.0: Invalid option: expected one of "price"|"pages"`.
+- An unknown column, a function of a column it doesn't apply to, or a period on a column that isn't a date returns 400 and says what would work: `Invalid input: sum.0: Invalid enum value. Expected 'price' | 'pages', received 'title'`.
 - Entities without numeric columns don't take `sum` or `avg`, and those without numeric or date columns don't take `min` or `max`.
 - A column named `groupBy`, `sum`, `avg`, `min`, `max`, `sort`, `limit` or `search` can't be filtered here, because the parameter of that name takes precedence.
 
@@ -218,11 +218,11 @@ Error messages say what to fix. A 400 or 409 also lists the inputs at fault in `
 ```json
 {
   "success": false,
-  "message": "Invalid input: role: Invalid option: expected one of \"admin\"|\"user\"|\"guest\"; email: Invalid input: expected string, received undefined",
+  "message": "Invalid input: role: Invalid enum value. Expected 'admin' | 'user' | 'guest', received 'owner'; email: Required",
   "responseObject": {
     "errors": [
-      { "in": "body", "path": ["role"], "message": "Invalid option: expected one of \"admin\"|\"user\"|\"guest\"" },
-      { "in": "body", "path": ["email"], "message": "Invalid input: expected string, received undefined" }
+      { "in": "body", "path": ["role"], "message": "Invalid enum value. Expected 'admin' | 'user' | 'guest', received 'owner'" },
+      { "in": "body", "path": ["email"], "message": "Required" }
     ]
   },
   "statusCode": 400
@@ -242,13 +242,13 @@ Some other messages:
 | Request | Message |
 | --- | --- |
 | Duplicate unique value | `Key (email)=(ada@example.com) already exists.` |
-| Unknown filter | `Invalid input: Unrecognized key: "rol"` |
+| Unknown filter | `Invalid input: Unrecognized key(s) in object: 'rol'` |
 | Operator the column doesn't take | `Invalid input: is_active: Can't filter with "gt" here. This column's operators: eq, ne` |
 | Malformed filter value | `Invalid input: price.gte: Expected a number` |
 | Period on a column that isn't a date | `Invalid input: groupBy.0: Only date columns can be grouped by month. Date columns: published_on, created_at, updated_at` |
 | Unknown sort column | `Invalid input: sort: Can't sort by "age". Sortable columns: id, name, role, email, is_active` |
-| Page size over 100 | `Invalid input: pageSize: Number must be less than or equal to 100` |
-| Malformed id | `Invalid input: id: Invalid uuid` |
+| Page size over 100 | `Invalid input: pageSize: Too big: expected number to be <=100` |
+| Malformed id | `Invalid input: id: Invalid GUID` |
 | Empty `PATCH` body | `Invalid input: Provide at least one field to update` |
 | Unknown route | `Route not found: GET /api/nope` |
 

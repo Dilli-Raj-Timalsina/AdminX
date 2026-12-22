@@ -74,7 +74,7 @@ describe("GET /api/<table>", () => {
   it("refuses aggregate parameters the entity has no columns for", async () => {
     const { status, body } = await get("/api/users/aggregate?sum=name");
     expect(status).toBe(400);
-    expect(body.message).toBe('Invalid input: Unrecognized key: "sum"');
+    expect(body.message).toBe("Invalid input: Unrecognized key(s) in object: 'sum'");
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -83,7 +83,7 @@ describe("GET /api/<table>", () => {
     ["/api/users?sort=password", 'sort: Can\'t sort by "password". Sortable columns: id, name, role, email, is_active'],
     ["/api/users?pageSize=500", "pageSize: Too big: expected number to be <=100"],
     ["/api/users?page=0", "page: Too small: expected number to be >=1"],
-    ["/api/users?limit=10", 'Unrecognized key: "limit"'],
+    ["/api/users?limit=10", "Unrecognized key(s) in object: 'limit'"],
   ])("answers %s with 400 and the reason, without querying", async (path, reason) => {
     const { status, body } = await get(path);
     expect(status).toBe(400);
@@ -95,7 +95,7 @@ describe("GET /api/<table>", () => {
     const { body } = await get("/api/users?page=0&limit=10");
     expect(body.responseObject.errors).toEqual([
       { in: "query", path: ["page"], message: "Too small: expected number to be >=1" },
-      { in: "query", path: [], message: 'Unrecognized key: "limit"' },
+      { in: "query", path: [], message: "Unrecognized key(s) in object: 'limit'" },
     ]);
   });
 });
@@ -114,10 +114,10 @@ describe("POST /api/<table>", () => {
   it("names each invalid input, so a form can show the message next to it", async () => {
     const { status, body } = await post("/api/users", { ...user, name: "A", role: "owner" });
     expect(status).toBe(400);
-    expect(body.message).toMatch(/^Invalid input: name: Name too short; role: Invalid option/);
+    expect(body.message).toMatch(/^Invalid input: name: Name too short; role: Invalid enum value/);
     expect(body.responseObject.errors).toEqual([
       { in: "body", path: ["name"], message: "Name too short" },
-      { in: "body", path: ["role"], message: expect.stringMatching(/^Invalid option/) },
+      { in: "body", path: ["role"], message: expect.stringMatching(/^Invalid enum value/) },
     ]);
     expect(query).not.toHaveBeenCalled();
   });

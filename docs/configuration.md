@@ -107,7 +107,7 @@ AdminX has no authentication of its own yet ([#13](https://github.com/Dilli-Raj-
 `adminx dev`, `adminx start` and `startServer(config)` run AdminX in an Express app of its own, which adds:
 
 - [Helmet](https://helmetjs.github.io/) security headers on every response
-- a rate limit per client IP address
+- a rate limit per client IP address, counting IPv6 clients per /56 network
 - CORS, only if you configure it
 - a redirect from `/` to the admin panel, or to the docs if the panel is off
 
@@ -118,7 +118,7 @@ Its options go in `server`:
 | `server.port` | `PORT`, or 8080 | The port. `--port` overrides it. |
 | `server.host` | `HOST`, or `localhost` | The interface to listen on. `--host` overrides it. |
 | `server.cors` | `CORS_ORIGIN`, or none | Origins that browsers may call the API from, such as `["https://app.example.com"]`, or `"*"`. The admin panel and the docs are on the same origin and don't need it. |
-| `server.rateLimit` | 1000 requests a minute | `{ windowMs, limit }`, or `false` to turn it off. |
+| `server.rateLimit` | 1000 requests a minute | `{ windowMs, limit }`, or `false` to turn it off. IPv6 addresses in the same /56 network share a limit, since one client often has a whole /56 or /64. |
 | `server.trustProxy` | `"loopback"` | Which proxies to trust for the client's IP address, as Express's [`trust proxy`](https://expressjs.com/en/guide/behind-proxies.html) setting. |
 | `server.requestLog` | `true` | Log one line per request through `logger`, such as `GET /api/products?page=2 200 4ms 9b1d…`: method, URL, status, response time and request id. `false` turns it off. |
 

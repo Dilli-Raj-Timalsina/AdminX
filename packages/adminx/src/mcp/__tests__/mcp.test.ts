@@ -103,8 +103,8 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
       arguments: { name: "Ada", role: "owner", is_active: true },
     });
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain('role: Invalid option: expected one of "admin"|"user"|"guest"');
-    expect(text(result)).toContain("email: Invalid input: expected string, received undefined");
+    expect(text(result)).toContain("role: Invalid enum value. Expected 'admin' | 'user' | 'guest', received 'owner'");
+    expect(text(result)).toContain("email: Required");
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -114,7 +114,7 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
       arguments: { name: "Ada", role: "admin", email: "ada@example.com", is_active: true, isActive: false },
     });
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain('Unrecognized key: "isActive"');
+    expect(text(result)).toContain("Unrecognized key(s) in object: 'isActive'");
   });
 
   it("lists one page of rows with typed filters", async () => {
