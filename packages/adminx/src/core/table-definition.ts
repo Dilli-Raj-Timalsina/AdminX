@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { type EntityDefinition, type IDbColumnType, type IEntity, resolveEntity } from "@/entities";
 
 import { quoteIdent } from "@/core/sql";
@@ -24,7 +26,12 @@ export const mapTypeToPostgres = (type: IDbColumnType): string => {
   return pgType;
 };
 
-const indexName = (...parts: string[]) => quoteIdent(parts.join("_").slice(0, 63));
+const indexName = (...parts: string[]) => {
+  const name = parts.join("_");
+  if (name.length <= 63) return quoteIdent(name);
+  const suffix = createHash("sha256").update(name).digest("hex").slice(0, 10);
+  return quoteIdent(`${name.slice(0, 52)}_${suffix}`);
+};
 
 /**
  * Build idempotent DDL for an entity: CREATE TABLE IF NOT EXISTS plus its indexes.
