@@ -1,6 +1,7 @@
 import type { DatabaseOption } from "@/core/database";
 import { type EntityDefinition, type IEntity, resolveEntity } from "@/entities";
 import { assertValidEntities } from "@/entities/utils";
+import { type ContentSecurityPolicySources, adminSecurityHeaders } from "@/http/security-headers";
 import { type Logger, toLogger } from "@/logger";
 
 /** Options for the standalone server that `adminx dev`, `adminx start` and `startServer()` run. */
@@ -66,6 +67,12 @@ export interface AdminxConfig {
         path?: string;
         /** Shown in the sidebar and the browser tab. Default: "AdminX". */
         title?: string;
+        /**
+         * More sources for the panel's Content Security Policy, by directive, such as
+         * { "img-src": ["https://cdn.example.com"] }, or false to send none, when your app sends its own. The panel's
+         * responses always carry X-Content-Type-Options, Referrer-Policy and the other security headers.
+         */
+        contentSecurityPolicy?: ContentSecurityPolicySources | false;
       };
   /** The MCP endpoint for AI agents. false turns it off. */
   mcp?:
@@ -167,7 +174,7 @@ export const resolveConfig = (config: AdminxConfig) => {
     paths,
     bodyLimit: parseByteSize(config.api?.bodyLimit ?? "100kb"),
     docs: { title: docs.title ?? "AdminX API", version: docs.version, description: docs.description },
-    admin: { title: admin.title ?? "AdminX" },
+    admin: { title: admin.title ?? "AdminX", headers: adminSecurityHeaders(admin.contentSecurityPolicy) },
     mcp: { allowedHosts: mcp.allowedHosts ?? list(process.env.MCP_ALLOWED_HOSTS) ?? DEFAULT_ALLOWED_HOSTS },
     logger: toLogger(config.logger),
     exposeErrors: config.exposeErrors ?? process.env.NODE_ENV !== "production",

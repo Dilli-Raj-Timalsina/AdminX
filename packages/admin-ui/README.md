@@ -299,6 +299,16 @@ The dev server is configured in [`vite.config.ts`](vite.config.ts):
 - **API:** the proxy sends API requests to `ADMINX_API_URL`, by default `http://localhost:8080`. Set it to use an API at another address, such as `ADMINX_API_URL=http://localhost:9000 pnpm dev:admin`.
 - **Paths:** the proxy and the dev `<base>` assume the default paths: the panel at `/admin`, and `/api`, `/api-docs`, `/mcp`, `/health-check` and `/llms.txt`. If you change one in `playground/adminx.config.ts`, change `vite.config.ts` to match.
 
+### Content Security Policy
+
+AdminX serves the built panel with a strict [Content Security Policy](../../docs/configuration.md#the-admin-panels-security-headers): scripts only from the panel's own files, no `eval`, requests only to its own server, and no framing by other sites. Keep the panel inside it:
+
+- No inline scripts and no `eval` or `new Function`. Vite's build has none. `main.tsx` sets Zod's `jitless` option, because Zod would otherwise try `new Function` to compile its parsers, and the browser reports the refusal.
+- Inline styles are allowed, as Radix adds `<style>` elements for its dialogs and menus.
+- Nothing from other hosts: bundle fonts and images rather than linking to a CDN. A project that needs another host adds it with `admin.contentSecurityPolicy`.
+
+`e2e/tests/security-headers.spec.ts` fails if a page reports a violation. The dev server on port 3000 doesn't send the policy, so run the e2e tests against a build to check a change.
+
 ## How the build reaches adminxjs
 
 1. `pnpm build` here runs `vite build` into `dist/`: `index.html`, `favicon.ico`, and `assets/` with a hash in each file name. With `base: "./"`, every link in the build is relative.

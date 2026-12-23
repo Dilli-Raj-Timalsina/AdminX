@@ -1,9 +1,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { z } from "zod";
 
 import { App } from "@/app";
 import { loadConfig } from "@/lib/config";
 import "@/globals.css";
+
+// AdminX serves the panel with a Content Security Policy that doesn't allow eval. Without this, Zod tries
+// `new Function` to compile faster parsers, and the browser reports the refusal as a policy violation.
+z.config({ jitless: true });
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
 
