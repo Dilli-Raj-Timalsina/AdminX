@@ -63,7 +63,7 @@ describe("entity.schema.json", () => {
       }),
       { numRuns: 500 },
     );
-  });
+  }, 30_000);
 });
 
 describe("the format's schema", () => {

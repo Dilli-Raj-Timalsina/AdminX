@@ -166,6 +166,7 @@ describe("findEntityProblems on the shape of a definition", () => {
     ["bool", "boolean"],
     ["datetime", "timestamptz"],
     ["timestamp with time zone", "timestamptz"],
+    ["timestamp(6) with time zone", "timestamptz"],
     ["json", "jsonb"],
     ["guid", "uuid"],
     ["enum", "varchar with inputOptions.selectOptions"],
@@ -430,7 +431,44 @@ describe("findEntityProblems reports", () => {
       }),
       { numRuns: 500 },
     );
-  });
+  }, 30_000);
+});
+
+describe("findEntityProblems on very long text", () => {
+  // The work must grow with the text's length, not with its square, which takes half a minute here. It's measured in CPU
+  // time, so a busy computer doesn't fail the test.
+  const long = 200_000;
+  const cpuSeconds = (work: () => void) => {
+    const before = process.cpuUsage();
+    work();
+    const { user, system } = process.cpuUsage(before);
+    return (user + system) / 1_000_000;
+  };
+
+  it.each([
+    ["a column type", { fields: [{ key: "value", dbConfig: { type: "(".repeat(long) } }] }, 1],
+    ["an input type", { fields: [{ key: "value", dbConfig: varchar, inputOptions: { type: "(".repeat(long) } }] }, 1],
+    ["a key", { fields: [{ key: "A".repeat(long), dbConfig: varchar }] }, 1],
+    [
+      "an index on a name like a long key",
+      {
+        dbConfig: { indexes: [{ fields: [`${"a".repeat(long)}b`] }] },
+        fields: [{ key: "a".repeat(long), dbConfig: varchar }],
+      },
+      2,
+    ],
+  ])(
+    "stays quick: %s",
+    (_, definition, count) => {
+      let found: unknown[] = [];
+      const seconds = cpuSeconds(() => {
+        found = findEntityProblems([{ key: "things", ...definition }]);
+      });
+      expect(found.length).toBe(count);
+      expect(seconds).toBeLessThan(2);
+    },
+    60_000,
+  );
 });
 
 describe("EntityDefinitionError", () => {

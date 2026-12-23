@@ -139,6 +139,8 @@ const editDistance = (a: string, b: string): number => {
 /** The candidate a misspelled word is most likely meant to be, if one is close enough. */
 export const closest = (word: string, candidates: readonly string[]): string | undefined => {
   const wanted = squash(word);
+  // No name is longer, and comparing long texts letter by letter would take long.
+  if (wanted.length > MAX_IDENTIFIER_LENGTH) return undefined;
   const allowed = Math.max(1, Math.floor(wanted.length / 3));
   let best: { candidate: string; distance: number } | undefined;
   for (const candidate of candidates) {
@@ -241,6 +243,12 @@ const KINDS: Record<string, string> = {
   object: "an object",
 };
 
+/** "varchar(100)" → "varchar", "timestamp(6) with time zone" → "timestamp with time zone" */
+const withoutArguments = (type: string): string => {
+  const [start, end] = [type.indexOf("("), type.lastIndexOf(")")];
+  return start >= 0 && end > start ? type.slice(0, start) + type.slice(end + 1) : type;
+};
+
 const explainChoice = (place: Path, values: readonly unknown[], value: unknown): string => {
   const choices = values.map(String);
   const [group, property] = place.slice(-2);
@@ -253,7 +261,7 @@ const explainChoice = (place: Path, values: readonly unknown[], value: unknown):
       ? (["a column type", COLUMN_TYPES, OTHER_COLUMN_TYPES] as const)
       : (["an input type", INPUT_TYPES, OTHER_INPUT_TYPES] as const);
   // A length, as in varchar(100), isn't part of the type here.
-  const base = value.replace(/\(.*\)\s*$/, "");
+  const base = withoutArguments(value);
   const meant = closest(base, types) ?? findOther(others, squash(base));
   const limit = meant === "varchar" && base !== value ? " Limit its length with saveOptions.maxLength." : "";
   const hint = meant ? `Did you mean ${meant}?${limit}` : `The types are ${choices.join(", ")}.`;

@@ -21,7 +21,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("loadConfig", () => {
+// Each test compiles a config with jiti, which can take seconds on a busy computer.
+describe("loadConfig", { timeout: 30_000 }, () => {
   it("makes the entities' paths relative to the config file, wherever the command runs", async () => {
     const notes = '{ key: "notes", fields: [] }';
     write("app/adminx.config.ts", `export default { entities: ["./entities", ${notes}, "/srv/tasks.json"] };`);
