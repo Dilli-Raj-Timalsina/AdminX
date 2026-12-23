@@ -10,6 +10,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - Browser tests of the admin panel with Playwright: creating, editing and deleting records, error toasts, the entity viewer and the docs page. Run them with `pnpm test:e2e`; CI runs them on every pull request and uploads the report when they fail ([#6](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/6)).
 - `adminxjs/entities` exports `findEntityProblems`, which returns every problem AdminX would refuse to start with, each with its entity, field and property; `identifierProblem`, which says why a name can't be a table or column name; and `COLUMN_INPUT_TYPES`, the inputs that suit each column type.
 
+- The MCP server offers resources: `adminx://openapi.json`, the REST API's OpenAPI document as the docs serve it, and `adminx://entities/{table}`, each entity's whole definition as JSON. `resources/list` lists the document and one resource per entity, and table names complete ([#30](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/30)).
 - Unit and component tests for the admin panel, with Vitest and Testing Library: the form schema and value conversion for every input type, how API errors become field errors, and `FormBuilder`. Run them with `pnpm --filter @adminx/admin-ui test`; `pnpm test` and `pnpm check` run them too ([#66](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/66)).
 
 ### Changed

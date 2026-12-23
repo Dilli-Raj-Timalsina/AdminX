@@ -104,6 +104,8 @@ export function createHandler(options: ResolvedConfig): AdminxHandler {
       crudService,
       path: paths.mcp,
       apiPath: paths.api,
+      // The document is a resource only where the docs serve it too.
+      ...(paths.docs && { openapi }),
       allowedHosts: options.mcp.allowedHosts,
       maxBodySize: options.bodyLimit,
       ready: waitUntilReady,

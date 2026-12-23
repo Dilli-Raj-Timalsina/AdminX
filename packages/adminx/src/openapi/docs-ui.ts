@@ -3,7 +3,7 @@ import { join } from "node:path";
 import express, { type Request, type Router } from "express";
 
 import { swaggerUiDir } from "@/assets";
-import type { OpenApiDocument } from "./document";
+import { type OpenApiDocument, documentAt } from "./document";
 
 /** The Swagger UI files a docs page needs, from swagger-ui-dist. */
 export const SWAGGER_UI_FILES = ["swagger-ui.css", "swagger-ui-bundle.js", "favicon-32x32.png"] as const;
@@ -61,8 +61,7 @@ export const createDocsRouter = (
   const page = docsPageHtml(title);
 
   const sendDocument: express.RequestHandler = (req, res) => {
-    // Paths in the document are relative to where AdminX is mounted, so that's the server URL.
-    res.json({ ...document, servers: [{ url: mountPath(req, docsPath) || "/" }] });
+    res.json(documentAt(document, mountPath(req, docsPath)));
   };
   router.get(["/openapi.json", "/swagger.json"], sendDocument);
 

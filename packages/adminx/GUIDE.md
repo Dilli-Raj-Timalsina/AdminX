@@ -119,7 +119,7 @@ src/
     reference.ts         generateReference: a Markdown reference, for adminx generate docs
   mcp/
     handler.ts           the /mcp route: host and origin checks, then the MCP handler
-    server.ts            describe_entities, describeEntity and the six tools for each entity
+    server.ts            describe_entities, describeEntity, the six tools for each entity, and the resources
     tool-schema.ts       turns a Zod schema into an MCP tool schema
 ```
 
@@ -428,6 +428,7 @@ Each operation's `operationId` is the name of its MCP tool, such as `users_list`
 - **Transport** ([`handler.ts`](src/mcp/handler.ts)): MCP over Streamable HTTP, without sessions, through the SDK's `createMcpHandler` and `toNodeHandler`. It speaks the 2026-07-28 protocol, and serves 2025-era clients through the SDK's stateless fallback. Request bodies are limited to `api.bodyLimit`, as REST bodies are. When the app parses JSON before AdminX, with `app.use(express.json())`, the request stream has already been read, so the handler passes the parsed body to the SDK instead.
 - **Security:** `hostHeaderValidation` and `originValidation` answer only to the hosts in `mcp.allowedHosts` (by default `MCP_ALLOWED_HOSTS`, or `localhost`, `127.0.0.1` and `[::1]`), and refuse other requests with a 403. That stops DNS rebinding: a web page whose own hostname points at 127.0.0.1 can't drive the endpoint. Clients that aren't browsers send no `Origin`, and pass. There's no authentication yet ([#27](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/27)).
 - **Tools** ([`server.ts`](src/mcp/server.ts)): `describe_entities`, plus `<table>_list`, `<table>_aggregate`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete` for each entity. `createMcpServerFactory` builds the tool schemas once, when the handler is created. Each request then gets a fresh `McpServer` that registers them. The server reports the package's `VERSION`, and instructions that tell the model to call `describe_entities` first.
+- **Resources** ([`server.ts`](src/mcp/server.ts)): `adminx://openapi.json` is the handler's OpenAPI document, registered only when the docs are on. It goes through `documentAt`, as `/api-docs/openapi.json` does, so both carry the same server URL. The SDK builds its request from `req.url`, which Express strips of the mount path, so `handler.ts` keeps the mount path (`req.baseUrl`) in an `AsyncLocalStorage` while it handles the request, and hands it to the factory. `adminx://entities/{table}` is a resource template, listed once per entity, that returns the entity as JSON, as `config.json` gives it to the admin panel.
 - **Schemas** ([`tool-schema.ts`](src/mcp/tool-schema.ts)): `toolSchema` adapts a Zod schema to the Standard Schema interface that the SDK takes. The tool listing gets JSON Schema, from zod-to-openapi's OpenAPI 3.1 output, which is JSON Schema 2020-12. Each call is checked by the Zod schema itself, so tool arguments follow the same rules as request bodies.
 - **Results:** a success returns the data twice, as text and as `structuredContent`. Before that, it goes through a JSON round trip, so values serialize as they do in REST. A failure is a tool result with `isError: true` and the service's message, not a protocol error, so the model reads it and can retry.
 

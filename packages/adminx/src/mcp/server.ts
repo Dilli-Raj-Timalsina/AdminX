@@ -1,5 +1,11 @@
 import { type IEntity, filterOperators } from "@/entities";
-import { type CallToolResult, McpServer, type ToolAnnotations } from "@modelcontextprotocol/server";
+import {
+  type CallToolResult,
+  McpServer,
+  ResourceNotFoundError,
+  ResourceTemplate,
+  type ToolAnnotations,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 import { MAX_GROUP_KEYS, generateAggregateInputSchema } from "@/core/aggregate-schema";
@@ -22,6 +28,7 @@ import {
   sortableColumns,
   withArticle,
 } from "@/entities/utils";
+import { type OpenApiDocument, documentAt } from "@/openapi/document";
 import { VERSION } from "@/version";
 import { toolSchema } from "./tool-schema";
 
@@ -30,18 +37,28 @@ export const MAX_LIMIT = 200;
 
 const ACTIONS = ["list", "aggregate", "get", "create", "update", "delete"] as const;
 
-const INSTRUCTIONS = `AdminX generates a Postgres table, a REST API and an admin panel from each entity definition. These tools read and change the same data, with the same validation as the REST API.
+/** The OpenAPI document's resource. */
+export const OPENAPI_URI = "adminx://openapi.json";
+/** One resource per entity, by table name, such as adminx://entities/users. */
+export const ENTITY_URI_TEMPLATE = "adminx://entities/{table}";
+const entityUri = (tableName: string) => `adminx://entities/${tableName}`;
+
+const instructions = ({ openapi }: { openapi: boolean }) =>
+  `AdminX generates a Postgres table, a REST API and an admin panel from each entity definition. These tools read and change the same data, with the same validation as the REST API.
 
 - Call describe_entities first to see every entity, its fields and their rules.
 - Each entity has <table>_list, <table>_aggregate, <table>_get, <table>_create, <table>_update and <table>_delete tools.
 - Field names are column names. Send numbers and booleans as JSON values, and dates as strings.
 - To find rows, pass <table>_list a where object. A column's value matches exactly; operators such as {"gte": 10}, {"in": ["a", "b"]}, {"contains": "text"} and {"null": true} narrow further. describe_entities lists each field's operators.
 - To count, total, average or find trends, call <table>_aggregate rather than listing every row: it groups rows by columns or by date (year, quarter, month, week or day) and returns each group's count and the sum, avg, min and max you ask for.
-- A failed call says which field is wrong and why. Correct the input and call the tool again.`;
+- A failed call says which field is wrong and why. Correct the input and call the tool again.
+- Resources: ${ENTITY_URI_TEMPLATE} is an entity's whole definition, with the defaults filled in${openapi ? `, and ${OPENAPI_URI} is the REST API's OpenAPI document, for writing code that calls the API` : ""}.`;
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
 
-type Registration = (server: McpServer) => void;
+/** What differs between requests: where AdminX is mounted, such as "" or "/backoffice". */
+export type McpRequest = { mountPath: string };
+type Registration = (server: McpServer, request: McpRequest) => void;
 type Row = Record<string, unknown>;
 
 const success = (data: Row): CallToolResult => {
@@ -108,6 +125,65 @@ const describeEntitiesTool = (entities: IEntity[], apiPath: string): Registratio
         annotations: READ_ONLY,
       },
       async () => success(result),
+    );
+};
+
+const json = (uri: URL, text: string) => ({ contents: [{ uri: uri.href, mimeType: "application/json", text }] });
+
+/** The document served at <docs>/openapi.json, with the same server URL. */
+const openApiResource =
+  (document: OpenApiDocument): Registration =>
+  (server, { mountPath }) =>
+    server.registerResource(
+      "openapi",
+      OPENAPI_URI,
+      {
+        title: "OpenAPI document",
+        description:
+          "The REST API's OpenAPI 3.0 document: every endpoint, parameter and schema. Each operationId is the name of the matching tool, such as users_list. Paths are relative to the server URL, where AdminX is mounted.",
+        mimeType: "application/json",
+      },
+      async (uri) => json(uri, JSON.stringify(documentAt(document, mountPath))),
+    );
+
+/** Each entity's definition, as the admin panel gets it: JSON, so functions such as saveOptions.validate are left out. */
+const entityResources = (entities: IEntity[]): Registration => {
+  const definitions = new Map(entities.map((entity) => [entity.dbConfig.tableName, JSON.stringify(entity)]));
+  const resources = entities.map((entity) => {
+    const { tableName } = entity.dbConfig;
+    const { singularName, pluralName, description } = entity.display;
+    return {
+      uri: entityUri(tableName),
+      name: tableName,
+      title: `${singularName} definition`,
+      description: `The definition of ${pluralName}${description ? ` (${description})` : ""}: its table, fields, column types, inputs and rules.`,
+      mimeType: "application/json",
+    };
+  });
+  const tables = [...definitions.keys()];
+  return (server) =>
+    server.registerResource(
+      "entity",
+      new ResourceTemplate(ENTITY_URI_TEMPLATE, {
+        list: () => ({ resources }),
+        complete: { table: (value) => tables.filter((table) => table.startsWith(value)) },
+      }),
+      {
+        title: "Entity definition",
+        description:
+          "An entity's whole definition, by table name, with the defaults defineEntity fills in. describe_entities summarizes every entity; this has the rest, such as indexes and input options.",
+        mimeType: "application/json",
+      },
+      async (uri, { table }) => {
+        const definition = typeof table === "string" ? definitions.get(table) : undefined;
+        if (definition === undefined) {
+          throw new ResourceNotFoundError(
+            uri.href,
+            `No entity has the table ${JSON.stringify(table)}. The tables are ${tables.join(", ")}.`,
+          );
+        }
+        return json(uri, definition);
+      },
     );
 };
 
@@ -269,17 +345,22 @@ const entityTools = (entity: IEntity, crudService: CrudService): Registration[] 
 /**
  * Returns a factory for the MCP server that exposes these entities. Tool schemas are built once, here;
  * the factory makes a fresh McpServer for each request, as the stateless HTTP handler expects.
+ *
+ * Pass `openapi` to serve the REST API's OpenAPI document as a resource.
  */
 export const createMcpServerFactory = (
   entities: IEntity[],
   crudService: CrudService,
-  { apiPath = "/api" }: { apiPath?: string } = {},
+  { apiPath = "/api", openapi }: { apiPath?: string; openapi?: OpenApiDocument } = {},
 ) => {
   const registrations = [
     describeEntitiesTool(entities, apiPath),
     ...entities.flatMap((entity) => entityTools(entity, crudService)),
+    entityResources(entities),
+    ...(openapi ? [openApiResource(openapi)] : []),
   ];
-  return () => {
+  const text = instructions({ openapi: openapi !== undefined });
+  return (request: McpRequest = { mountPath: "" }) => {
     const server = new McpServer(
       {
         name: "adminx",
@@ -287,9 +368,9 @@ export const createMcpServerFactory = (
         version: VERSION,
         websiteUrl: "https://github.com/Dilli-Raj-Timalsina/AdminX",
       },
-      { instructions: INSTRUCTIONS },
+      { instructions: text },
     );
-    for (const register of registrations) register(server);
+    for (const register of registrations) register(server, request);
     return server;
   };
 };
