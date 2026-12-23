@@ -1,0 +1,25 @@
+{
+  "$schema": "../node_modules/adminxjs/entity.schema.json",
+  "key": "reviews",
+  "dbConfig": { "timestamps": true },
+  "display": { "description": "What readers say about the books, defined in a JSON file" },
+  "fields": [
+    {
+      "key": "bookId",
+      "dbConfig": { "type": "uuid", "indexed": true },
+      "inputOptions": { "helpText": "The id of the book it's about." }
+    },
+    {
+      "key": "reviewer",
+      "dbConfig": { "type": "varchar" },
+      "inputOptions": { "required": true, "placeholder": "ada@example.com" },
+      "saveOptions": { "trim": true, "format": "email" }
+    },
+    { "key": "rating", "dbConfig": { "type": "smallint" }, "saveOptions": { "min": 1, "max": 5 } },
+    {
+      "key": "comment",
+      "dbConfig": { "type": "text", "nullable": true },
+      "saveOptions": { "trim": true, "maxLength": 2000 }
+    }
+  ]
+}
