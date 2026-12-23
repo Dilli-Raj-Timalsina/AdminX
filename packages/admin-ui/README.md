@@ -175,13 +175,14 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
 
 ## The list page
 
-[`list-page.tsx`](src/pages/list-page.tsx) renders `EntityList`, under a header with the entity's name and a button for a new record. It's keyed by the table name, so switching entities starts fresh on the first page.
+[`list-page.tsx`](src/pages/list-page.tsx) renders `EntityList`, under a header with the entity's plural name, its `display.description` and a button for a new record. It's keyed by the table name, so switching entities starts fresh on the first page.
 
 - **State:** the page and page size (25 rows by default), the sort, the search box's text and the search that's running, the record waiting for delete confirmation, and a reload counter.
 - **Requests:** the state becomes the list endpoint's parameters: `page`, `pageSize`, `sort` (such as `-created_at,name`) and `search`. When they change, the page calls `getAllEntities`.
   - A response to an older request is ignored, so fast clicking or typing never shows the wrong rows.
-  - The first load shows a spinner. While a later page loads, the current rows stay on screen, dimmed.
+  - The first load shows the header and placeholder rows. While a later page loads, the current rows stay on screen, dimmed.
 - **Search** runs once typing has paused for 300 ms, and goes back to the first page, as a new sort does.
+- **Empty states:** an entity with no records says so, with a button for the first one. A search that matches nothing names the search, with a button that clears it. Each is keyed to the search that ran, not the text being typed.
 - **Past the last page:** if a page comes back empty while earlier pages have rows, as after deleting the last record on the last page, the table shows the last page instead.
 - **Deleting** asks first, in a dialog named after the record's `name` or `title`. Its Delete button sends one request and reads "Deleting…" until the API answers; the buttons are disabled meanwhile, and Escape doesn't close the dialog. It closes once the record is deleted. If the API refuses, an error toast shows and the dialog stays open, so you can try again or cancel.
 - **Reloading:** after an edit or a delete, the reload counter changes, and the page loads again.

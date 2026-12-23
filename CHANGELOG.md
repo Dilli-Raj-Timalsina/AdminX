@@ -16,12 +16,14 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Changed
 
+- List pages show the entity's description under its name, placeholder rows instead of a spinner while the first page loads, and two empty states: "No books yet" with a button for the first record, and "No books match …" with a button that clears the search ([#20](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/20)).
 - Moved to Zod 4 and `@asteasolutions/zod-to-openapi` 8, which fixes the memory exhaustion advisory GHSA-mrhx-c7xc-m3w5 in `pnpm audit --prod`. Error messages keep their wording for missing fields (`Required`), options and unknown keys; other messages, such as `Too big: expected number to be <=100`, use Zod 4's ([#7](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/7)).
 - Ids are checked as any 8-4-4-4-12 hex string, as before, not only as RFC 9562 UUIDs, so rows with other ids stay reachable.
 - The standalone server's rate limit counts IPv6 clients per /56 network instead of per address, so a client can't get a fresh limit by switching addresses within its own block (express-rate-limit 8). IPv4 clients are still counted per address.
 
 ### Fixed
 
+- Admin pages no longer stretch to fit a wide table. On the books list, for example, the New button, the Columns menu and the pagination were off the right of the screen; the table now scrolls sideways in its own box ([#20](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/20)).
 - Generated names for indexes on long table names now retain a hash suffix, so distinct unique indexes don't collapse to the same PostgreSQL name and leave a uniqueness constraint unenforced.
 - The admin panel's delete dialog waits for the API: it shows "Deleting…" and disables its buttons until the request ends, sends one request however often Delete is clicked, closes once the record is deleted, and stays open with the error when deleting fails. It used to close at once, and report nothing in the dialog ([#74](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/74)).
 - The admin panel smooths its text in Firefox on macOS too, as Tailwind's `antialiased` does ([#76](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/76)).
