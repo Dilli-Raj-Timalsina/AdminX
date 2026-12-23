@@ -52,3 +52,12 @@ export function generateOpenApiDocument(
   });
   return JSON.parse(JSON.stringify(document));
 }
+
+/**
+ * The document as it's served from where AdminX is mounted, such as "" or "/backoffice": its paths are relative to
+ * that, so it's the server URL. The docs and the MCP resource both send this.
+ */
+export const documentAt = (document: OpenApiDocument, mountPath: string): OpenApiDocument => ({
+  ...document,
+  servers: [{ url: mountPath || "/" }],
+});

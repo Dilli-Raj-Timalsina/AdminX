@@ -4,17 +4,27 @@ import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { adminx } from "@/adminx";
+import type { AdminxConfig } from "@/config";
 import { exampleEntities } from "../../__tests__/example-entities";
 import { createTestApp, fakeDatabase, listen } from "../../__tests__/helpers";
 
 const query = vi.fn();
-const { app } = createTestApp((text, values) => query(text, values));
+const { app, handler } = createTestApp((text, values) => query(text, values));
 
 const USER_ID = "9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b";
 const ada = { id: USER_ID, name: "Ada Lovelace", role: "admin", email: "ada@example.com", is_active: true };
 
 type ToolResult = Awaited<ReturnType<Client["callTool"]>>;
 const text = (result: ToolResult) => (result.content as Array<{ type: string; text: string }>)[0].text;
+
+type ResourceResult = Awaited<ReturnType<Client["readResource"]>>;
+/** The JSON a resource holds, and its single content entry. */
+const resourceJson = ({ contents }: ResourceResult) => {
+  expect(contents).toHaveLength(1);
+  return JSON.parse((contents[0] as { text: string }).text);
+};
+
+const TABLES = ["users", "posts", "insights", "books"];
 
 let url: URL;
 let close: () => Promise<unknown>;
@@ -59,7 +69,7 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
 
   it("offers describe_entities and six tools per entity", async () => {
     const { tools } = await client.listTools();
-    const expected = ["users", "posts", "insights", "books"].flatMap((table) =>
+    const expected = TABLES.flatMap((table) =>
       ["list", "aggregate", "get", "create", "update", "delete"].map((action) => `${table}_${action}`),
     );
     expect(tools.map((tool) => tool.name).sort()).toEqual(["describe_entities", ...expected].sort());
@@ -285,6 +295,67 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     });
   });
 
+  it("offers the OpenAPI document and each entity's definition as resources", async () => {
+    const { resources } = await client.listResources();
+    expect(resources.map((resource) => resource.uri).sort()).toEqual(
+      ["adminx://openapi.json", ...TABLES.map((table) => `adminx://entities/${table}`)].sort(),
+    );
+    expect(resources.find((resource) => resource.uri === "adminx://entities/books")).toMatchObject({
+      name: "books",
+      title: "Book definition",
+      mimeType: "application/json",
+    });
+    expect(resources.find((resource) => resource.uri === "adminx://openapi.json")).toMatchObject({
+      name: "openapi",
+      mimeType: "application/json",
+    });
+
+    const { resourceTemplates } = await client.listResourceTemplates();
+    expect(resourceTemplates).toEqual([
+      expect.objectContaining({
+        name: "entity",
+        uriTemplate: "adminx://entities/{table}",
+        mimeType: "application/json",
+      }),
+    ]);
+    expect(client.getInstructions()).toContain("adminx://openapi.json");
+  });
+
+  it("serves the OpenAPI document the docs serve", async () => {
+    const result = await client.readResource({ uri: "adminx://openapi.json" });
+    expect(result.contents[0]).toMatchObject({ uri: "adminx://openapi.json", mimeType: "application/json" });
+    const served = await fetch(new URL("/api-docs/openapi.json", url)).then((res) => res.json());
+    expect(resourceJson(result)).toEqual(served);
+    expect(served).toHaveProperty("servers", [{ url: "/" }]);
+  });
+
+  it("serves an entity's definition, with defaults filled in and functions left out", async () => {
+    const result = await client.readResource({ uri: "adminx://entities/users" });
+    expect(result.contents[0]).toMatchObject({ uri: "adminx://entities/users", mimeType: "application/json" });
+    const definition = resourceJson(result);
+    const users = handler.entities.find((entity) => entity.dbConfig.tableName === "users");
+    expect(definition).toEqual(JSON.parse(JSON.stringify(users)));
+    // The definition validates names with a function, which JSON can't carry.
+    expect(typeof users?.fields.find((field) => field.key === "name")?.saveOptions?.validate).toBe("function");
+    expect(definition.fields.find((field: { key: string }) => field.key === "name").saveOptions).not.toHaveProperty(
+      "validate",
+    );
+  });
+
+  it("names the tables when asked for one that doesn't exist", async () => {
+    await expect(client.readResource({ uri: "adminx://entities/products" })).rejects.toThrow(
+      'No entity has the table "products". The tables are users, posts, insights, books.',
+    );
+  });
+
+  it("completes table names in the entity template", async () => {
+    const { completion } = await client.complete({
+      ref: { type: "ref/resource", uri: "adminx://entities/{table}" },
+      argument: { name: "table", value: "b" },
+    });
+    expect(completion.values).toEqual(["books"]);
+  });
+
   it("takes a multi-select as a list of its options and stores it as JSON text", async () => {
     const result = await client.callTool({ name: "describe_entities", arguments: {} });
     const { entities } = result.structuredContent as { entities: Array<Record<string, any>> };
@@ -375,6 +446,57 @@ describe("MCP in an app that parses JSON bodies itself", () => {
     } finally {
       await client.close();
       await listening.close();
+    }
+  });
+});
+
+describe("MCP resources and where AdminX is served", () => {
+  const connect = async (mountPath: string, config: Partial<AdminxConfig>) => {
+    const host = express();
+    host.use(
+      mountPath,
+      adminx({
+        entities: exampleEntities,
+        database: fakeDatabase((text, values) => query(text, values)),
+        syncTables: false,
+        logger: false,
+        ...config,
+      }),
+    );
+    const listening = await listen(host);
+    const client = new Client({ name: "adminx-test", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${listening.baseUrl}${mountPath}/mcp`)));
+    return {
+      client,
+      baseUrl: listening.baseUrl,
+      close: async () => {
+        await client.close();
+        await listening.close();
+      },
+    };
+  };
+
+  it("gives the OpenAPI document the server URL the docs give it, under a mount path", async () => {
+    const { client, baseUrl, close } = await connect("/backoffice", {});
+    try {
+      const document = resourceJson(await client.readResource({ uri: "adminx://openapi.json" }));
+      expect(document.servers).toEqual([{ url: "/backoffice" }]);
+      expect(document).toEqual(await fetch(`${baseUrl}/backoffice/api-docs/openapi.json`).then((res) => res.json()));
+    } finally {
+      await close();
+    }
+  });
+
+  it("leaves the OpenAPI document out when the docs are turned off", async () => {
+    const { client, close } = await connect("", { docs: false });
+    try {
+      const { resources } = await client.listResources();
+      expect(resources.map((resource) => resource.uri)).not.toContain("adminx://openapi.json");
+      expect(resources).toHaveLength(TABLES.length);
+      expect(client.getInstructions()).not.toContain("adminx://openapi.json");
+      await expect(client.readResource({ uri: "adminx://openapi.json" })).rejects.toThrow();
+    } finally {
+      await close();
     }
   });
 });

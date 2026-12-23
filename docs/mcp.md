@@ -6,6 +6,7 @@ The tools use the same Zod schemas and the same SQL as the REST API. An agent ge
 
 - [Connect a client](#connect-a-client)
 - [Tools](#tools)
+- [Resources](#resources)
 - [Results and errors](#results-and-errors)
 - [Configuration](#configuration)
 - [Security](#security)
@@ -133,6 +134,19 @@ Both take `{ "id": … }`, checked against the primary key's type. `<table>_dele
 
 Each tool declares MCP annotations, hints that clients use to decide when to ask before running a tool. `describe_entities`, `<table>_list`, `<table>_aggregate` and `<table>_get` are read-only. `<table>_update` and `<table>_delete` are marked destructive, so a client can ask for confirmation before running them.
 
+## Resources
+
+Besides tools, the server offers [resources](https://modelcontextprotocol.io/specification/latest/server/resources): documents an agent reads without calling a tool, such as when it writes code that calls the API or plans a change to the data model.
+
+| URI | Contents |
+| --- | --- |
+| `adminx://openapi.json` | The REST API's OpenAPI document, the same one the docs serve at `/api-docs/openapi.json`, with the same server URL. Its `operationId`s are the tool names. It's left out when the docs are turned off (`docs: false`). |
+| `adminx://entities/{table}` | One entity's whole definition, such as `adminx://entities/users`, with the defaults `defineEntity` fills in. It's the JSON the admin panel reads, so functions such as `saveOptions.validate` are left out. |
+
+`resources/list` lists the OpenAPI document and one resource per entity, and the `{table}` variable completes to the table names. Asking for a table that doesn't exist is an error that lists the tables there are. Both are JSON (`application/json`), and the server's instructions mention them.
+
+`describe_entities` remains the quick way to learn the data model: it reports what calling the tools needs. The entity resources have everything else, such as indexes, input types and display options.
+
 ## Results and errors
 
 A successful call returns the result as structured content, and as JSON text for clients that only read text.
@@ -186,7 +200,7 @@ Request bodies are limited to 100 KB, as for the REST API. In the standalone ser
 
 | File | Responsibility |
 | --- | --- |
-| [`server.ts`](../packages/adminx/src/mcp/server.ts) | Defines the tools for each entity and calls `CrudService` |
+| [`server.ts`](../packages/adminx/src/mcp/server.ts) | Defines the tools for each entity, which call `CrudService`, and the resources |
 | [`tool-schema.ts`](../packages/adminx/src/mcp/tool-schema.ts) | Adapts the entity's Zod schemas for the SDK: Zod validates the arguments, and the JSON Schema comes from the same conversion as the OpenAPI docs |
 | [`handler.ts`](../packages/adminx/src/mcp/handler.ts) | Serves the endpoint, with Host and Origin validation in front of the SDK's HTTP handler. It reads the request body itself, or uses the one your app's JSON parser already read. |
 
