@@ -16,7 +16,7 @@ Every command except `init` loads `adminx.config.ts` from the current folder (or
 
 Sets AdminX up in the current folder:
 
-- `adminx.config.ts`, which lists the entities and sets the titles
+- `adminx.config.ts`, which lists the entities and sets the titles. It also serves any [JSON definitions](entities.md#in-a-json-file) you add to `entities/`
 - `entities/products.ts`, an example entity to edit or replace
 - `.env` with a `DATABASE_URL` line, or that line added to an existing `.env` that has none
 
@@ -39,7 +39,7 @@ Runs the server: it creates any missing tables, prints the URL of each part, and
 
 ### `adminx check`
 
-Loads the config and validates every entity definition without connecting to a database, then lists the entities and where each part will be served. It exits with an error that names the problem if a definition is invalid, which makes it a quick check for CI.
+Loads the config and [checks every entity definition](entities.md#checks) without connecting to a database, then lists the entities and where each part will be served. If a definition has mistakes, it lists all of them, each with its place and how to fix it, and exits with an error, which makes it a quick check for CI and for coding agents.
 
 ### `adminx generate openapi`
 

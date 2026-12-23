@@ -1,4 +1,4 @@
-import { type IEntity, filterOperators } from "@/entities";
+import { type IEntity, fieldRules, filterOperators } from "@/entities";
 import {
   type CallToolResult,
   McpServer,
@@ -90,6 +90,7 @@ export const describeEntity = (entity: IEntity, { apiPath = "/api" }: { apiPath?
       const { label, helpText, selectOptions } = field.inputOptions;
       const isPrimaryKey = field === primaryKey;
       const operators = filterOperators(field);
+      const rules = fieldRules(field);
       // Postgres fills in generated primary keys and auto timestamps; clients can't set the timestamps at all.
       const generated = isPrimaryKey ? hasGeneratedPrimaryKey(field) : isAutoTimestamp(field);
       return {
@@ -105,6 +106,8 @@ export const describeEntity = (entity: IEntity, { apiPath = "/api" }: { apiPath?
           selectOptions?.length && { options: selectOptions.map((option) => option.value) }),
         // The value is a JSON array of options rather than one of them.
         ...(isMultiSelect(field) && { multiple: true }),
+        // What a value must be to be saved, such as { min: 0 } or { format: "email" }.
+        ...(rules && { rules }),
         // What <table>_list's where takes for this field, such as ["eq", "ne", "gt", ...].
         ...(operators.length > 0 && { operators }),
         ...(helpText && { helpText }),

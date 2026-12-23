@@ -1,9 +1,8 @@
-import type { IDbColumnType, IEntity } from "@/entities";
+import { type IDbColumnType, type IEntity, findEntityProblems } from "@/entities";
 import { describe, expect, it } from "vitest";
 
-import { assertValidEntities } from "@/entities/utils";
 import { ProductEntity } from "../../__tests__/fixtures";
-import { generateTableDefinition, mapTypeToPostgres } from "../table-definition";
+import { generateSql, generateTableDefinition, mapTypeToPostgres } from "../table-definition";
 
 const lines = (sql: string) => sql.split("\n").map((line) => line.trim().replace(/,$/, ""));
 
@@ -92,11 +91,11 @@ describe("generateTableDefinition", () => {
       ...ProductEntity,
       dbConfig: { ...ProductEntity.dbConfig, indexes: [{ fields, unique: false }] },
     });
-    expect(() => assertValidEntities([withIndex(["sku", "colour"])])).toThrow(
-      'Entity "products" has an index on unknown field "colour"',
+    expect(() => generateSql([withIndex(["sku", "colour"])])).toThrow(
+      'Entity "products", dbConfig.indexes[0].fields[1]: there\'s no field "colour"',
     );
-    expect(() => assertValidEntities([withIndex([])])).toThrow('Entity "products" has an index with no fields');
-    expect(() => assertValidEntities([withIndex(["sku"])])).not.toThrow();
+    expect(() => generateSql([withIndex([])])).toThrow("dbConfig.indexes[0].fields: can't be empty");
+    expect(findEntityProblems([withIndex(["sku"])])).toEqual([]);
   });
 
   it("requires an id field", () => {

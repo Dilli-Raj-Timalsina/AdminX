@@ -22,7 +22,7 @@ You need Node.js 22 or later, and Docker for the database. To use a Postgres dat
 
 ## Define your models
 
-Each model is an entity in `entities/`, made with `defineEntity` from `adminxjs`; `entities/products.ts` is an example. Add a file such as `entities/customers.ts`, list it in `entities` in `adminx.config.ts`, and AdminX creates the table, the endpoints, the API docs, the admin pages and the MCP tools for it.
+Each model is an entity in `entities/`. Write it in TypeScript with `defineEntity`, as in the example `entities/products.ts`, and list it in `entities` in `adminx.config.ts`. Or write it as a [JSON file]({{docsUrl}}/entities.md#in-a-json-file) such as `entities/customers.json`, which needs no import. AdminX creates the table, the endpoints, the API docs, the admin pages and the MCP tools for it, and `{{run}} check` finds the mistakes in a definition.
 
 AdminX creates tables but doesn't migrate them yet. After you change an entity's columns, drop its table in development, or run `{{run}} db:reset` to delete all the data, then restart.
 

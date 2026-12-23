@@ -23,7 +23,7 @@ export const products = defineEntity({
     {
       key: "price",
       dbConfig: { type: "float" },
-      saveOptions: { validate: (price) => (price < 0 ? { error: "Price can't be negative" } : undefined) },
+      saveOptions: { min: 0 },
     },
     {
       key: "category",

@@ -52,9 +52,16 @@ const selfAliases = (): Record<string, string> => {
   return { "adminxjs/entities": join(here, "entities.js"), adminxjs: join(here, "index.js") };
 };
 
+/** Whether AdminX refused an entity definition. By name: the config may run another copy of the class. */
+export const isDefinitionError = (error: unknown): error is Error =>
+  error instanceof Error && error.name === "EntityDefinitionError";
+
 export type LoadedConfig = { config: AdminxConfig; path: string };
 
-/** Load adminx.config.ts (or .js, .mjs, …) with its TypeScript and imports, fresh each time. */
+/**
+ * Load adminx.config.ts (or .js, .mjs, …) with its TypeScript and imports, fresh each time. Paths in its `entities`
+ * come back absolute, so they're relative to the config file wherever the command runs.
+ */
 export const loadConfig = async (cwd: string, explicit?: string): Promise<LoadedConfig> => {
   const path = findConfig(cwd, explicit);
   if (!path) {
@@ -67,6 +74,8 @@ export const loadConfig = async (cwd: string, explicit?: string): Promise<Loaded
   try {
     loaded = await jiti.import(path, { default: true });
   } catch (error) {
+    // Thrown by defineEntity in one of the config's imports. The message says all there is to fix.
+    if (isDefinitionError(error)) throw new CliError(error.message);
     throw new CliError(`Could not load ${relative(cwd, path)}:\n${(error as Error).stack ?? error}`);
   }
   const config = (typeof loaded === "function" ? await loaded() : loaded) as AdminxConfig | undefined;
@@ -75,5 +84,7 @@ export const loadConfig = async (cwd: string, explicit?: string): Promise<Loaded
       `${relative(cwd, path)} must export a config as its default export: export default defineConfig({ entities: [...] })`,
     );
   }
-  return { config, path };
+  const folder = dirname(path);
+  const entities = config.entities.map((entity) => (typeof entity === "string" ? resolve(folder, entity) : entity));
+  return { config: { ...config, entities }, path };
 };

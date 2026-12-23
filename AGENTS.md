@@ -32,9 +32,10 @@ pnpm dev                                     # the playground's API on :8080, th
 | Path | What's there |
 | --- | --- |
 | `e2e/` | Playwright tests that drive the admin panel against the built playground |
-| `playground/entities/` | The sample entity definitions, one file each |
+| `playground/entities/` | The sample entity definitions, one file each, in TypeScript or JSON |
 | `playground/adminx.config.ts` | Registers them in `entities`, and sets the titles |
-| `packages/adminx/src/entities/` | The definition format (`IEntity` in `types.ts`), `defineEntity` and its defaults (`define.ts`) |
+| `packages/adminx/src/entities/` | The definition format (`types.ts`, and `schema.ts` for JSON), its checks (`shape.ts`, `check.ts`), its rules (`rules.ts`), and `defineEntity` and its defaults (`define.ts`, `resolve.ts`) |
+| `packages/adminx/entity.schema.json` | The format's JSON Schema. Generated: `pnpm --filter adminxjs test -u` updates it |
 | `packages/adminx/src/core/` | Table DDL, Zod schemas, and the SQL for each operation (`crud-service.ts`) |
 | `packages/adminx/src/http/`, `src/openapi/`, `src/mcp/` | Express routes, the OpenAPI docs and llms.txt, and the MCP server |
 | `packages/adminx/src/adminx.ts`, `src/cli/` | The `adminx()` middleware and the `adminx` CLI |
@@ -45,40 +46,53 @@ pnpm dev                                     # the playground's API on :8080, th
 
 ## Add an entity
 
-An entity takes two edits: a definition, and a line in the config that lists the entities. AdminX then creates the table at startup and serves the REST endpoints, the Swagger docs and the MCP tools for it, and the admin panel adds it to its sidebar.
+An entity is one JSON file. AdminX creates the table at startup and serves the REST endpoints, the Swagger docs and the MCP tools for it, and the admin panel adds it to its sidebar.
 
 In this repository, the entities live in the playground. In a project that uses `adminxjs`, find its `adminx.config.ts` (or the `adminx({ entities })` call) and put the file next to the entities it already has.
 
-1. **Define it.** Create `playground/entities/<name>-entity.ts` exporting a `defineEntity(...)`:
+1. **Define it.** Create `playground/entities/<table>.json`:
 
-   ```ts
-   import { defineEntity } from "adminxjs";
-
-   export const TaskEntity = defineEntity({
-     key: "tasks",
-     dbConfig: { timestamps: true },
-     display: { description: "Work to do" },
-     fields: [
-       { key: "title", dbConfig: { type: "varchar" }, inputOptions: { required: true }, saveOptions: { trim: true } },
+   ```json
+   {
+     "$schema": "../node_modules/adminxjs/entity.schema.json",
+     "key": "tasks",
+     "dbConfig": { "timestamps": true },
+     "display": { "description": "Work to do" },
+     "fields": [
        {
-         key: "status",
-         dbConfig: { type: "varchar", indexed: true },
-         inputOptions: { selectOptions: [{ label: "To do", value: "todo" }, { label: "Done", value: "done" }] },
+         "key": "title",
+         "dbConfig": { "type": "varchar" },
+         "inputOptions": { "required": true },
+         "saveOptions": { "trim": true }
        },
-       { key: "dueOn", dbConfig: { type: "date", nullable: true } },
-     ],
-   });
+       {
+         "key": "status",
+         "dbConfig": { "type": "varchar", "indexed": true },
+         "inputOptions": {
+           "selectOptions": [
+             { "label": "To do", "value": "todo" },
+             { "label": "Done", "value": "done" }
+           ]
+         }
+       },
+       { "key": "priority", "dbConfig": { "type": "smallint" }, "saveOptions": { "min": 1, "max": 5 } },
+       { "key": "dueOn", "dbConfig": { "type": "date", "nullable": true } }
+     ]
+   }
    ```
 
-   `defineEntity` adds the `id` primary key, the table name (the key in snake_case), the column names (`dueOn` → `due_on`), the labels and the input types. Set any of them yourself only when the default is wrong.
-2. **Register it.** Import it in `playground/adminx.config.ts` and add it to `entities`.
-3. **Restart AdminX**, unless `pnpm dev` is running: it restarts on save. It logs `Database tables ready: …` with the new table.
+   AdminX adds the `id` primary key, the table name (the key in snake_case), the column names (`dueOn` → `due_on`), the labels and the input types. Set any of them yourself only when the default is wrong.
+2. **Register it**, if the config doesn't list the folder yet: `entities: ["./entities"]` serves every JSON file in it. The playground's does.
+3. **Check it.** `pnpm --filter @adminx/playground check-entities` (`npx adminx check` in a project) lists every mistake, with its place and what to write instead. Fix them all, and run it again.
+4. **Restart AdminX**, unless `pnpm dev` is running: it restarts on save. It logs `Database tables ready: …` with the new table.
+
+**Use TypeScript instead** when a field needs a function (`saveOptions.validate` or `transform`), or when the project keeps its definitions in code. It's the same object: export `defineEntity({ key: "tasks", … })` from `playground/entities/<name>-entity.ts`, import it in `playground/adminx.config.ts`, and add it to `entities`.
 
 ### Rules for definitions
 
 - **Names:** `key` is the plural table name, such as `blog_posts` or `blogPosts`; the table name is its snake_case form. Field keys may be camelCase; their column names are snake_case. Names use letters, digits and underscores, start with a letter or underscore, and have at most 63 characters. They appear in URLs (`/api/<table>`) and tool names (`<table>_list`), and AdminX refuses to start if one is invalid. Avoid the column names `page`, `sort`, `search`, `limit`, `sum`, `avg`, `min` and `max`: the list and aggregate endpoints' parameters use them, so such a column can't be filtered in their query strings.
-- **Primary key:** leave it out: `defineEntity` adds an `id` uuid that Postgres generates. Define a field with `key: "id"` only for another type, such as `{ key: "id", dbConfig: { type: "integer" } }`.
-- **Types:** pick `dbConfig.type`. `defineEntity` picks the matching `inputOptions.type`, so set it only to choose another input:
+- **Primary key:** leave it out: AdminX adds an `id` uuid that Postgres generates. Define a field with `key: "id"` only for another type, such as `{ key: "id", dbConfig: { type: "integer" } }`.
+- **Types:** pick `dbConfig.type`. AdminX picks the matching `inputOptions.type`, so set it only to choose another input:
 
   | Data | `dbConfig.type` | `inputOptions.type` |
   | --- | --- | --- |
@@ -94,7 +108,8 @@ In this repository, the entities live in the playground. In a project that uses 
   | Reference to another record's id | `uuid` | `uuid` |
 
 - **Required or optional:** every column is required on create unless it's `nullable: true`. Add `inputOptions.required: true` to text fields that mustn't be empty.
-- **Rules:** `unique: true` for values that must not repeat, such as emails or slugs (duplicates get 409). `indexed: true` for columns that are often filtered. `saveOptions: { trim: true }` for user-typed text, and `saveOptions.validate: (value) => (bad ? { error: "message" } : undefined)` for anything else.
+- **Column options:** `unique: true` for values that must not repeat, such as emails or slugs (duplicates get 409). `indexed: true` for columns that are often filtered.
+- **Rules**, in `saveOptions`: `trim: true` for user-typed text, `min` and `max` for numbers, and for text `minLength`, `maxLength`, `format: "email"` or `"url"`, and `pattern` with a `patternMessage`. Only for anything else, and only in TypeScript, `validate: (value) => (bad ? { error: "message" } : undefined)`.
 - **Timestamps:** set `dbConfig.timestamps: true` so each row gets `created_at` and `updated_at`, which the database fills in. Don't define fields with those column names as well.
 - **Relations:** keep `relations: []`. Relations aren't implemented yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)); store a referenced id in a `uuid` column instead.
 - **Changing an existing entity** doesn't alter its table, because tables are only created, never migrated ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)). In development, drop the table or run `pnpm db:reset`, then restart. `adminx generate sql` shows the table AdminX expects. Don't do that to data the user wants to keep without asking first.

@@ -1,4 +1,4 @@
-import { type IEntity, resolveEntity } from "@/entities";
+import { type IEntity, defineEntity, findEntityProblems, resolveEntity } from "@/entities";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,7 +10,6 @@ import {
 } from "@/core/crud-schema";
 import { CrudService } from "@/core/crud-service";
 import { generateTableDefinition } from "@/core/table-definition";
-import { assertValidEntities } from "@/entities/utils";
 import { describeEntity } from "@/mcp/server";
 import { toJsonSchema } from "@/mcp/tool-schema";
 import { ProductEntity, validProduct } from "./fixtures";
@@ -56,7 +55,9 @@ describe("dbConfig.timestamps", () => {
       ],
       dbConfig: { ...ProductEntity.dbConfig, timestamps: true },
     };
-    expect(() => resolveEntity(clash)).toThrow('sets dbConfig.timestamps and also defines a "created_at" field');
+    expect(() => defineEntity(clash)).toThrow(
+      'Entity "products", field "createdAt", dbConfig.columnName: dbConfig.timestamps adds this column too. Remove this field, or turn dbConfig.timestamps off.',
+    );
   });
 
   it("resolves an entity that is already resolved to the same entity", () => {
@@ -128,7 +129,9 @@ describe("dbConfig.timestamps", () => {
         field.key === "sku" ? { ...field, dbConfig: { ...field.dbConfig, autoTimestamp: "create" } } : field,
       ),
     };
-    expect(() => assertValidEntities([broken])).toThrow('sets autoTimestamp on "sku"');
-    expect(() => assertValidEntities([Stamped])).not.toThrow();
+    expect(() => defineEntity(broken)).toThrow(
+      'field "sku", dbConfig.autoTimestamp: needs a date, timestamp or timestamptz column, and this is a varchar column',
+    );
+    expect(findEntityProblems([Stamped])).toEqual([]);
   });
 });

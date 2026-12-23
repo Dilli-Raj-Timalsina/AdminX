@@ -4,11 +4,11 @@
 //
 //   node scripts/smoke-test.mjs dist/adminxjs-<version>.tgz
 //
-// Needs DATABASE_URL to point at a Postgres database it may create a "products" table in.
+// Needs DATABASE_URL to point at a Postgres database it may create "products" and "customers" tables in.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const tarball = process.argv[2] && resolve(process.argv[2]);
 const databaseUrl = process.env.DATABASE_URL;
@@ -40,7 +40,14 @@ try {
   // The test's database, rather than the one init suggests.
   writeFileSync(join(dir, ".env"), "");
 
-  check(run("npx", ["adminx", "check"]).includes("1 entity is valid"), "adminx check accepts the entity");
+  // A second entity, in JSON: the config that init wrote lists the folder, so the file is all it takes.
+  const customers = join(dir, "entities/customers.json");
+  const $schema = "../node_modules/adminxjs/entity.schema.json";
+  const email = { key: "email", dbConfig: { type: "varchar" }, saveOptions: { format: "email" } };
+  writeFileSync(customers, JSON.stringify({ $schema, key: "customers", fields: [email] }));
+  check(JSON.parse(readFileSync(resolve(dirname(customers), $schema), "utf8")).properties.fields, "the package has the entities' JSON Schema");
+
+  check(run("npx", ["adminx", "check"]).includes("2 entities are valid"), "adminx check accepts the entities");
   check(run("npx", ["adminx", "generate", "sql"]).includes('CREATE TABLE IF NOT EXISTS "products"'), "generate sql prints DDL");
   run("npx", ["adminx", "generate", "openapi"]);
   check(JSON.parse(readFileSync(join(dir, "openapi.json"), "utf8")).paths["/api/products"], "generate openapi writes the document");
@@ -73,6 +80,8 @@ try {
   check(created.status === 201, "POST /api/products creates a record");
   const invalid = await fetch(`${base}/api/products`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   check(invalid.status === 400, "an invalid POST gets a 400");
+  const notAnEmail = await fetch(`${base}/api/customers`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"email":"ada"}' });
+  check(notAnEmail.status === 400 && (await notAnEmail.text()).includes("must be an email address"), "the JSON entity's rules apply");
   const list = await (await fetch(`${base}/api/products?search=${encodeURIComponent(name)}`)).json();
   check(list.responseObject.total === 1, "GET /api/products finds it");
   const filtered = await (await fetch(`${base}/api/products?price[gte]=10&category[in]=lighting,furniture`)).json();
@@ -83,7 +92,7 @@ try {
   const admin = await fetch(`${base}/admin/products/list`);
   check(admin.ok && (await admin.text()).includes('<base href="/admin/"'), "the admin panel serves deep links");
   const config = await (await fetch(`${base}/admin/config.json`)).json();
-  check(config.entities[0].dbConfig.tableName === "products", "the admin panel gets the entities");
+  check(config.entities.map((entity) => entity.dbConfig.tableName).join() === "products,customers", "the admin panel gets the entities");
   const docs = await fetch(`${base}/api-docs/swagger-ui-bundle.js`);
   check(docs.ok, "the API docs serve Swagger UI");
   const llms = await fetch(`${base}/llms.txt`);

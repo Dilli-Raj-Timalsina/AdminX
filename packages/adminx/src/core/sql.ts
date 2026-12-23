@@ -1,4 +1,4 @@
-const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Postgres truncates longer names. */
 export const MAX_IDENTIFIER_LENGTH = 63;
 

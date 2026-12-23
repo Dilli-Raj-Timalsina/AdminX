@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 
-import { type EntityDefinition, type IDbColumnType, type IEntity, resolveEntity } from "@/entities";
+import type { IDbColumnType, IEntity } from "@/entities";
 
 import { quoteIdent } from "@/core/sql";
-import { assertValidEntities, getPrimaryKeyField, resolveColumnName } from "@/entities/utils";
+import { getPrimaryKeyField, resolveColumnName } from "@/entities/utils";
+import { type EntitySource, loadEntities } from "@/load-entities";
 
 const POSTGRES_TYPES: Record<IDbColumnType, string> = {
   boolean: "BOOLEAN",
@@ -88,8 +89,5 @@ export const generateTableDefinition = (entity: IEntity): string => {
  * The SQL that creates the tables and indexes of these entities, as AdminX runs it at startup. Every statement is
  * idempotent (IF NOT EXISTS). Useful to review the schema, or to apply it with your own migration tool.
  */
-export const generateSql = (entities: Array<EntityDefinition | IEntity>): string => {
-  const resolved = entities.map(resolveEntity);
-  assertValidEntities(resolved);
-  return `${resolved.map(generateTableDefinition).join("\n\n")}\n`;
-};
+export const generateSql = (entities: EntitySource[]): string =>
+  `${loadEntities(entities).map(generateTableDefinition).join("\n\n")}\n`;
