@@ -41,6 +41,16 @@ Runs the server: it creates any missing tables, prints the URL of each part, and
 
 Loads the config and [checks every entity definition](entities.md#checks) without connecting to a database, then lists the entities and where each part will be served. If a definition has mistakes, it lists all of them, each with its place and how to fix it, and exits with an error, which makes it a quick check for CI and for coding agents.
 
+### `adminx mcp`
+
+Runs the [builder](builder.md), an MCP server that lets an AI agent add and change entities. Your MCP client starts it and talks to it over standard input and output, so you add it to the client rather than run it yourself:
+
+```sh
+claude mcp add adminx-builder -- npx adminx mcp
+```
+
+It asks you, through the client, before it writes a definition. `--yes` turns that question off.
+
 ### `adminx generate openapi`
 
 Writes the OpenAPI 3.0 document to `openapi.json`, or to the file `--out` names. `--out -` prints it. Feed it to a client generator, such as `openapi-typescript` or `openapi-generator`.

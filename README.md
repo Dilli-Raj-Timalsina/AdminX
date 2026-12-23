@@ -177,6 +177,7 @@ The server that `adminx dev` and `adminx start` run also sets Helmet security he
 | `adminx generate openapi` | Write the OpenAPI document to `openapi.json`, for client generators |
 | `adminx generate docs` | Write a static API docs site to `api-docs/`: Swagger UI and a Markdown reference |
 | `adminx generate sql` | Print the `CREATE TABLE` statements, for your migration tool |
+| `adminx mcp` | Run an MCP server that lets an AI agent add and change entities, with your approval |
 
 Run `adminx --help` for the options, or read the [CLI reference](docs/cli.md).
 
@@ -192,7 +193,15 @@ Then ask it to *"list the products that are out of stock"* or *"how many product
 
 **Let an agent read your API.** `/llms.txt` summarizes the API in Markdown for language models ([llms.txt](https://llmstxt.org)): every entity, its fields, filters and tools. Each operation's `operationId` in the OpenAPI document is its MCP tool's name, such as `products_list`, so generated clients and agents name operations alike.
 
-**Let an agent build your API.** An entity can be one [JSON file](docs/entities.md#in-a-json-file) with a published JSON Schema, and `adminx check` answers mistakes with what to write instead, so coding agents get definitions right without guessing. In this repository, [`AGENTS.md`](AGENTS.md) tells them how, and in Claude Code one command adds an entity end to end:
+**Let an agent build your API.** Connect the builder, and ask for *"patients, doctors and appointments for a small clinic"*:
+
+```sh
+claude mcp add adminx-builder -- npx adminx mcp
+```
+
+The agent previews the files, the SQL and the API it would add, AdminX asks you to approve them, and `adminx dev` serves them right away. The [builder guide](docs/builder.md) covers other clients and how the approval works.
+
+Coding agents can write definitions themselves too. An entity can be one [JSON file](docs/entities.md#in-a-json-file) with a published JSON Schema, and `adminx check` answers mistakes with what to write instead, so coding agents get definitions right without guessing. In this repository, [`AGENTS.md`](AGENTS.md) tells them how, and in Claude Code one command adds an entity end to end:
 
 ```text
 /add-entity tasks with a title, a status (todo, doing or done) and a due date
@@ -207,6 +216,7 @@ Then ask it to *"list the products that are out of stock"* or *"how many product
 - [CLI](docs/cli.md): every command and option
 - [Generated API](docs/api.md): endpoints, filters, aggregates, responses, errors
 - [MCP server](docs/mcp.md): connect AI agents, tools, results and security
+- [Builder MCP server](docs/builder.md): let AI agents add and change entities, with your approval
 - [AdminX and AI agents](docs/ai.md): what agents can do today, principles and roadmap
 - [Architecture](docs/architecture.md): how the pieces fit together
 
@@ -239,7 +249,7 @@ AGENTS.md             instructions for AI coding agents
 
 ## Roadmap
 
-Next up: relations, migrations and authentication. On the AI side: letting agents propose entity changes over MCP, generating entities from a description, and authenticated MCP. The [roadmap](ROADMAP.md) lists everything by milestone.
+Next up: relations, migrations and authentication. On the AI side: generating entities from a description in the admin panel, and authenticated MCP. The [roadmap](ROADMAP.md) lists everything by milestone.
 
 ## Contributing
 

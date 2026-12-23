@@ -16,6 +16,8 @@ This project uses [AdminX](https://github.com/Dilli-Raj-Timalsina/AdminX) {{admi
 
 ## Add an entity
 
+If you have the tools of the `adminx-builder` MCP server, use them in place of steps 1 and 2: `preview_entities` checks the definitions and shows what they would do, and `apply_preview` writes them once the person approves.
+
 1. **Define it.** Create `entities/<table>.json`:
 
    ```json

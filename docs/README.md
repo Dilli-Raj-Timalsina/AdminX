@@ -2,9 +2,10 @@
 
 - [Entity definitions](entities.md): every option, in TypeScript or JSON, the checks and defaults, column types, validation rules and indexes
 - [Configuration](configuration.md): `adminx.config.ts`, the database, environment variables, mounting in an Express app, and the standalone server
-- [CLI](cli.md): `init`, `dev`, `start`, `check` and `generate`
+- [CLI](cli.md): `init`, `dev`, `start`, `check`, `generate` and `mcp`
 - [Generated API](api.md): endpoints, filters, aggregates, responses and errors
 - [MCP server](mcp.md): connect AI agents to every entity's tools
+- [Builder MCP server](builder.md): let AI agents add and change entities, with your approval
 - [AdminX and AI agents](ai.md): what agents can do today, the principles behind it, and the roadmap
 - [Architecture](architecture.md): how definitions become tables, routes and admin pages
 - [Library guide](../packages/adminx/GUIDE.md): how the `adminxjs` package works, file by file, and how to extend it

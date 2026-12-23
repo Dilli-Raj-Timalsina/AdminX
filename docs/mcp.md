@@ -4,6 +4,8 @@ AdminX serves a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) 
 
 The tools use the same Zod schemas and the same SQL as the REST API. An agent gets the same validation, the same error messages and the same data as any other client.
 
+This server changes data. To let an agent add or change the entities themselves, use the [builder](builder.md), which runs on your machine and asks you first.
+
 - [Connect a client](#connect-a-client)
 - [Tools](#tools)
 - [Resources](#resources)

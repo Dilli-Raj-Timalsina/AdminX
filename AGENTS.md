@@ -39,6 +39,7 @@ pnpm dev                                     # the playground's API on :8080, th
 | `packages/adminx/src/core/` | Table DDL, Zod schemas, and the SQL for each operation (`crud-service.ts`) |
 | `packages/adminx/src/http/`, `src/openapi/`, `src/mcp/` | Express routes, the OpenAPI docs and llms.txt, and the MCP server |
 | `packages/adminx/src/adminx.ts`, `src/cli/` | The `adminx()` middleware and the `adminx` CLI |
+| `packages/adminx/src/builder/` | `adminx mcp`, the MCP server that lets agents add and change entities ([docs/builder.md](docs/builder.md)) |
 | `packages/admin-ui/src/` | The admin panel: a Vite and React app, built into the package |
 | `packages/adminx/GUIDE.md`, `packages/admin-ui/README.md` | How each package works, file by file, and how to extend it |
 | `create-adminx/` | `npm create adminx`. `project/` is the project it creates, with the same config and entity as `adminx init` |
