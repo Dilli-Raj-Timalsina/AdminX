@@ -10,7 +10,7 @@
 [![PostgreSQL 13+](https://img.shields.io/badge/postgres-13%2B-4169E1?logo=postgresql&logoColor=white)](docs/configuration.md#database)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-AdminX is an npm package for Node.js and Postgres. Describe each entity in TypeScript (its columns, validation rules and form inputs), install AdminX in your project, and it:
+AdminX is an npm package for Node.js and Postgres. Describe each entity in TypeScript or JSON (its columns, validation rules and form inputs), install AdminX in your project, and it:
 
 - creates the Postgres table, with its primary key, constraints and indexes
 - serves list, aggregate, get, create, update and delete endpoints, validated with Zod and backed by parameterized SQL
@@ -101,7 +101,7 @@ export const products = defineEntity({
       inputOptions: { required: true },
       saveOptions: { trim: true },
     },
-    { key: "price", dbConfig: { type: "float" } },
+    { key: "price", dbConfig: { type: "float" }, saveOptions: { min: 0 } },
     { key: "inStock", dbConfig: { type: "boolean" } }, // the in_stock column, labelled "In stock"
   ],
 });
@@ -119,7 +119,20 @@ export default defineConfig({
 });
 ```
 
-The [entity reference](docs/entities.md) covers every option, column type and validation rule.
+The same definition works as a JSON file, which tools and AI agents can write without touching your code. Save it in `entities/`, and add the folder to the list once, as `entities: [products, "./entities"]`:
+
+```json
+{
+  "$schema": "../node_modules/adminxjs/entity.schema.json",
+  "key": "customers",
+  "fields": [
+    { "key": "name", "dbConfig": { "type": "varchar" }, "inputOptions": { "required": true } },
+    { "key": "email", "dbConfig": { "type": "varchar", "unique": true }, "saveOptions": { "format": "email" } }
+  ]
+}
+```
+
+`npx adminx check` finds every mistake in a definition and says how to fix it. The [entity reference](docs/entities.md) covers every option, column type and validation rule.
 
 ## What you get
 
@@ -160,7 +173,7 @@ The server that `adminx dev` and `adminx start` run also sets Helmet security he
 | `adminx init` | Write `adminx.config.ts`, an example entity and `.env` |
 | `adminx dev` | Run the server, and restart it when a file changes |
 | `adminx start` | Run the server, for production |
-| `adminx check` | Validate the entity definitions without a database |
+| `adminx check` | Find every mistake in the entity definitions, without a database |
 | `adminx generate openapi` | Write the OpenAPI document to `openapi.json`, for client generators |
 | `adminx generate docs` | Write a static API docs site to `api-docs/`: Swagger UI and a Markdown reference |
 | `adminx generate sql` | Print the `CREATE TABLE` statements, for your migration tool |
@@ -179,7 +192,7 @@ Then ask it to *"list the products that are out of stock"* or *"how many product
 
 **Let an agent read your API.** `/llms.txt` summarizes the API in Markdown for language models ([llms.txt](https://llmstxt.org)): every entity, its fields, filters and tools. Each operation's `operationId` in the OpenAPI document is its MCP tool's name, such as `products_list`, so generated clients and agents name operations alike.
 
-**Let an agent build your API.** Entity definitions are typed TypeScript objects, which coding agents write reliably. In this repository, [`AGENTS.md`](AGENTS.md) tells them how, and in Claude Code one command adds an entity end to end:
+**Let an agent build your API.** An entity can be one [JSON file](docs/entities.md#in-a-json-file) with a published JSON Schema, and `adminx check` answers mistakes with what to write instead, so coding agents get definitions right without guessing. In this repository, [`AGENTS.md`](AGENTS.md) tells them how, and in Claude Code one command adds an entity end to end:
 
 ```text
 /add-entity tasks with a title, a status (todo, doing or done) and a due date
@@ -226,7 +239,7 @@ AGENTS.md             instructions for AI coding agents
 
 ## Roadmap
 
-Next up: Zod 4, relations, migrations and authentication. On the AI side: a JSON Schema for definitions, generating entities from a description, and authenticated MCP. The [roadmap](ROADMAP.md) lists everything by milestone.
+Next up: relations, migrations and authentication. On the AI side: letting agents propose entity changes over MCP, generating entities from a description, and authenticated MCP. The [roadmap](ROADMAP.md) lists everything by milestone.
 
 ## Contributing
 

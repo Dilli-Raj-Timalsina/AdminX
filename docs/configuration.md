@@ -22,7 +22,7 @@ export default defineConfig({
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `entities` | required | The entities to serve: from [`defineEntity`](entities.md), or plain objects in the same format. |
+| `entities` | required | The entities to serve: from [`defineEntity`](entities.md), plain objects in the same format, or paths of [JSON files](entities.md#in-a-json-file) and of folders of them, such as `"./entities"`. |
 | `database` | `DATABASE_URL` | The Postgres database. See [Database](#database). |
 | `syncTables` | `true` | Create missing tables and indexes before the first request is served. Turn it off when a migration tool manages the schema; `adminx generate sql` prints the statements to start from. |
 | `api.path` | `"/api"` | Where the REST API is served: `<path>/<table>` for each entity. |

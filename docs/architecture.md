@@ -32,7 +32,7 @@ flowchart LR
 
 `adminx(config)` does the work that needs no database at once, and the rest on the first request:
 
-1. **Resolve and check the definitions.** [`resolveConfig`](../packages/adminx/src/config.ts) fills in each entity's defaults with [`resolveEntity`](../packages/adminx/src/entities/define.ts), checks the paths, and runs `assertValidEntities`, which rejects invalid table or column names, duplicate tables or columns, and entities without an `id` field. A bad definition throws here, before the app starts listening. `adminx check` runs the same step on its own.
+1. **Resolve and check the definitions.** [`resolveConfig`](../packages/adminx/src/config.ts) passes `entities` to [`loadEntities`](../packages/adminx/src/load-entities.ts), which reads the JSON files among them. [`findEntityProblems`](../packages/adminx/src/entities/check.ts) then [checks](entities.md#checks) every definition, and [`resolveEntity`](../packages/adminx/src/entities/resolve.ts) fills in its defaults. Definitions with mistakes throw here, all of them in one error, before the app starts listening. `adminx check` runs the same step on its own.
 2. **Build what doesn't change.** The database pool (or the pool you passed), the `CrudService`, the OpenAPI document and the routers are built once.
 3. **Prepare the tables, on first use.** `ready()` runs `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` for every entity, then compares each table's columns with its definition and warns about missing ones. Requests to the API and the MCP endpoint wait for it. If Postgres can't be reached they get a 503, and the next request tries again. `adminx start` and `startServer()` call `ready()` before listening, so they fail at once instead.
 

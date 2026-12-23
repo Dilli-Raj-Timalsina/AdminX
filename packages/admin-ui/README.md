@@ -98,6 +98,7 @@ src/
     config.ts                      loads config.json, and useConfig() and useEntity() to read it
     api.ts                         the API client: fetch calls that resolve to an ActionResult
     entity-form.ts                 a form's starting values and its Zod schema, from an entity's fields
+    entity-draft.ts                the designer's draft, its checks, and the code it copies
     utils.ts                       cn(), which merges class names
   hooks/use-mobile.tsx             whether the window is narrower than 768 pixels, for the sidebar
 ```
@@ -251,14 +252,15 @@ The form checks values before sending them, with the same rules as the API, so m
 - **Text:** the value must fit the column's length.
 - **JSON and UUIDs:** JSON must parse, and a UUID must have the usual 8-4-4-4-12 form.
 - **Options:** selects and multi-selects take only listed options. A `required` multi-select needs at least one.
-- **The definition's own rules:** `saveOptions.validate` and `saveOptions.transform` are functions, so they aren't in `config.json` and don't run in the browser. The API runs them on every save, and a message from `validate` appears under its input after you save.
+- **The definition's rules:** `min`, `max`, `minLength`, `maxLength`, `pattern` and `format` in `saveOptions` apply here with the API's own function, `brokenRules`, and so with its messages.
+- **The definition's functions:** `saveOptions.validate` and `saveOptions.transform` aren't in `config.json`, so they don't run in the browser. The API runs them on every save, and a message from `validate` appears under its input after you save.
 
 The API checks everything again. The form's checks are there for faster and clearer messages, not for safety.
 
 ## The entity viewer and designer
 
 - **The viewer** (`/entities`) shows each entity in a tab: its key, table, API path and description, its fields with their column, types and flags, and its relations. It shows the definition as code, with the `IEntity` import, and copies it. The code is the resolved entity from `config.json`, so it includes what the server filled in, such as column names, labels, the id field and the timestamp fields. Functions such as `saveOptions.validate` aren't in it.
-- **The designer** (`/designer`) drafts a new definition in the browser: basic details, then fields with their database and input options, then relations. It checks the draft, previews it, and copies it as code that calls `defineEntity` from `adminxjs`. The Input Type menu offers only the inputs that suit the field's DB type (`COLUMN_INPUT_TYPES`), and changing the DB type switches the input to one that does. Before it copies, [`checkDraft`](src/lib/entity-draft.ts) checks names (plain identifiers of at most 63 characters), duplicate keys and columns, the `id` field's type, and select options, then runs `findEntityProblems`, the checks AdminX runs when it starts. Problems show in red under their inputs and as counts on the tabs, and update as you type. The code's constant is named from the singular name's words, such as `BlogPostEntity` for "Blog post", so the singular name must start with a letter. It doesn't save anything. Save the code in a file, and add the entity to the `entities` array of `adminx.config.ts`; in this repository, that's [`playground/adminx.config.ts`](../../playground/adminx.config.ts). Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)), and the API doesn't create relations yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
+- **The designer** (`/designer`) drafts a new definition in the browser: basic details, then fields with their database and input options, then relations. It checks the draft, previews it, and copies it as code that calls `defineEntity` from `adminxjs`. The Input Type menu offers only the inputs that suit the field's DB type (`COLUMN_INPUT_TYPES`), and changing the DB type switches the input to one that does. Before it copies, [`checkDraft`](src/lib/entity-draft.ts) runs `findEntityProblems`, the [checks](../../docs/entities.md#checks) AdminX runs when it starts, on the draft, and puts each problem on the input it's about. Problems show in red under their inputs and as counts on the tabs, and update as you type. The code's constant is named from the singular name's words, such as `BlogPostEntity` for "Blog post", so the singular name must start with a letter. It doesn't save anything. Save the code in a file, and add the entity to the `entities` array of `adminx.config.ts`; in this repository, that's [`playground/adminx.config.ts`](../../playground/adminx.config.ts). Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)), and the API doesn't create relations yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
 
 ## Connect an AI client
 
@@ -336,17 +338,17 @@ The panel's dependencies, such as React, are bundled into the build, so `adminxj
 
 ### Add an entity
 
-There's nothing to change here. The sidebar, pages, forms and tables all come from the entities in `config.json`. Define the entity as [Entity definitions](../../docs/entities.md) describes, and add it to the `entities` array of [`playground/adminx.config.ts`](../../playground/adminx.config.ts). `pnpm dev` restarts the API; reload the panel to see it.
+There's nothing to change here. The sidebar, pages, forms and tables all come from the entities in `config.json`. Define the entity as [Entity definitions](../../docs/entities.md) describes: a JSON file in `playground/entities/`, or one in TypeScript that you add to the `entities` array of [`playground/adminx.config.ts`](../../playground/adminx.config.ts). `pnpm dev` restarts the API; reload the panel to see it.
 
 ### Add an input type
 
-1. In [`../adminx/src/entities/types.ts`](../adminx/src/entities/types.ts), allow the type for the column types it suits (`IEntityInputFieldType`). If `defineEntity` should pick it when a definition doesn't name one, change `defaultInputType` in [`define.ts`](../adminx/src/entities/define.ts).
+1. In [`../adminx/src/entities/types.ts`](../adminx/src/entities/types.ts), allow the type for the column types it suits (`IEntityInputFieldType`). If `defineEntity` should pick it when a definition doesn't name one, change `defaultInputType` in [`resolve.ts`](../adminx/src/entities/resolve.ts).
 2. In [`src/lib/entity-form.ts`](src/lib/entity-form.ts):
    - In `toInputValue`, say what the input holds for a stored value.
    - In `valueSchema`, check what it holds and convert it to what the API takes.
 3. In [`src/components/admin/form/field-input.tsx`](src/components/admin/form/field-input.tsx), add a `case` that renders it. Spread `a11y` onto the focusable element, and pass it `ref`, `name`, `onBlur` and `disabled`, so that its label, error message and focus work.
 4. In [`src/components/admin/datas/columns.tsx`](src/components/admin/datas/columns.tsx), add it to `formatValue` if the table shouldn't show it as plain text.
-5. Add it to `COLUMN_INPUT_TYPES` in [`define.ts`](../adminx/src/entities/define.ts), for the column types it can edit, and to `INPUT_TYPE_LABELS` in [`src/lib/entity-draft.ts`](src/lib/entity-draft.ts). The designer's Input Type menu then offers it.
+5. Add it to `COLUMN_INPUT_TYPES` in [`resolve.ts`](../adminx/src/entities/resolve.ts), for the column types it can edit, to `INPUT_SENDS` in [`check.ts`](../adminx/src/entities/check.ts), and to `INPUT_TYPE_LABELS` in [`src/lib/entity-draft.ts`](src/lib/entity-draft.ts). The designer's Input Type menu then offers it.
 6. If the API must treat it differently, change the library too ([library guide](../adminx/GUIDE.md)), and document it in [docs/entities.md](../../docs/entities.md).
 
 ### Add a page
@@ -416,7 +418,7 @@ Before you open a pull request:
 | "The server is configured with a public base URL of /admin/" | Open http://localhost:3000/admin/, with the final slash. |
 | "Unknown entity" | The path needs one of the entities' table names, such as `/admin/users/list`. |
 | "There's no page here." | No route in `src/app.tsx` matches the path. |
-| A new entity isn't in the sidebar | Add it to the `entities` array of `playground/adminx.config.ts`. The API restarts with it; then reload the panel. |
+| A new entity isn't in the sidebar | Save its JSON file directly in `playground/entities/`, or add a TypeScript one to the `entities` array of `playground/adminx.config.ts`. The API restarts with it; then reload the panel. |
 | http://localhost:8080/admin says the panel hasn't been built | Run `pnpm --filter @adminx/admin-ui build`, or use the dev server on port 3000. |
 | http://localhost:8080/admin is blank or out of date after a build | The server reads `index.html` when it starts, so it still names the old assets. Restart `pnpm dev`. |
 | `pnpm dev` stops with "Port 3000 is already in use" | Stop whatever uses port 3000, or change `server.port` in `vite.config.ts`. |

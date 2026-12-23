@@ -1,6 +1,6 @@
 # AdminX documentation
 
-- [Entity definitions](entities.md): every option, the defaults `defineEntity` fills in, column types, validation rules and indexes
+- [Entity definitions](entities.md): every option, in TypeScript or JSON, the checks and defaults, column types, validation rules and indexes
 - [Configuration](configuration.md): `adminx.config.ts`, the database, environment variables, mounting in an Express app, and the standalone server
 - [CLI](cli.md): `init`, `dev`, `start`, `check` and `generate`
 - [Generated API](api.md): endpoints, filters, aggregates, responses and errors

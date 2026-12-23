@@ -70,7 +70,7 @@ Once connected, ask the agent something like *"List the inactive users"* or *"Cr
 
 The `users` entity, for example, gets `users_list`, `users_aggregate`, `users_get`, `users_create`, `users_update` and `users_delete`. The OpenAPI document names each REST operation after its tool, as its `operationId`. The server's instructions tell agents to call `describe_entities` first.
 
-Each tool's input schema is generated from the entity, so the agent sees which fields are required, their types, the allowed values of select fields, and each field's label and help text before it makes a call. A [multi-select](entities.md#multi-select) field takes an array of its options, and `describe_entities` lists its `options` with `multiple: true`. Columns the database fills in, such as generated ids and [timestamps](entities.md#timestamps), are marked `generated` in `describe_entities`, and the create and update tools don't accept timestamps.
+Each tool's input schema is generated from the entity, so the agent sees which fields are required, their types, the allowed values of select fields, the [rules](entities.md#rules) such as `min` and `pattern`, and each field's label and help text before it makes a call. `describe_entities` lists the rules too, as each field's `rules`. A [multi-select](entities.md#multi-select) field takes an array of its options, and `describe_entities` lists its `options` with `multiple: true`. Columns the database fills in, such as generated ids and [timestamps](entities.md#timestamps), are marked `generated` in `describe_entities`, and the create and update tools don't accept timestamps.
 
 ### `<table>_list`
 
