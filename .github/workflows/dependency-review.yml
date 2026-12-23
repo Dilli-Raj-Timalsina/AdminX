@@ -1,0 +1,21 @@
+name: Dependency review
+
+# Fails a pull request that adds or upgrades to a dependency with a known high or critical advisory, and lists the
+# dependency changes in the job summary. Development dependencies count too: they run in CI and on contributors'
+# machines.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Review dependency changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+          show-patched-versions: true
