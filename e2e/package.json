@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test:e2e": "playwright test",
+    "screenshots": "node readme/capture.ts",
     "lint": "biome check .",
     "lint:fix": "biome check . --write",
     "typecheck": "tsc --noEmit"

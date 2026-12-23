@@ -76,6 +76,12 @@ Keep each pull request to one change. Small pull requests are quicker to review 
 - Integration tests run against a real Postgres: `pnpm db:up`, then `pnpm test:integration`. They live in `packages/adminx/src/__tests__/integration/` as `*.integration.test.ts`, use `startIntegrationApp` from [`harness.ts`](packages/adminx/src/__tests__/integration/harness.ts), and each test file gets its own schema, dropped afterwards. They read `DATABASE_URL`, and default to the Compose database on `localhost:5433` (set it if you changed `ADMINX_DB_PORT`). `pnpm test` and `pnpm check` skip them and need no database; CI runs them on every pull request.
 - Browser tests drive the admin panel with [Playwright](https://playwright.dev). They live in [`e2e/`](e2e/) and run against the built playground and a real Postgres, in their own schema. Run `pnpm db:up`, `pnpm build`, `pnpm --filter @adminx/e2e exec playwright install chromium` once, then `pnpm test:e2e` (set `DATABASE_URL` if you changed `ADMINX_DB_PORT`; `E2E_CHANNEL=chrome` uses an installed Chrome). CI runs them on every pull request and uploads the Playwright report when they fail. `pnpm check` skips them.
 
+### The README
+
+- [`README.md`](README.md) names everything AdminX offers. [`readme.test.ts`](packages/adminx/src/__tests__/readme.test.ts) fails when a tool, a command or an option is missing from it, so add yours there too.
+- Its pictures show the shop in [`e2e/readme/`](e2e/readme/). When you change how the admin panel looks, take them again: `pnpm db:up`, `pnpm build`, then `pnpm --filter @adminx/e2e screenshots` (set `DATABASE_URL` if you changed `ADMINX_DB_PORT`). It writes them to `docs/images/`, and keeps the shop's tables in a schema of its own, dropped afterwards.
+- npm shows the same README, without the parts between `<!-- not-on-npm -->` and `<!-- /not-on-npm -->`.
+
 ### GitHub Actions workflows
 
 - Pin every action to a full commit SHA, with its version in a comment: `uses: actions/checkout@<sha> # v7.0.1`. Dependabot updates the SHA and the comment together.

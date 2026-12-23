@@ -73,6 +73,10 @@ try {
   writeFileSync(customers, JSON.stringify({ $schema, key: "customers", fields: [email] }));
   check(JSON.parse(readFileSync(resolve(dirname(customers), $schema), "utf8")).properties.fields, "the package has the entities' JSON Schema");
 
+  const readme = readFileSync(join(dir, "node_modules/adminxjs/README.md"), "utf8");
+  const relative = readme.match(/(?:\]\(|(?:src|href|srcset)=")(?![a-z]+:|#)[^)"\s]+/g);
+  check(!relative && !readme.includes("not-on-npm"), `the README works on npm${relative ? `: ${relative.join(", ")}` : ""}`);
+
   // The installed CLI, run by node itself rather than through npx: on Linux, npx doesn't pass SIGTERM on to the
   // server, which then outlives this script and keeps it from exiting.
   const installed = join(dir, "node_modules", "adminxjs");
