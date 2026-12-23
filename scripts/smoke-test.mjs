@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Installs a packed adminxjs tarball into a new, empty project and checks it the way a user would: `adminxjs init`,
-// `adminx check`, the `generate` commands, then `adminx start` and a request to every part it serves.
+// `adminx check`, an entity added through `adminx mcp`, the `generate` commands, then `adminx start` and a request to
+// every part it serves.
 //
 //   node scripts/smoke-test.mjs dist/adminxjs-<version>.tgz
 //
-// Needs DATABASE_URL to point at a Postgres database it may create "products" and "customers" tables in.
+// Needs DATABASE_URL to point at a Postgres database it may create "products", "customers" and "suppliers" tables in.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 
 const tarball = process.argv[2] && resolve(process.argv[2]);
 const databaseUrl = process.env.DATABASE_URL;
@@ -31,6 +33,30 @@ const check = (condition, message) => {
   console.log(`  ok  ${message}`);
 };
 
+/** Calls tools of `adminx mcp`, one after the other. Each call gets the previous one's result. */
+const useBuilder = async (cli, ...calls) => {
+  const child = spawn(process.execPath, [cli, "mcp", "--yes"], { cwd: dir, env, stdio: ["pipe", "pipe", "inherit"] });
+  const exited = new Promise((done) => child.once("exit", done));
+  const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  send({
+    id: 0,
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1.0.0" } },
+  });
+  const results = [];
+  for await (const line of createInterface({ input: child.stdout })) {
+    const { id, result, error } = JSON.parse(line);
+    if (error || result.isError) throw new Error(`adminx mcp failed: ${line}`);
+    if (id === 0) send({ method: "notifications/initialized" });
+    else results.push(result.structuredContent);
+    const next = calls.shift();
+    if (next) send({ id: id + 1, method: "tools/call", params: next(results.at(-1)) });
+    else child.stdin.end();
+  }
+  check((await exited) === 0, "adminx mcp ends with its client");
+  return results;
+};
+
 let server;
 try {
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "smoke", private: true, type: "module" }));
@@ -47,17 +73,31 @@ try {
   writeFileSync(customers, JSON.stringify({ $schema, key: "customers", fields: [email] }));
   check(JSON.parse(readFileSync(resolve(dirname(customers), $schema), "utf8")).properties.fields, "the package has the entities' JSON Schema");
 
-  check(run("npx", ["adminx", "check"]).includes("2 entities are valid"), "adminx check accepts the entities");
+  // The installed CLI, run by node itself rather than through npx: on Linux, npx doesn't pass SIGTERM on to the
+  // server, which then outlives this script and keeps it from exiting.
+  const installed = join(dir, "node_modules", "adminxjs");
+  const cli = join(installed, JSON.parse(readFileSync(join(installed, "package.json"), "utf8")).bin.adminx);
+
+  // A third entity, as an AI agent adds one.
+  const suppliers = { key: "suppliers", fields: [{ key: "name", dbConfig: { type: "varchar" } }] };
+  const [project, , applied] = await useBuilder(
+    cli,
+    () => ({ name: "describe_project", arguments: {} }),
+    () => ({ name: "preview_entities", arguments: { entities: [suppliers] } }),
+    ({ preview }) => ({ name: "apply_preview", arguments: { preview } }),
+  );
+  check(project.entities.map(({ key }) => key).join() === "products,customers", "adminx mcp describes the project");
+  check(applied.written.join() === "entities/suppliers.json", "adminx mcp adds an entity");
+  const written = JSON.parse(readFileSync(join(dir, "entities/suppliers.json"), "utf8"));
+  check(written.$schema === $schema, "the file it writes names the JSON Schema");
+
+  check(run("npx", ["adminx", "check"]).includes("3 entities are valid"), "adminx check accepts the entities");
   check(run("npx", ["adminx", "generate", "sql"]).includes('CREATE TABLE IF NOT EXISTS "products"'), "generate sql prints DDL");
   run("npx", ["adminx", "generate", "openapi"]);
   check(JSON.parse(readFileSync(join(dir, "openapi.json"), "utf8")).paths["/api/products"], "generate openapi writes the document");
   run("npx", ["adminx", "generate", "docs"]);
   check(existsSync(join(dir, "api-docs/index.html")) && existsSync(join(dir, "api-docs/README.md")), "generate docs writes the site");
 
-  // The installed CLI, run by node itself rather than through npx: on Linux, npx doesn't pass SIGTERM on to the
-  // server, which then outlives this script and keeps it from exiting.
-  const installed = join(dir, "node_modules", "adminxjs");
-  const cli = join(installed, JSON.parse(readFileSync(join(installed, "package.json"), "utf8")).bin.adminx);
   server = spawn(process.execPath, [cli, "start", "--port", String(port)], {
     cwd: dir,
     env,
@@ -92,7 +132,7 @@ try {
   const admin = await fetch(`${base}/admin/products/list`);
   check(admin.ok && (await admin.text()).includes('<base href="/admin/"'), "the admin panel serves deep links");
   const config = await (await fetch(`${base}/admin/config.json`)).json();
-  check(config.entities.map((entity) => entity.dbConfig.tableName).join() === "products,customers", "the admin panel gets the entities");
+  check(config.entities.map((entity) => entity.dbConfig.tableName).join() === "products,customers,suppliers", "the admin panel gets the entities");
   const docs = await fetch(`${base}/api-docs/swagger-ui-bundle.js`);
   check(docs.ok, "the API docs serve Swagger UI");
   const llms = await fetch(`${base}/llms.txt`);
@@ -107,7 +147,8 @@ try {
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   });
-  check((await mcp.text()).includes('"products_create"'), "the MCP endpoint lists the entity's tools");
+  const tools = await mcp.text();
+  check(tools.includes('"products_create"') && tools.includes('"suppliers_create"'), "the MCP endpoint lists the entities' tools");
   console.log("\nThe package works when installed.");
 } finally {
   if (server && server.exitCode === null && server.signalCode === null) {
