@@ -48,7 +48,7 @@ describe("adminx() in an Express app", () => {
   });
 
   it("creates the tables before the first request, once", async () => {
-    query.mockResolvedValue({ rows: [{ column_name: "id" }] });
+    query.mockImplementation(emptyDatabase);
     const app = express();
     app.use(adminx(base));
     const url = await serve(app);

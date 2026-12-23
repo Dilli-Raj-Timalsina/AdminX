@@ -21,7 +21,7 @@ AdminX is an npm package for Node.js and Postgres. You describe each kind of rec
 
 | Part | What's in it |
 | --- | --- |
-| **Database** | A Postgres table with its primary key, constraints and indexes, created at startup |
+| **Database** | A Postgres table with its primary key, constraints and indexes, created at startup. [One command](#change-it-later) changes it when the definition does. |
 | **[REST API](#the-rest-api)** | Endpoints to list, aggregate, get, create, update and delete records, with filters, sorting, search and paging |
 | **[Admin panel](#the-admin-panel)** | A dashboard, searchable tables, and forms with the right input for each field |
 | **[API docs](#api-docs)** | Swagger UI, an OpenAPI document and a Markdown reference |
@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS "products" (
 CREATE INDEX IF NOT EXISTS "idx_products_category" ON "products" ("category");
 ```
 
-List the folder once in `adminx.config.ts`, and every JSON file in it is an entity. `adminx init` sets this up for you. Its example is a smaller `products` in TypeScript, so replace that one if you want to add this file:
+List the folder once in `adminx.config.ts`, and every JSON file in it is an entity. `adminx init` sets this up for you. Its example is a smaller `products` in TypeScript, so replace that one if you want to add this file. If AdminX has made its table already, [migrate it](#change-it-later):
 
 ```ts
 import { defineConfig } from "adminxjs";
@@ -253,6 +253,21 @@ export const tasks = defineEntity({
 ```
 
 AdminX runs the same check when it starts. For completion and errors in your editor as you type, begin a JSON file with `"$schema": "../node_modules/adminxjs/entity.schema.json"`.
+
+### Change it later
+
+Add a field, rename one or make it required, and run `npx adminx migrate`. It compares your tables with the definitions, shows you the SQL, and asks before it changes anything. The rows keep their values:
+
+```text
+products
+  + Add the column supplier (VARCHAR(255))
+
+  ALTER TABLE "products" ADD COLUMN "supplier" VARCHAR(255);
+
+Apply this change to localhost:5432/shop? (y/N)
+```
+
+When only you can decide something, such as what the existing rows get in a new required column, it changes nothing and says which option to add. The [migrations guide](docs/migrations.md) covers renames, new types, deployments and other migration tools.
 
 ### Every type, option and rule
 
@@ -386,7 +401,9 @@ AdminX asks you before it writes, with a question it composes from the definitio
 > - Create entities/doctors.json, table "doctors": id, name, specialty, created_at, updated_at.
 > - Create entities/appointments.json, table "appointments": id, patient_id, doctor_id, starts_at, status, created_at, updated_at.
 
-Accept, and `adminx dev` serves all three right away. What changed in your project is one JSON file per entity, to review and commit. The [builder guide](docs/builder.md) explains the approval and its limits.
+Accept, and `adminx dev` serves all three right away. What changed in your project is one JSON file per entity, to review and commit.
+
+Later, ask for *"a phone number for patients"* the same way. The agent changes the definition, then shows you what [`adminx migrate`](#change-it-later) would do to the table, and runs it once you agree. The patients you have stay. The [builder guide](docs/builder.md) explains the approval and its limits.
 
 <details>
 <summary><b>Connect Cursor, VS Code or another client</b></summary>
@@ -555,6 +572,7 @@ Swagger UI is at `/api-docs`, and the OpenAPI 3.0 document at `/api-docs/openapi
 | `adminx init` | Adds `adminx.config.ts`, an example entity and a `.env` to your project |
 | `adminx dev` | Runs the server, and restarts it when a file changes |
 | `adminx start` | Runs the server, for production |
+| `adminx migrate` | [Changes the tables](#change-it-later) to match the definitions, after you confirm |
 | `adminx check` | Finds every mistake in the definitions, and lists what will be served. Needs no database. |
 | `adminx generate openapi` | Writes the OpenAPI document (`openapi.json`) |
 | `adminx generate docs` | Writes a static API docs site (`api-docs/`) |
@@ -567,10 +585,14 @@ Swagger UI is at `/api-docs`, and the OpenAPI 3.0 document at `/api-docs/openapi
 | `--env-file <file>` | all but `init` | Loads environment variables from this file instead of `.env` |
 | `-p`, `--port <port>` | `dev`, `start` | Listens on this port instead of `PORT` or 8080 |
 | `-H`, `--host <host>` | `dev`, `start` | Listens on this host instead of `HOST` or `localhost`. Use `0.0.0.0` in a container. |
-| `-o`, `--out <path>` | `generate` | Writes to this path. For `openapi`, `-` prints the document instead. |
+| `-o`, `--out <path>` | `generate`, `migrate` | Writes to this path. For `openapi`, `-` prints the document instead. `migrate` writes its SQL there and changes nothing. |
 | `--force` | `init` | Replaces files that exist |
 | `--js` | `init` | Writes JavaScript instead of TypeScript |
-| `--yes` | `mcp` | Writes entities without asking you first |
+| `--dry-run` | `migrate` | Prints the SQL and changes nothing |
+| `--rename <table.old=new>` | `migrate` | Renames a column and keeps its values |
+| `--fill <table.column=value>` | `migrate` | Gives this value to the rows without one, in a column that's new or becomes required |
+| `--drop <table.column>` | `migrate` | Deletes a column and its values |
+| `--yes` | `migrate`, `mcp` | Changes the tables, or writes entities, without asking you first |
 | `-h`, `--help` | | Shows the commands and options |
 | `-v`, `--version` | | Shows the version |
 
@@ -622,7 +644,7 @@ export default defineConfig({
 | --- | --- | --- |
 | `entities` | | The entities: from `defineEntity`, plain objects, JSON files, or folders of them |
 | `database` | `DATABASE_URL` | A connection string, `pg` pool options, or a pool your app already has |
-| `syncTables` | `true` | Creates missing tables and indexes at startup. `false` leaves the schema to your migration tool. |
+| `syncTables` | `true` | Creates missing tables and indexes at startup, and logs which tables need `adminx migrate`. `false` leaves the schema to your migration tool. |
 | `api.path` | `"/api"` | Where the REST API is |
 | `api.bodyLimit` | `"100kb"` | The largest request body, for the API and MCP |
 | `docs` | on | The API docs. `false` turns them off, as it does for the parts below. |
@@ -692,7 +714,6 @@ Please report vulnerabilities privately, as the [security policy](SECURITY.md) d
 
 ## What's next
 
-- **Migrations** ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)): AdminX creates tables, but doesn't change them when a definition changes. Until it does, alter the table yourself.
 - **Relations** ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)): definitions can declare them, but there are no foreign keys or linked records yet. Store the other record's id in a `uuid` field.
 - **Authentication and roles** ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)), for the panel, the API and MCP.
 
@@ -703,6 +724,7 @@ The [roadmap](ROADMAP.md) lists everything by milestone, and the [changelog](CHA
 | Guide | What's in it |
 | --- | --- |
 | [Entity definitions](docs/entities.md) | Every option, column type, rule and default |
+| [Migrations](docs/migrations.md) | Changing tables that have data, in development and in a deployment |
 | [Generated API](docs/api.md) | Endpoints, filters, aggregates, responses and errors |
 | [MCP server](docs/mcp.md) | The tools for your data, their arguments and results |
 | [Builder MCP server](docs/builder.md) | Letting an agent add and change entities |

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Installs a packed adminxjs tarball into a new, empty project and checks it the way a user would: `adminxjs init`,
-// `adminx check`, an entity added through `adminx mcp`, the `generate` commands, then `adminx start` and a request to
-// every part it serves.
+// `adminx check`, an entity added through `adminx mcp`, the `generate` commands, `adminx migrate`, then `adminx start` and
+// a request to every part it serves.
 //
 //   node scripts/smoke-test.mjs dist/adminxjs-<version>.tgz
 //
@@ -102,6 +102,15 @@ try {
   run("npx", ["adminx", "generate", "docs"]);
   check(existsSync(join(dir, "api-docs/index.html")) && existsSync(join(dir, "api-docs/README.md")), "generate docs writes the site");
 
+  // Creates the tables, as a deployment does before it starts the server. Then one of the definitions changes.
+  run("npx", ["adminx", "migrate", "--yes"]);
+  const note = { key: "note", dbConfig: { type: "text", nullable: true } };
+  writeFileSync(customers, JSON.stringify({ $schema, key: "customers", fields: [email, note] }));
+  const addNote = 'ALTER TABLE "customers" ADD COLUMN "note" TEXT;';
+  check(run("npx", ["adminx", "migrate", "--dry-run"]).includes(addNote), "migrate --dry-run prints what a changed definition needs");
+  check(run("npx", ["adminx", "migrate", "--yes"]).includes("Made 1 change"), "migrate changes the table");
+  check(run("npx", ["adminx", "migrate"]).includes("match the definitions"), "migrate has nothing left to do");
+
   server = spawn(process.execPath, [cli, "start", "--port", String(port)], {
     cwd: dir,
     env,
@@ -126,6 +135,8 @@ try {
   check(invalid.status === 400, "an invalid POST gets a 400");
   const notAnEmail = await fetch(`${base}/api/customers`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"email":"ada"}' });
   check(notAnEmail.status === 400 && (await notAnEmail.text()).includes("must be an email address"), "the JSON entity's rules apply");
+  const noted = await fetch(`${base}/api/customers`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"email":"ada@example.com","note":"new"}' });
+  check((await noted.json()).responseObject.note === "new", "the column that migrate added is used");
   const list = await (await fetch(`${base}/api/products?search=${encodeURIComponent(name)}`)).json();
   check(list.responseObject.total === 1, "GET /api/products finds it");
   const filtered = await (await fetch(`${base}/api/products?price[gte]=10&category[in]=lighting,furniture`)).json();

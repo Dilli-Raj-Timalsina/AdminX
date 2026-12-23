@@ -29,8 +29,16 @@ export type PoolOptions = {
  */
 export type DatabaseOption = string | PoolOptions | Queryable;
 
+type Query = <Row = Record<string, any>>(text: string, values?: unknown[]) => Promise<{ rows: Row[] }>;
+
 export interface Database {
-  query<Row = Record<string, any>>(text: string, values?: unknown[]): Promise<{ rows: Row[] }>;
+  query: Query;
+  /**
+   * Runs `work` in one transaction: what it does is kept as a whole or, when it throws, not at all. Undefined when the
+   * app passed something other than a pool: a transaction belongs to one connection, and a wrapper with only `query`
+   * may run each query on another.
+   */
+  transaction?<Result>(work: (query: Query) => Promise<Result>): Promise<Result>;
   /** Closes the pool if AdminX created it. */
   close(): Promise<void>;
   /** Where it connects, without the password, for messages: "localhost:5432/app". */
@@ -52,6 +60,48 @@ export const queryTypes = {
 const isQueryable = (option: DatabaseOption): option is Queryable =>
   typeof option === "object" && option !== null && typeof (option as Queryable).query === "function";
 
+const queryOn =
+  (connection: Queryable): Query =>
+  (text, values) =>
+    connection.query({ text, values, types: queryTypes });
+
+type PoolClient = Queryable & {
+  on(event: "error", listener: () => void): unknown;
+  off(event: "error", listener: () => void): unknown;
+  release(destroy?: boolean): void;
+};
+type PoolLike = Queryable & { connect(): Promise<PoolClient>; totalCount: number; options?: unknown };
+
+/** Whether it's a node-postgres pool, from whichever copy of the package. Only a pool counts its connections. */
+const isPool = (connection: Queryable): connection is PoolLike =>
+  typeof (connection as PoolLike).connect === "function" && typeof (connection as PoolLike).totalCount === "number";
+
+const transactionOn =
+  (pool: PoolLike): NonNullable<Database["transaction"]> =>
+  async (work) => {
+    const client = await pool.connect();
+    // A connection that breaks fails the query that was running, which says enough. Without a listener, it would also
+    // crash the process.
+    const ignore = () => {};
+    client.on("error", ignore);
+    const query = queryOn(client);
+    let broken = false;
+    try {
+      await query("BEGIN");
+      const result = await work(query);
+      await query("COMMIT");
+      return result;
+    } catch (error) {
+      await query("ROLLBACK").catch(() => {
+        broken = true;
+      });
+      throw error;
+    } finally {
+      client.off("error", ignore);
+      client.release(broken);
+    }
+  };
+
 const describeOptions = (options: PoolOptions): string => {
   if (options.connectionString) {
     try {
@@ -61,7 +111,9 @@ const describeOptions = (options: PoolOptions): string => {
       return "the database in the connection string";
     }
   }
-  return `${options.host ?? "localhost"}:${options.port ?? 5432}/${options.database ?? ""}`;
+  // What's left out, node-postgres takes from the same variables.
+  const { PGHOST = "localhost", PGPORT = 5432, PGDATABASE = "" } = process.env;
+  return `${options.host ?? PGHOST}:${options.port ?? PGPORT}/${options.database ?? PGDATABASE}`;
 };
 
 const MISSING_DATABASE =
@@ -74,13 +126,26 @@ const databaseFromEnv = (): PoolOptions => {
   throw new Error(MISSING_DATABASE);
 };
 
+/**
+ * What went wrong, in words. A host with several addresses, as localhost has with 127.0.0.1 and ::1, fails with an
+ * error that has no message of its own, and one for each address.
+ */
+export const reasonOf = (error: unknown): string => {
+  const { message, errors } = error as AggregateError;
+  return message || (errors?.length ? errors.map(reasonOf).join(", ") : String(error));
+};
+
 /** Connect to the database lazily: the pool opens connections on the first query. */
 export const createDatabase = (option: DatabaseOption | undefined, logger: Logger): Database => {
   if (option !== undefined && isQueryable(option)) {
     return {
-      query: (text, values) => option.query({ text, values, types: queryTypes }),
+      query: queryOn(option),
+      ...(isPool(option) && { transaction: transactionOn(option) }),
       close: async () => {},
-      description: "the database of the pool passed to adminx()",
+      description:
+        isPool(option) && option.options
+          ? describeOptions(option.options as PoolOptions)
+          : "the database of the pool passed to adminx()",
     };
   }
 
@@ -92,7 +157,8 @@ export const createDatabase = (option: DatabaseOption | undefined, logger: Logge
   pool.on("error", (error) => logger.warn("Lost an idle database connection", error));
   let closed = false;
   return {
-    query: (text, values) => pool.query({ text, values, types: queryTypes } as any),
+    query: queryOn(pool as PoolLike),
+    transaction: transactionOn(pool as PoolLike),
     close: async () => {
       if (closed) return;
       closed = true;

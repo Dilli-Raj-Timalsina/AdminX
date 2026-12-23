@@ -18,6 +18,12 @@ export const quoteIdent = (name: string): string => {
 };
 
 /**
+ * Quote a name that was read from the database, such as a column that no definition has. Postgres allows any
+ * characters in one. Names from definitions go through `quoteIdent`, and names from requests never reach SQL text.
+ */
+export const quoteExisting = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+
+/**
  * Escape LIKE/ILIKE wildcards (% and _) and the escape character itself, so user text matches literally.
  * Use with `ESCAPE '\'`, and still pass the result as a query parameter.
  */
