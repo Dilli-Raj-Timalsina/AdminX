@@ -82,6 +82,7 @@ Keep each pull request to one change. Small pull requests are quicker to review 
 - Give each workflow `permissions: contents: read`, and grant more only to the job that needs it, such as `packages: write` to the job that publishes.
 - Check out with `persist-credentials: false` unless the job pushes, and pass `${{ … }}` values to `run:` scripts through `env:` instead of writing them into the script.
 - CI's "Audit the GitHub Actions workflows" job runs [zizmor](https://docs.zizmor.sh) and fails on medium or high findings. Run it locally with `pipx run zizmor .github/workflows`.
+- Pull requests also run CodeQL code scanning and dependency review, and `pnpm audit --prod` runs weekly. [SECURITY.md](SECURITY.md#how-the-code-is-checked) says what each catches and what to do when one fails.
 
 ### Changelog
 
