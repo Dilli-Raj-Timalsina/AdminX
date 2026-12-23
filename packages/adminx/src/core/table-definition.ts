@@ -34,18 +34,12 @@ const indexName = (...parts: string[]) => {
   return quoteIdent(`${name.slice(0, 52)}_${suffix}`);
 };
 
-/**
- * Build idempotent DDL for an entity: CREATE TABLE IF NOT EXISTS plus its indexes.
- * An existing table is left untouched, so changing a definition later needs a migration.
- */
-export const generateTableDefinition = (entity: IEntity): string => {
-  const { dbConfig, fields } = entity;
-  const table = quoteIdent(dbConfig.tableName);
+/** The SQL of each column, by name, such as `VARCHAR(255) NOT NULL UNIQUE`. */
+export const columnDefinitions = (entity: IEntity): Map<string, string> => {
   const primaryKey = getPrimaryKeyField(entity);
-
-  const columns = fields.map((field) => {
+  const columns = entity.fields.map((field): [string, string] => {
     const { columnName, type, nullable, unique, autoTimestamp } = field.dbConfig;
-    const parts = [quoteIdent(columnName), mapTypeToPostgres(type)];
+    const parts = [mapTypeToPostgres(type)];
 
     if (field === primaryKey) {
       parts.push("PRIMARY KEY");
@@ -59,10 +53,17 @@ export const generateTableDefinition = (entity: IEntity): string => {
       if (unique) parts.push("UNIQUE");
     }
 
-    return `  ${parts.join(" ")}`;
+    return [columnName, parts.join(" ")];
   });
+  return new Map(columns);
+};
 
-  const statements = [`CREATE TABLE IF NOT EXISTS ${table} (\n${columns.join(",\n")}\n);`];
+/** The statements that create an entity's indexes, if they don't exist. */
+export const indexDefinitions = (entity: IEntity): string[] => {
+  const { dbConfig, fields } = entity;
+  const table = quoteIdent(dbConfig.tableName);
+  const primaryKey = getPrimaryKeyField(entity);
+  const statements: string[] = [];
 
   // Primary key and UNIQUE columns are already indexed by their constraints.
   for (const field of fields) {
@@ -82,7 +83,17 @@ export const generateTableDefinition = (entity: IEntity): string => {
     );
   }
 
-  return statements.join("\n");
+  return statements;
+};
+
+/**
+ * Build idempotent DDL for an entity: CREATE TABLE IF NOT EXISTS plus its indexes.
+ * An existing table is left untouched, so changing a definition later needs a migration.
+ */
+export const generateTableDefinition = (entity: IEntity): string => {
+  const columns = [...columnDefinitions(entity)].map(([name, sql]) => `  ${quoteIdent(name)} ${sql}`);
+  const table = `CREATE TABLE IF NOT EXISTS ${quoteIdent(entity.dbConfig.tableName)} (\n${columns.join(",\n")}\n);`;
+  return [table, ...indexDefinitions(entity)].join("\n");
 };
 
 /**

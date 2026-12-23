@@ -30,12 +30,14 @@ import {
 } from "@/entities/utils";
 import { type OpenApiDocument, documentAt } from "@/openapi/document";
 import { VERSION } from "@/version";
+import { failure, success } from "./tool-result";
 import { toolSchema } from "./tool-schema";
 
 export const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 200;
 
-const ACTIONS = ["list", "aggregate", "get", "create", "update", "delete"] as const;
+/** What each entity's tools do: they're named <table>_<action>. */
+export const ENTITY_ACTIONS = ["list", "aggregate", "get", "create", "update", "delete"] as const;
 
 /** The OpenAPI document's resource. */
 export const OPENAPI_URI = "adminx://openapi.json";
@@ -61,15 +63,6 @@ export type McpRequest = { mountPath: string };
 type Registration = (server: McpServer, request: McpRequest) => void;
 type Row = Record<string, unknown>;
 
-const success = (data: Row): CallToolResult => {
-  // A JSON round trip sends dates and other driver values the way the REST API does.
-  const structuredContent: Row = JSON.parse(JSON.stringify(data));
-  return { content: [{ type: "text", text: JSON.stringify(structuredContent) }], structuredContent };
-};
-
-// A tool error, not a protocol error, so the model reads the message and can correct its input.
-const failure = (message: string): CallToolResult => ({ content: [{ type: "text", text: message }], isError: true });
-
 const respond = (response: ServiceResponse<any>, toResult: (data: any) => Row): CallToolResult =>
   response.success ? success(toResult(response.responseObject)) : failure(response.message);
 
@@ -84,7 +77,7 @@ export const describeEntity = (entity: IEntity, { apiPath = "/api" }: { apiPath?
     ...(description && { description }),
     table: tableName,
     restPath: `${apiPath}/${tableName}`,
-    tools: ACTIONS.map((action) => `${tableName}_${action}`),
+    tools: ENTITY_ACTIONS.map((action) => `${tableName}_${action}`),
     fields: entity.fields.map((field) => {
       const { columnName, type, nullable = false, unique = false } = field.dbConfig;
       const { label, helpText, selectOptions } = field.inputOptions;
