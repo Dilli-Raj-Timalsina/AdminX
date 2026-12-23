@@ -1,7 +1,7 @@
 import { type Request, Router } from "express";
 
 import { LIST_PAGE_SIZE } from "@/core/crud-schema";
-import type { IEntity } from "@/entities";
+import { type IEntity, describeRules } from "@/entities";
 import { describeEntity } from "@/mcp/server";
 
 export type LlmsTxtOptions = {
@@ -72,6 +72,7 @@ export const generateLlmsTxt = (
         field.unique && !field.primaryKey && "unique",
         field.nullable && "can be null",
         field.options && `${field.multiple ? "a list of" : "one of"} ${field.options.join(", ")}`,
+        ...describeRules(field.rules, code),
         field.helpText,
       ].filter(Boolean);
       const row = [

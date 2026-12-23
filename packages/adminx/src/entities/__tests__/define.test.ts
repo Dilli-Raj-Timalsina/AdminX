@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { defineEntity, toLabel, toSnakeCase } from "../define";
+import { defineEntity } from "../define";
+import { toLabel, toSnakeCase } from "../resolve";
 
 describe("defineEntity", () => {
   const products = defineEntity({

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { adminx } from "@/adminx";
 import type { AdminxConfig } from "@/config";
 import { exampleEntities } from "../../__tests__/example-entities";
+import { SignupEntity } from "../../__tests__/fixtures";
 import { createTestApp, fakeDatabase, listen } from "../../__tests__/helpers";
 
 const query = vi.fn();
@@ -383,6 +384,47 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
       'INSERT INTO "books" ("title", "genre", "formats", "price", "in_print") VALUES ($1, $2, $3, $4, $5) RETURNING *',
       ["SICP", "technology", '["ebook","paperback"]', 45, true],
     );
+  });
+});
+
+describe("MCP tools of an entity with rules", () => {
+  it("state the rules, and refuse what breaks them", async () => {
+    const { app } = createTestApp(query, { entities: [SignupEntity] });
+    const listening = await listen(app);
+    const client = new Client({ name: "adminx-test", version: "1.0.0" });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(`${listening.baseUrl}/mcp`)));
+      const { tools } = await client.listTools();
+      expect(tools.find(({ name }) => name === "signups_create")?.inputSchema.properties).toMatchObject({
+        name: { minLength: 2, maxLength: 40 },
+        email: { type: "string", format: "email" },
+        seats: { type: "integer", minimum: 2, maximum: 8 },
+        code: { pattern: "^(AB|CD)-\\d+$" },
+      });
+
+      const described = await client.callTool({ name: "describe_entities", arguments: {} });
+      const [signups] = (described.structuredContent as { entities: Array<Record<string, any>> }).entities;
+      const rules = Object.fromEntries(signups.fields.map((field: any) => [field.column, field.rules]));
+      expect(rules).toEqual({
+        name: { minLength: 2, maxLength: 40 },
+        email: { format: "email" },
+        website: { format: "url" },
+        seats: { min: 2, max: 8 },
+        code: { pattern: "^(AB|CD)-\\d+$", patternMessage: "Use a code like AB-12" },
+      });
+
+      const refused = await client.callTool({
+        name: "signups_create",
+        arguments: { name: "Ada", email: "ada", seats: 9 },
+      });
+      expect(refused.isError).toBe(true);
+      expect(text(refused)).toContain("email: Email must be an email address, such as ada@example.com");
+      expect(text(refused)).toContain("seats: Seats must be at most 8");
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      await client.close();
+      await listening.close();
+    }
   });
 });
 

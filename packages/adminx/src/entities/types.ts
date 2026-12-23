@@ -65,10 +65,31 @@ export interface IEntityField<
       : never;
   };
 
-  // Run by the server on every create and update, from the REST API, the MCP tools and the admin panel alike.
+  // Checked and applied by the server on every create and update, from the REST API, the MCP tools and the admin panel
+  // alike: trim, then the rules, then validate, then transform. Everything but the functions works in JSON too.
   saveOptions?: {
-    validate?: (value: any) => { error: string } | undefined;
+    /** Remove spaces at the start and end of text, before the other rules see it. */
     trim?: boolean;
+    /** The lowest value a number column takes. */
+    min?: number;
+    /** The highest value a number column takes. */
+    max?: number;
+    /** The fewest characters a text column takes. */
+    minLength?: number;
+    /** The most characters a text column takes. */
+    maxLength?: number;
+    /**
+     * A regular expression that a text column's values must match, as text: "^[A-Z]{3}-\\d+$". It matches anywhere in
+     * the value unless it starts with ^ and ends with $.
+     */
+    pattern?: string;
+    /** What to tell someone whose value doesn't match `pattern`, such as "Use a code like ABC-123". */
+    patternMessage?: string;
+    /** What a text column's values must be: an email address, or an http or https URL. */
+    format?: "email" | "url";
+    /** Any other check. Return `{ error }` to refuse the value. */
+    validate?: (value: any) => { error: string } | undefined;
+    /** Change the value before it's stored. */
     transform?: (value: any) => any;
   };
 
@@ -142,12 +163,17 @@ export type FieldDefinition = Omit<Field, "dbConfig" | "inputOptions"> & {
 };
 
 /**
- * An entity as you write it. `defineEntity` fills in what's left out: the table name (the key in snake_case), the
- * display names (from the key), an `id` uuid primary key when no field has the key "id", and the field defaults
- * described on `FieldDefinition`. A complete `IEntity` is a valid definition too.
+ * An entity as you write it, in TypeScript or in a JSON file. `defineEntity` fills in what's left out: the table name
+ * (the key in snake_case), the display names (from the key), an `id` uuid primary key when no field has the key "id",
+ * and the field defaults described on `FieldDefinition`. A complete `IEntity` is a valid definition too.
  */
 export type EntityDefinition = Omit<IEntity, "dbConfig" | "display" | "fields" | "relations"> & {
-  dbConfig?: Omit<IEntity["dbConfig"], "tableName"> & { tableName?: string };
+  /** Where a JSON file's editor finds this format's JSON Schema. AdminX ignores it. */
+  $schema?: string;
+  dbConfig?: Omit<IEntity["dbConfig"], "tableName" | "indexes"> & {
+    tableName?: string;
+    indexes?: Array<{ fields: string[]; unique?: boolean }>;
+  };
   display?: Partial<IEntity["display"]>;
   fields: FieldDefinition[];
   relations?: IEntityRelation[];

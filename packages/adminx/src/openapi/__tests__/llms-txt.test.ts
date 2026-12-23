@@ -2,7 +2,7 @@ import express from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { exampleEntities } from "@/__tests__/example-entities";
-import { ProductEntity } from "@/__tests__/fixtures";
+import { ProductEntity, SignupEntity } from "@/__tests__/fixtures";
 import { createTestApp, listen } from "@/__tests__/helpers";
 import { fakeDatabase } from "@/__tests__/helpers";
 import { adminx } from "@/adminx";
@@ -43,6 +43,15 @@ describe("generateLlmsTxt", () => {
     expect(text).toContain("| `price` | Price | float | optional | eq, ne, gt, gte, lt, lte, in, null | can be null |");
     expect(text).toContain("| `id` | ID | uuid | generated | eq, ne, in | primary key |");
     expect(text).not.toContain("MCP");
+  });
+
+  it("says each field's rules", () => {
+    const text = generateLlmsTxt([SignupEntity]);
+    expect(text).toContain("| at least 2 characters; at most 40 characters |");
+    expect(text).toContain("| at least 2; at most 8 |");
+    expect(text).toContain("| can be null; a web address |");
+    // As code, with the pipe escaped, which a table cell needs even there.
+    expect(text).toContain("| can be null; matches `^(AB\\|CD)-\\d+$` (Use a code like AB-12) |");
   });
 
   it("keeps a help text with a pipe or a line break inside its table cell", () => {

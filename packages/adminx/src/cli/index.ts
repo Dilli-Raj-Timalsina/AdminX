@@ -12,7 +12,7 @@ import { startServer } from "@/server";
 import { VERSION } from "@/version";
 import { dev } from "./dev";
 import { init } from "./init";
-import { loadConfig, loadEnv } from "./load";
+import { isDefinitionError, loadConfig, loadEnv } from "./load";
 import { CliError, bold, cyan, dim, green, red, runCommand } from "./output";
 
 const HELP = `${bold("adminx")} ${dim(VERSION)}: a REST API, API docs, an admin panel and MCP tools from your entity definitions
@@ -108,16 +108,16 @@ const start = async (cwd: string, values: Values) => {
 };
 
 const generate = async (cwd: string, what: string | undefined, values: Values) => {
-  const loaded = await loadConfig(cwd, values.config);
-  const { config } = loaded;
+  const { config } = await loadConfig(cwd, values.config);
   const resolved = resolveConfig(config);
+  const { entities } = resolved;
   const docsInfo = {
     title: resolved.docs.title,
     version: resolved.docs.version,
     description: resolved.docs.description,
   };
   const openapi = () =>
-    generateOpenApiDocument(config.entities, {
+    generateOpenApiDocument(entities, {
       apiPath: resolved.paths.api,
       healthPath: resolved.paths.health ?? false,
       ...docsInfo,
@@ -131,7 +131,7 @@ const generate = async (cwd: string, what: string | undefined, values: Values) =
       return;
     }
     case "sql": {
-      const sql = generateSql(config.entities);
+      const sql = generateSql(entities);
       if (!values.out || values.out === "-") return process.stdout.write(sql);
       console.log(`${green("Wrote")} ${writeOutput(cwd, values.out, sql)}`);
       return;
@@ -152,7 +152,7 @@ const generate = async (cwd: string, what: string | undefined, values: Values) =
             join(out, file === "LICENSE" ? "SWAGGER-UI-LICENSE" : file === "NOTICE" ? "SWAGGER-UI-NOTICE" : file),
           );
       }
-      const reference = generateReference(config.entities, {
+      const reference = generateReference(entities, {
         title: resolved.docs.title,
         description: resolved.docs.description,
         apiPath: resolved.paths.api,
@@ -196,6 +196,11 @@ const check = async (cwd: string, values: Values) => {
   ] as const) {
     console.log(`  ${label.padEnd(16)} ${path ?? dim("off")}`);
   }
+  const related = resolved.entities.filter((entity) => entity.relations.length > 0);
+  if (related.length) {
+    const names = related.map((entity) => entity.display.pluralName).join(", ");
+    console.log(dim(`\n  Relations aren't implemented yet, so AdminX ignores the ones of ${names}.`));
+  }
 };
 
 const main = async () => {
@@ -228,7 +233,11 @@ const main = async () => {
 };
 
 main().catch((error: unknown) => {
-  if (error instanceof CliError || (error as { code?: string })?.code?.startsWith("ERR_PARSE_ARGS")) {
+  if (
+    error instanceof CliError ||
+    isDefinitionError(error) ||
+    (error as { code?: string })?.code?.startsWith("ERR_PARSE_ARGS")
+  ) {
     console.error(red((error as Error).message));
   } else if (
     error instanceof Error &&

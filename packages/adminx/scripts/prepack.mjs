@@ -14,6 +14,7 @@ const required = [
   "dist/cli.js",
   "dist/admin/index.html",
   "dist/docs-ui/swagger-ui-bundle.js",
+  "entity.schema.json",
 ];
 const missing = required.filter((file) => !existsSync(join(root, file)));
 if (missing.length) {

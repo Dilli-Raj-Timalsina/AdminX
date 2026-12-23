@@ -2,7 +2,18 @@ import type { IDbColumnType, IEntityField } from "./types";
 
 type Field = IEntityField<IDbColumnType>;
 
-const TEXT_TYPES = new Set<IDbColumnType>(["char", "varchar", "text"]);
+export const TEXT_TYPES: ReadonlySet<IDbColumnType> = new Set(["char", "varchar", "text"]);
+export const NUMBER_TYPES: ReadonlySet<IDbColumnType> = new Set(["smallint", "integer", "float"]);
+export const DATE_TIME_TYPES: ReadonlySet<IDbColumnType> = new Set(["date", "timestamp", "timestamptz"]);
+
+/** The most characters a text column holds, for the ones with a limit. */
+export const MAX_LENGTHS: Readonly<Partial<Record<IDbColumnType, number>>> = { char: 1, varchar: 255 };
+
+/** The lowest and highest value a whole-number column holds. */
+export const INTEGER_RANGES: Readonly<Partial<Record<IDbColumnType, readonly [number, number]>>> = {
+  smallint: [-32_768, 32_767],
+  integer: [-2_147_483_648, 2_147_483_647],
+};
 
 /** Whether a list's `search` looks in this field. It looks in the text columns. */
 export const isSearchable = (field: Field): boolean => TEXT_TYPES.has(field.dbConfig.type);
@@ -14,7 +25,8 @@ export const isSortable = (field: Field): boolean => field.dbConfig.type !== "js
 export const FILTER_OPERATORS = ["eq", "ne", "gt", "gte", "lt", "lte", "in", "contains", "has", "null"] as const;
 export type FilterOperator = (typeof FILTER_OPERATORS)[number];
 
-const RANGE_TYPES = new Set<IDbColumnType>(["smallint", "integer", "float", "date", "timestamp", "timestamptz"]);
+/** The columns whose values have an order worth comparing: numbers and dates. */
+export const RANGE_TYPES: ReadonlySet<IDbColumnType> = new Set([...NUMBER_TYPES, ...DATE_TIME_TYPES]);
 
 /**
  * The filter operators a field supports, in FILTER_OPERATORS order:
