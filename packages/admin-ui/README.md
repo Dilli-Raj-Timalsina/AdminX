@@ -66,7 +66,7 @@ Run these scripts from `packages/admin-ui/`, or from the root with `pnpm --filte
 
 Paths are relative to the admin path: with the defaults, the list of users is at `/admin/users/list`. `<table>` is the entity's table name (`dbConfig.tableName`), the same name as in the API's `/api/<table>`. A name that isn't one of the entities shows "Unknown entity".
 
-[`src/app.tsx`](src/app.tsx) declares the routes with [wouter](https://github.com/molefrog/wouter), and [`Layout`](src/components/layout.tsx) puts the sidebar around every page. The sidebar, [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx), links to the dashboard, to each entity's list and create pages, and to the developer pages. It leaves out Connect an AI client and API docs when the server turns them off, and shows the AdminX version at the bottom.
+[`src/app.tsx`](src/app.tsx) declares the routes with [wouter](https://github.com/molefrog/wouter). It loads each page with `React.lazy`, so each page is a chunk of its own that the browser fetches when the page is first opened, and shows placeholder bars meanwhile. [`Layout`](src/components/layout.tsx) puts the sidebar around every page. The sidebar, [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx), links to the dashboard, to each entity's list and create pages, and to the developer pages. It leaves out Connect an AI client and API docs when the server turns them off, and shows the AdminX version at the bottom.
 
 ## Source layout
 
@@ -75,7 +75,7 @@ index.html                         the page: a root element and the script; the 
 public/favicon.ico                 the tab icon, copied into the build
 src/
   main.tsx                         loads config.json, then renders the app, or an error if that fails
-  app.tsx                          the routes, under the base path, inside the layout and the config context
+  app.tsx                          the routes, each page loaded lazily, under the base path, inside the layout and the config context
   globals.css                      Tailwind layers, the theme's CSS variables and the font
   pages/
     dashboard-page.tsx             the dashboard
@@ -351,8 +351,8 @@ There's nothing to change here. The sidebar, pages, forms and tables all come fr
 
 ### Add a page
 
-1. Add a component in `src/pages/`. It gets the sidebar from `Layout`. Read the entities and paths with `useConfig()`, and load data through `lib/api.ts`.
-2. Add a `<Route>` for it in [`src/app.tsx`](src/app.tsx), above the `/:table/list` route. Routes are tried in order, and the last one catches every path.
+1. Add a component in `src/pages/`, as the file's default export. It gets the sidebar from `Layout`. Read the entities and paths with `useConfig()`, and load data through `lib/api.ts`.
+2. In [`src/app.tsx`](src/app.tsx), load it with `lazy(() => import("@/pages/reports-page"))` next to the other pages, rather than importing it, so it stays out of the code every page downloads. Then add a `<Route>` for it above the `/:table/list` route. Routes are tried in order, and the last one catches every path.
 3. Link to it with wouter's `<Link href="/reports">`, using the path relative to the base. To put it in the sidebar, add a `NavItem` to [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx).
 
 ### Call the API
