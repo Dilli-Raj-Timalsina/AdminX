@@ -53,7 +53,9 @@ describe("generateTableDefinition", () => {
       },
     };
 
-    const indexStatements = lines(generateTableDefinition(entity)).filter((line) => line.startsWith("CREATE UNIQUE INDEX"));
+    const indexStatements = lines(generateTableDefinition(entity)).filter((line) =>
+      line.startsWith("CREATE UNIQUE INDEX"),
+    );
     const indexNames = indexStatements.map((statement) => statement.match(/"([^"]+)"/)?.[1]);
 
     expect(indexStatements).toHaveLength(2);
