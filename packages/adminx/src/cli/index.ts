@@ -13,6 +13,7 @@ import { VERSION } from "@/version";
 import { dev } from "./dev";
 import { init } from "./init";
 import { isDefinitionError, loadConfig, loadEnv } from "./load";
+import { mcp } from "./mcp";
 import { CliError, bold, cyan, dim, green, red, runCommand } from "./output";
 
 const HELP = `${bold("adminx")} ${dim(VERSION)}: a REST API, API docs, an admin panel and MCP tools from your entity definitions
@@ -28,6 +29,7 @@ ${bold("Commands")}
   generate docs        Write static API docs: Swagger UI, openapi.json and a Markdown reference ${dim("(default: api-docs/)")}
   generate sql         Print the SQL that creates the tables ${dim("(or write it with --out)")}
   check                Check the entity definitions and list what will be served
+  mcp                  Run an MCP server on stdio that lets an AI agent add and change entities
 
 ${bold("Options")}
   -c, --config <file>  The config file ${dim("(default: adminx.config.ts, .mts, .cts, .js, .mjs or .cjs)")}
@@ -37,6 +39,7 @@ ${bold("Options")}
       --env-file <file>  Load environment variables from this file ${dim("(default: .env, if there is one)")}
       --force          Replace existing files ${dim("(init)")}
       --js             Write JavaScript instead of TypeScript ${dim("(init)")}
+      --yes            Write entities without asking you first ${dim("(mcp)")}
   -h, --help           Show this help
   -v, --version        Show the version
 
@@ -50,6 +53,7 @@ const options = {
   "env-file": { type: "string" },
   force: { type: "boolean" },
   js: { type: "boolean" },
+  yes: { type: "boolean" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
 } as const;
@@ -227,6 +231,8 @@ const main = async () => {
       return generate(cwd, rest[0], values);
     case "check":
       return check(cwd, values);
+    case "mcp":
+      return mcp(cwd, { config: values.config, approve: values.yes });
     default:
       throw new CliError(`Unknown command "${command}". Run \`${runCommand()} --help\` to see the commands.`);
   }

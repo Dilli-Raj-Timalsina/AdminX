@@ -40,7 +40,7 @@ flowchart LR
 
 ## The CLI
 
-[`packages/adminx/src/cli/`](../packages/adminx/src/cli/) is the `adminx` command. It loads `.env` with Node's `process.loadEnvFile`, then `adminx.config.ts` with [jiti](https://github.com/unjs/jiti), so TypeScript config and entity files need no build step. `start` runs [`startServer`](../packages/adminx/src/server.ts), which wraps the middleware in an Express app with Helmet, a rate limit and optional CORS. `dev` runs `start` in a child process and restarts it when a file changes. The `generate` commands call the same generators as the middleware, without a database.
+[`packages/adminx/src/cli/`](../packages/adminx/src/cli/) is the `adminx` command. It loads `.env` with Node's `process.loadEnvFile`, then `adminx.config.ts` with [jiti](https://github.com/unjs/jiti), so TypeScript config and entity files need no build step. `start` runs [`startServer`](../packages/adminx/src/server.ts), which wraps the middleware in an Express app with Helmet, a rate limit and optional CORS. `dev` runs `start` in a child process and restarts it when a file changes. The `generate` commands call the same generators as the middleware, without a database. `mcp` serves the [builder](builder.md) from [`src/builder/`](../packages/adminx/src/builder/): an MCP server on standard input and output that previews definitions with those generators, and writes them as JSON files once the person approves.
 
 ## Request lifecycle
 

@@ -77,15 +77,21 @@ src/
   index.ts               the public API: what `import … from "adminxjs"` gets
   adminx.ts              adminx() and createHandler: the middleware, table sync and mounting order
   config.ts              AdminxConfig, defineConfig and resolveConfig
-  load-entities.ts       loadEntities: reads the JSON files in `entities`, then checks and resolves every definition
+  load-entities.ts       findDefinitions reads the JSON files in `entities`; loadEntities also checks and resolves them
   server.ts              createApp and startServer: the standalone server the CLI runs
   logger.ts              the Logger interface, consoleLogger and silentLogger
   assets.ts              finds Swagger UI's files and the admin panel's build
   version.ts             VERSION, set at build time
+  builder/               adminx mcp: the MCP server that lets agents add and change entities
+    server.ts            createBuilderServer: its four tools, and the question to the person
+    project.ts           readProject: the project's definitions as they are, valid or not
+    preview.ts           what definitions would change, in SQL and in words, and writing them
+    json.ts              formatJson, and the path to the installed JSON Schema
   cli/
     index.ts             the adminx binary: arguments, start, generate and check
     init.ts              adminx init
     dev.ts               adminx dev: runs start in a child process, and restarts it on changes
+    mcp.ts               adminx mcp: serves the builder on standard input and output
     load.ts              loads .env and adminx.config.ts, and makes the paths in `entities` absolute
     output.ts            colors, CliError and runCommand
   core/
@@ -128,6 +134,7 @@ src/
     handler.ts           the /mcp route: host and origin checks, then the MCP handler
     server.ts            describe_entities, describeEntity, the six tools for each entity, and the resources
     tool-schema.ts       turns a Zod schema into an MCP tool schema
+    tool-result.ts       a tool's result, or its error, as MCP content
 ```
 
 Tests live in `__tests__/` folders next to the code they cover, and the shared helpers and fixtures in `src/__tests__/`. Around `src/` are the Biome, TypeScript, Vitest and tsup configs (`biome.json`, `tsconfig.json`, `vite.config.mts`, `tsup.config.ts`) and the build scripts in `scripts/`.
@@ -471,6 +478,7 @@ In development, the panel's Vite dev server serves it at http://localhost:3000/a
 | `adminx generate docs` | Writes static docs to `api-docs/` or `--out`: Swagger UI, `openapi.json` and a Markdown reference |
 | `adminx generate sql` | Prints the `CREATE TABLE` and `CREATE INDEX` statements that `ready()` runs, or writes them to `--out` |
 | `adminx check` | Checks the config and every definition, and lists each entity's path and where the other parts are served, or every problem it found. It needs no database. |
+| `adminx mcp` | Serves the [builder](#the-builder) to the MCP client that started it, until the client closes standard input ([`mcp.ts`](src/cli/mcp.ts)) |
 
 `start`, `generate` and `check` live in `index.ts`.
 
@@ -481,6 +489,16 @@ In development, the panel's Vite dev server serves it at http://localhost:3000/a
 - **One copy of AdminX:** jiti aliases `adminxjs` and `adminxjs/entities` to the modules the CLI itself runs, so the config and the CLI use the same code even when several copies are installed. From source, the aliases point at `src/`, and `@/` does too.
 
 Errors the user can fix are `CliError`s, printed in red without a stack trace. A database error gets a hint to check `DATABASE_URL`. Either way, the process exits with status 1. [`output.ts`](src/cli/output.ts) colors output only on a terminal, and `runCommand` suggests commands for the package manager that ran the CLI, such as `pnpm adminx` or `npx adminx`.
+
+### The builder
+
+[`src/builder/`](src/builder/) is the MCP server behind `adminx mcp`. [Builder MCP server](../../docs/builder.md) documents it for users.
+
+- **Reading the project:** every tool call loads the config again, so the agent sees the project as it is now, and a mistake in it is a tool error rather than a server that doesn't start. `readProject` uses `findDefinitions`, which returns definitions that `loadEntities` would refuse.
+- **Previewing:** `previewDefinitions` checks the new definitions together with the project's others, and compares what `columnDefinitions` and `indexDefinitions` make of each one before and after. A preview's id is a hash of the files it would write and what they hold now.
+- **Applying:** `apply_preview` makes the preview again and refuses if its id is different, so what's written is what the person saw. It runs again after the person's answer: the question is an `inputRequired` result, which the SDK also turns into an elicitation request for clients on the 2025 protocol.
+- **The question** (`approvalQuestion`) may hold only file names, column names and SQL. Never add text from the agent to it, such as a label or a description: that could mislead the person who approves.
+- **Standard output** carries the protocol, so `cli/mcp.ts` points `console` at standard error before it loads a config.
 
 In this repository, the playground's `dev` script runs the CLI from source: `tsx --tsconfig ../packages/adminx/tsconfig.json ../packages/adminx/src/cli/index.ts dev`. The child process that `dev` starts gets tsx's loader through `process.execArgv`. The playground's `start` and `check-entities` scripts run the built binary instead.
 
@@ -557,6 +575,9 @@ const { baseUrl, close } = await listen(app);
 | [`rules.test.ts`](src/entities/__tests__/rules.test.ts) | `brokenRules` and `describeRules` | Unit tests |
 | [`load-entities.test.ts`](src/__tests__/load-entities.test.ts) | JSON files and folders in `entities`, and the messages for files that can't be read | Writes files to a temporary folder |
 | [`load.test.ts`](src/cli/__tests__/load.test.ts) | That the CLI reads paths from the config file's folder, and how it reports definitions with mistakes | Loads configs from a temporary folder |
+| [`mcp.test.ts`](src/cli/__tests__/mcp.test.ts) | That `adminx mcp` sees changes to the project, keeps standard output for the protocol, and ends with its client | Starts the CLI from source, in a temporary folder |
+| [`server.test.ts`](src/builder/__tests__/server.test.ts) | The builder's tools, previews, approval and refusals | Connects the SDK's client in memory, once for each protocol version, with a client that accepts, declines, cancels or can't ask |
+| [`json.test.ts`](src/builder/__tests__/json.test.ts) | How the builder formats definitions, and finds the JSON Schema | Unit tests, and random values with fast-check |
 | [`query.test.ts`](src/http/__tests__/query.test.ts) | `parseQuery` | Unit tests |
 | [`mcp.test.ts`](src/mcp/__tests__/mcp.test.ts) | The MCP endpoint, its tools, its host checks, and an app that parses JSON first | Connects the SDK's client over HTTP, once for each protocol version |
 | [`document.test.ts`](src/openapi/__tests__/document.test.ts) | The documented filter and aggregate parameters, and the operationIds | Generates the OpenAPI document and inspects it |
@@ -688,7 +709,7 @@ Hooks and custom endpoints for entities are planned ([#14](https://github.com/Di
 ### Add an MCP tool
 
 1. In [`mcp/server.ts`](src/mcp/server.ts), write a `Registration`, a function that calls `server.registerTool(name, { title, description, inputSchema: toolSchema(schema), annotations }, handler)`.
-2. Add it to `registrations` in `createMcpServerFactory`, or, for a tool per entity, to the list `entityTools` returns. A tool per entity also needs its action in `ACTIONS`, so that `describe_entities` and `/llms.txt` list it, and a REST operation with the same `operationId`: the OpenAPI document test checks that each entity's tools and operations match.
+2. Add it to `registrations` in `createMcpServerFactory`, or, for a tool per entity, to the list `entityTools` returns. A tool per entity also needs its action in `ENTITY_ACTIONS`, so that `describe_entities` and `/llms.txt` list it, and a REST operation with the same `operationId`: the OpenAPI document test checks that each entity's tools and operations match.
 3. Return `success(data)` or `failure(message)`, or `respond(serviceResponse, toResult)` for a `CrudService` result, so that errors reach the model as tool errors it can act on.
 4. Test it in [`mcp.test.ts`](src/mcp/__tests__/mcp.test.ts), and document it in [docs/mcp.md](../../docs/mcp.md).
 

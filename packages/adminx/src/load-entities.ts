@@ -12,7 +12,7 @@ import { resolveEntities } from "@/entities/define";
 export type EntitySource = EntityDefinition | IEntity | string;
 
 /** A path for messages: relative to the working directory when it's inside it. */
-const display = (path: string) => {
+export const displayPath = (path: string) => {
   const shown = relative(process.cwd(), path);
   return !shown || shown.startsWith("..") || isAbsolute(shown) ? path : shown;
 };
@@ -50,35 +50,44 @@ const readDefinition = (file: string): unknown => {
   return definition;
 };
 
+/** A definition as it was found: not checked yet, and without its defaults. */
+export type FoundDefinition = {
+  definition?: unknown;
+  /** The JSON file it's in, as an absolute path. A definition from code has none. */
+  file?: string;
+  /** Why the file or folder can't be read. */
+  unreadable?: string;
+};
+
+/** Every definition these sources stand for, in order. Files that can't be read say why, instead of throwing. */
+export const findDefinitions = (sources: readonly EntitySource[]): FoundDefinition[] => {
+  const attempt = <T>(file: string, read: (path: string) => T[]): Array<T | FoundDefinition> => {
+    try {
+      return read(file);
+    } catch (error) {
+      return [{ file, unreadable: (error as Error).message }];
+    }
+  };
+  return sources.flatMap((source) => {
+    if (typeof source !== "string") return [{ definition: source }];
+    return attempt(resolve(source), jsonFiles).flatMap((file) =>
+      typeof file === "string" ? attempt(file, () => [{ file, definition: readDefinition(file) }]) : [file],
+    );
+  });
+};
+
 /**
  * The entities to serve, complete and checked: reads the JSON files, checks every definition and fills in the defaults.
  * Throws an `EntityDefinitionError` that lists every problem, each with the file or the entity it's in.
  */
 export const loadEntities = (sources: readonly EntitySource[]): IEntity[] => {
-  const definitions: unknown[] = [];
-  const names: Array<string | undefined> = [];
-  const unreadable: EntityProblem[] = [];
-  const attempt = <T>(path: string, read: (path: string) => T): T | undefined => {
-    try {
-      return read(path);
-    } catch (error) {
-      const { message } = error as Error;
-      unreadable.push({ message, where: display(path), entity: definitions.length, path: [] });
-      return undefined;
-    }
-  };
-
-  for (const source of sources) {
-    if (typeof source !== "string") {
-      definitions.push(source);
-      names.push(undefined);
-      continue;
-    }
-    for (const file of attempt(resolve(source), jsonFiles) ?? []) {
-      definitions.push(attempt(file, readDefinition));
-      names.push(display(file));
-    }
-  }
+  const found = findDefinitions(sources);
+  const unreadable = found.flatMap(({ unreadable: message, file = "" }, entity): EntityProblem[] =>
+    message ? [{ message, where: displayPath(file), entity, path: [] }] : [],
+  );
   if (unreadable.length) throw new EntityDefinitionError(unreadable);
-  return resolveEntities(definitions, names);
+  return resolveEntities(
+    found.map(({ definition }) => definition),
+    found.map(({ file }) => file && displayPath(file)),
+  );
 };

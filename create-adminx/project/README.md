@@ -28,6 +28,8 @@ AdminX creates tables but doesn't migrate them yet. After you change an entity's
 
 The [entity reference]({{docsUrl}}/entities.md) covers every option, column type and validation rule. Coding agents such as Claude Code read [AGENTS.md](AGENTS.md).
 
+An AI agent can also add entities through AdminX's [builder]({{docsUrl}}/builder.md), which shows you what would change and asks you before it writes anything. In Claude Code, run `claude mcp add adminx-builder -- npx adminx mcp` in this folder.
+
 ## Scripts
 
 | Command | Does |
