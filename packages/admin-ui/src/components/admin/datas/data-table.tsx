@@ -9,7 +9,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +51,8 @@ interface DataTableProps<TData, TValue> {
   search?: SearchBox;
   /** True while another page loads. The current rows stay on screen, dimmed. */
   loading?: boolean;
+  /** What the table shows when there are no rows. Default: "No results.", or that nothing matches the search. */
+  empty?: ReactNode;
 }
 
 /**
@@ -67,6 +69,7 @@ export function DataTable<TData, TValue>({
   onSortingChange,
   search,
   loading = false,
+  empty,
 }: DataTableProps<TData, TValue>) {
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
 
@@ -89,6 +92,7 @@ export function DataTable<TData, TValue>({
     },
   });
 
+  const rows = table.getRowModel().rows;
   const { pageIndex, pageSize } = pagination;
   const pageCount = Math.max(table.getPageCount(), 1);
   const firstRow = pageIndex * pageSize + 1;
@@ -135,28 +139,28 @@ export function DataTable<TData, TValue>({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <Table aria-busy={loading} className={`transition-opacity ${loading ? "opacity-60" : ""}`}>
-        <TableHeader>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id}>
-              {headerGroup.headers.map((header) => {
-                const sorted = header.column.getIsSorted();
-                return (
-                  <TableHead
-                    key={header.id}
-                    className="border"
-                    aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
-                  >
-                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                  </TableHead>
-                );
-              })}
-            </TableRow>
-          ))}
-        </TableHeader>
-        <TableBody>
-          {table.getRowModel().rows?.length ? (
-            table.getRowModel().rows.map((row) => (
+      <div aria-busy={loading} className={`transition-opacity ${loading ? "opacity-60" : ""}`}>
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => {
+                  const sorted = header.column.getIsSorted();
+                  return (
+                    <TableHead
+                      key={header.id}
+                      className="border"
+                      aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
+                    >
+                      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                    </TableHead>
+                  );
+                })}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
               <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
                 {row.getVisibleCells().map((cell) => (
                   <TableCell key={cell.id} className="border">
@@ -164,16 +168,16 @@ export function DataTable<TData, TValue>({
                   </TableCell>
                 ))}
               </TableRow>
-            ))
-          ) : (
-            <TableRow>
-              <TableCell colSpan={columns.length} className="h-24 text-center">
-                {search?.value.trim() ? "Nothing matches your search." : "No results."}
-              </TableCell>
-            </TableRow>
-          )}
-        </TableBody>
-      </Table>
+            ))}
+          </TableBody>
+        </Table>
+        {/* Outside the table, which may scroll sideways, so it stays in view. */}
+        {rows.length === 0 && (
+          <div className="flex min-h-24 items-center justify-center border border-t-0 text-center text-sm">
+            {empty ?? (search?.value.trim() ? "Nothing matches your search." : "No results.")}
+          </div>
+        )}
+      </div>
       <div className="flex my-5 justify-between items-center gap-4">
         <div className="flex items-center gap-2 text-sm text-slate-600">
           <span className="whitespace-nowrap">Rows per page</span>

@@ -2,13 +2,14 @@ import { generateColumns } from "@/components/admin/datas/columns";
 import { DataTable, type SearchBox } from "@/components/admin/datas/data-table";
 import DeleteConfirmationDialog from "@/components/delete-confirmation-dialog";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { type ListParams, getAllEntities } from "@/lib/api";
 import { deleteEntity } from "@/lib/api";
 import { useEntity } from "@/lib/config";
 import type { OnChangeFn, PaginationState, SortingState } from "@tanstack/react-table";
 import { type IEntity, isSearchable } from "adminxjs/entities";
-import { Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus, SearchX } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Link, useParams } from "wouter";
 
@@ -17,8 +18,11 @@ const DEFAULT_PAGE_SIZE = 25;
 const SEARCH_DELAY_MS = 300;
 
 type Row = Record<string, any>;
-/** A page of rows and the request it answers. */
-type Result = { request: string; rows: Row[]; total: number };
+/** A page of rows, the request it answers, and the search it ran. */
+type Result = { request: string; rows: Row[]; total: number; search: string };
+
+/** How many placeholder rows show while the first page loads. */
+const SKELETON_ROWS = 5;
 
 export default function ListPage() {
   const { table: entityName = "" } = useParams<{ table: string }>();
@@ -107,7 +111,7 @@ function EntityList({ entity }: { entity: IEntity }) {
         setPagination((current) => ({ ...current, pageIndex: lastPageIndex }));
         return;
       }
-      setResult({ request, rows, total });
+      setResult({ request, rows, total, search: params.search ?? "" });
     });
     return () => {
       ignore = true;
@@ -149,27 +153,72 @@ function EntityList({ entity }: { entity: IEntity }) {
       }
     : undefined;
 
+  const { pluralName, singularName, description } = entity.display;
+  const createHref = `/${entityName}/create`;
+  const clearSearch = () => {
+    setSearchText("");
+    setSearch("");
+    setPagination((current) => ({ ...current, pageIndex: 0 }));
+  };
+
+  const header = (
+    <div className="flex items-start justify-between gap-4 px-10 pt-6">
+      <div>
+        <h1 className="text-2xl font-bold">{pluralName}</h1>
+        {description && <p className="mt-1 text-sm text-slate-600">{description}</p>}
+      </div>
+      <Button asChild size="sm">
+        <Link href={createHref}>
+          <Plus className="mr-1 h-4 w-4" /> New {singularName.toLowerCase()}
+        </Link>
+      </Button>
+    </div>
+  );
+
   if (result === null) {
     return (
-      <div className="flex justify-center items-center min-h-[300px]">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mx-auto mb-4" />
-          <p className="text-slate-600">Loading data...</p>
+      <div>
+        {header}
+        <div className="mx-10 my-6 space-y-3" aria-busy="true">
+          <output className="sr-only">Loading {pluralName.toLowerCase()}…</output>
+          <Skeleton className="h-9 w-72" />
+          {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: placeholders that never reorder
+            <Skeleton key={index} className="h-10 w-full" />
+          ))}
         </div>
       </div>
     );
   }
 
-  return (
-    <div>
-      <div className="flex items-center justify-between gap-4 px-10 pt-6">
-        <h1 className="text-2xl font-bold">{entity.display.pluralName}</h1>
+  // Nothing at all, or nothing that matches: say which, and offer the way forward.
+  const empty: ReactNode = result.search ? (
+    <EmptyState
+      icon={<SearchX className="h-8 w-8 text-slate-400" aria-hidden />}
+      title={`No ${pluralName.toLowerCase()} match “${result.search}”`}
+      action={
+        <Button variant="outline" size="sm" onClick={clearSearch}>
+          Clear search
+        </Button>
+      }
+    />
+  ) : (
+    <EmptyState
+      title={`No ${pluralName.toLowerCase()} yet`}
+      text={`Create the first ${singularName.toLowerCase()}, or add records through the API or an AI agent.`}
+      action={
         <Button asChild size="sm">
-          <Link href={`/${entityName}/create`}>
-            <Plus className="mr-1 h-4 w-4" /> New {entity.display.singularName.toLowerCase()}
+          <Link href={createHref}>
+            <Plus className="mr-1 h-4 w-4" /> New {singularName.toLowerCase()}
           </Link>
         </Button>
-      </div>
+      }
+    />
+  );
+
+  return (
+    <div>
+      {header}
       <DataTable
         columns={columns}
         data={result.rows}
@@ -180,6 +229,7 @@ function EntityList({ entity }: { entity: IEntity }) {
         onSortingChange={handleSortingChange}
         search={searchBox}
         loading={result.request !== request}
+        empty={empty}
       />
       <DeleteConfirmationDialog
         isOpen={pendingDelete !== null}
@@ -188,6 +238,22 @@ function EntityList({ entity }: { entity: IEntity }) {
         title={`Delete ${deleteLabel}?`}
         description="This action cannot be undone. The item will be permanently deleted from the database."
       />
+    </div>
+  );
+}
+
+function EmptyState({
+  icon,
+  title,
+  text,
+  action,
+}: { icon?: ReactNode; title: string; text?: string; action: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 py-10 text-center">
+      {icon}
+      <p className="text-base font-medium text-slate-900">{title}</p>
+      {text && <p className="max-w-sm text-sm text-slate-600">{text}</p>}
+      <div className="mt-2">{action}</div>
     </div>
   );
 }
