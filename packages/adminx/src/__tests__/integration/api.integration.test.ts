@@ -125,6 +125,24 @@ describe("errors", () => {
     for (const field of ["name", "code", "batch", "stock", "active"]) expect(message).toContain(field);
   });
 
+  it("refuses dates that aren't ISO 8601 before they reach Postgres, and stores ISO ones as sent", async () => {
+    for (const made_on of ["01/02/2024", "2024-02-30", "2024 (junk)"]) {
+      const response = await app.post("/api/widgets", widget({ made_on }));
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe("Invalid input: made_on: Invalid date. Use YYYY-MM-DD, such as 2025-01-31");
+    }
+
+    const created = await app.post(
+      "/api/widgets",
+      widget({ made_on: "2024-01-02", seen_at: "2024-01-02T09:30+05:45" }),
+    );
+    expect(created.status).toBe(201);
+    const row = created.body.responseObject;
+    expect(row.made_on).toBe("2024-01-02");
+    expect(new Date(row.seen_at).toISOString()).toBe("2024-01-02T03:45:00.000Z");
+    expect((await rowsOf(`made_on=2024-01-02&code=${row.code}`)).map((found) => found.id)).toEqual([row.id]);
+  });
+
   it("returns 400 for a malformed id, an empty update and an unknown select value", async () => {
     expect((await app.get("/api/widgets/not-a-uuid")).status).toBe(400);
     const created = (await app.post("/api/widgets", widget())).body.responseObject;

@@ -125,15 +125,15 @@ The admin panel's create form and edit dialog show an input for each field, chos
 | `smallint` | `SMALLINT` | integer from -32,768 to 32,767 | integer | `number` |
 | `integer` | `INTEGER` | integer from -2,147,483,648 to 2,147,483,647 | integer | `number` |
 | `float` | `DOUBLE PRECISION` | number | number | `number` |
-| `date` | `DATE` | date string, such as `2025-01-31` | date string | `date` |
-| `timestamp` | `TIMESTAMP` | date-time string | date-time string | `date` |
-| `timestamptz` | `TIMESTAMPTZ` | date-time string, such as `2025-01-31T09:30:00Z` | date-time string | `date` |
+| `date` | `DATE` | `YYYY-MM-DD`, such as `2025-01-31` | `YYYY-MM-DD` | `date` |
+| `timestamp` | `TIMESTAMP` | ISO 8601 date-time, such as `2025-01-31T09:30:00`, or a date | ISO 8601 date-time or date | `date` |
+| `timestamptz` | `TIMESTAMPTZ` | ISO 8601 date-time, such as `2025-01-31T09:30:00Z`, or a date | ISO 8601 date-time or date | `date` |
 | `jsonb` | `JSONB` | any JSON value | a [multi-select](#multi-select)'s options; otherwise only `null` | `json`, or `multi-select` |
 | `uuid` | `UUID` | UUID string | UUID | `uuid` |
 
 [Filters](api.md#filters) lists the operators each type takes, such as `gte` for numbers and dates and `contains` for text.
 
-Numbers must be JSON numbers, not strings: `{ "price": 120 }`, not `{ "price": "120" }`. Date strings must be parseable by JavaScript's `Date.parse`. A `date` column is returned as `YYYY-MM-DD` text, the same calendar day in every time zone.
+Numbers must be JSON numbers, not strings: `{ "price": 120 }`, not `{ "price": "120" }`. Dates and times must be ISO 8601; [Dates and times](api.md#dates-and-times) lists the forms. A `date` column is returned as `YYYY-MM-DD` text, the same calendar day in every time zone.
 
 `saveOptions.validate` and `saveOptions.transform` get a `jsonb` value as parsed JSON, such as an array, not as text. Postgres doesn't keep the order of an object's keys in `jsonb`.
 

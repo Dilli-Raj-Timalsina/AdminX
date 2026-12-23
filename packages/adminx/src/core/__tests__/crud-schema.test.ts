@@ -2,7 +2,7 @@ import type { IEntity } from "@/entities";
 import { describe, expect, it } from "vitest";
 
 import { assertValidEntities } from "@/entities/utils";
-import { ProductEntity, validProduct } from "../../__tests__/fixtures";
+import { EveryTypeEntity, ProductEntity, validProduct } from "../../__tests__/fixtures";
 import {
   describeField,
   generateCreateSchema,
@@ -431,4 +431,53 @@ describe("describeField", () => {
       describeField({ ...field("sku"), inputOptions: { type: "text", label: "SKU", helpText: "Stock code." } }),
     ).toBe("SKU: Stock code.");
   });
+});
+
+describe("dates and timestamps", () => {
+  const update = generateUpdateSchema(EveryTypeEntity);
+  const filter = generateFilterSchema(EveryTypeEntity);
+  const where = generateWhereSchema(EveryTypeEntity);
+  const DATE = "Invalid date. Use YYYY-MM-DD, such as 2025-01-31";
+  const DATE_TIME =
+    "Invalid date-time. Use ISO 8601, such as 2025-01-31T09:30:00Z, 2025-01-31T09:30:00+05:45 or 2025-01-31";
+
+  it.each(["2024-01-02", "2024-02-29"])("takes the date %s", (value) => {
+    expect(update.parse({ due_on: value })).toEqual({ due_on: value });
+    expect(filter.parse({ due_on: { gte: value } })).toEqual({ due_on: { gte: value } });
+    expect(where.parse({ due_on: value })).toEqual({ due_on: { eq: value } });
+  });
+
+  it.each(["01/02/2024", "24/12/2026", "2024-02-30", "2023-02-29", "2024 (junk)", "pwn 1", "2026", "2024-1-2"])(
+    "refuses the date %s, naming the format, in bodies, filters and MCP filters",
+    (value) => {
+      expect(issues(update.safeParse({ due_on: value }))).toEqual([`due_on: ${DATE}`]);
+      expect(issues(filter.safeParse({ due_on: { gte: value } }))).toEqual([`due_on.gte: ${DATE}`]);
+      expect(issues(where.safeParse({ due_on: value }))).not.toEqual([]);
+    },
+  );
+
+  it.each([
+    "2025-01-31T09:30:00Z",
+    "2025-01-31T09:30:00.123Z",
+    "2025-01-31T09:30:00+05:45",
+    "2025-01-31T09:30:00",
+    "2025-01-31T09:30",
+    "2025-01-31T09:30Z",
+    "2025-01-31T09:30+05:45",
+    "2025-01-31",
+  ])("takes the date-time %s", (value) => {
+    expect(update.parse({ starts_at: value, happened_at: value })).toEqual({ starts_at: value, happened_at: value });
+    expect(filter.parse({ happened_at: { lt: value } })).toEqual({ happened_at: { lt: value } });
+  });
+
+  it.each(["01/02/2024 09:30", "2025-01-31 09:30:00", "2024-02-30T00:00:00Z", "2025-01-31T24:00:00", "2025-01-31T09"])(
+    "refuses the date-time %s, naming the format",
+    (value) => {
+      expect(issues(update.safeParse({ starts_at: value, happened_at: value }))).toEqual([
+        `starts_at: ${DATE_TIME}`,
+        `happened_at: ${DATE_TIME}`,
+      ]);
+      expect(issues(filter.safeParse({ happened_at: { lt: value } }))).toEqual([`happened_at.lt: ${DATE_TIME}`]);
+    },
+  );
 });
