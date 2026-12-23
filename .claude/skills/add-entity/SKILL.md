@@ -91,7 +91,7 @@ When the request is ambiguous, for example about which values a status takes, ch
 2. Make sure AdminX is running on the new code:
    - `curl -sf localhost:8080/health-check` succeeds when it's up. `adminx dev` (and `pnpm dev` in the AdminX repository) restarts on save, so a running dev server has already restarted.
    - Otherwise start it with `npx adminx dev` (in the AdminX repository, `pnpm dev:api`, after `pnpm db:up` if Postgres isn't running). If the project mounts AdminX in its own server, start that the way the project does, and use its port and mount path below.
-   - Its log should list the new table in `Database tables ready: …`. If it warns that the table lacks columns, the table existed before: tell the user, and drop it only with their agreement.
+   - Its log should list the new table in `Database tables ready: …`. If it warns that the table doesn't match its definition, the table existed before. Run `npx adminx migrate --dry-run` (in the AdminX repository, `pnpm db:migrate --dry-run`), show the user what it would change, and run it with `--yes` instead only once they agree.
 3. Exercise the API:
    - `curl -s localhost:8080/api/<table>` returns `"success":true`.
    - `POST` a realistic record and expect 201. `POST` one with a missing required field and expect 400 naming the field.
