@@ -47,6 +47,7 @@
     "pack:adminx": "pnpm --filter adminxjs pack --pack-destination dist",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
+    "db:migrate": "pnpm --filter @adminx/playground run migrate",
     "db:reset": "docker compose down -v && docker compose up -d --wait",
     "prepare": "husky"
   },

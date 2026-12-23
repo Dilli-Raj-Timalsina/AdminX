@@ -10,6 +10,7 @@
     "docs": "adminx generate docs",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
+    "db:migrate": "adminx migrate",
     "db:reset": "docker compose down -v && docker compose up -d --wait"
   },
   "dependencies": {
