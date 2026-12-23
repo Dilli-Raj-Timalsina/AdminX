@@ -110,6 +110,7 @@ src/
     error-handler.ts     the JSON 404 and the JSON error handler
     health.ts            the health check, and its OpenAPI path
     admin-ui.ts          serves the admin panel and its config.json
+    security-headers.ts  the admin panel's Content Security Policy and other security headers
   openapi/
     document.ts          generateOpenApiDocument
     paths.ts             the OpenAPI paths for one entity
@@ -447,6 +448,7 @@ The panel's source is [`packages/admin-ui`](../admin-ui/), a React app built wit
 - **Files:** the build, from `adminUiDir()` in [`assets.ts`](src/assets.ts). Files in `assets/` have a content hash in their names and are cached for a year, and the others for an hour.
 - **Pages:** every other `GET` gets `index.html`, with a `<base href>` for the path it's served at, so the panel's relative links resolve from any page, such as `/admin/books/list`. The panel is built with relative links (Vite's `base: "./"`), so it works under any mount path.
 - **Not built:** without a build, every page is a 503 that says how to build it.
+- **Security headers:** every response, `config.json` and the files included, gets the headers that `adminSecurityHeaders` in [`security-headers.ts`](src/http/security-headers.ts) builds when the config is resolved: a Content Security Policy that allows only the panel's own scripts, styles, images and server, with `frame-ancestors 'none'`, plus `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and others. They replace what the host app set, since the panel knows what it needs. `admin.contentSecurityPolicy` adds sources, or turns the policy off; bad directive names and sources fail at startup. An e2e test opens every page, a select, a menu, both dialogs and a toast under the policy, and fails on any violation the browser reports.
 
 In development, the panel's Vite dev server serves it at http://localhost:3000/admin, adds the same `<base href>`, and proxies `config.json`, `/api`, `/api-docs`, `/mcp` and `/health-check` to the API on port 8080. `ADMINX_API_URL` changes where they go.
 

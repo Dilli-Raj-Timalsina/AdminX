@@ -35,6 +35,7 @@ export default defineConfig({
 | `admin` | on | The admin panel. `false` turns it off. |
 | `admin.path` | `"/admin"` | Where the admin panel is served. |
 | `admin.title` | `"AdminX"` | Shown in the sidebar and the browser tab. |
+| `admin.contentSecurityPolicy` | the panel's own policy | More sources for the panel's [Content Security Policy](#the-admin-panels-security-headers), by directive, such as `{ "img-src": ["https://cdn.example.com"] }`. `false` sends no policy, for an app that sends its own. |
 | `mcp` | on | The [MCP endpoint](mcp.md) for AI agents. `false` turns it off. |
 | `mcp.path` | `"/mcp"` | Where the MCP endpoint is served. |
 | `mcp.allowedHosts` | `MCP_ALLOWED_HOSTS`, or `localhost`, `127.0.0.1` and `[::1]` | Hostnames the endpoint answers to. Add the name your server is reached under. See [MCP security](mcp.md#security). |
@@ -99,6 +100,37 @@ app.listen(3000);
 - **Errors.** Errors inside AdminX's routes get AdminX's JSON error responses. Requests that match none of its routes go on to your app's next handler.
 - **Shutdown.** `await admin.close()` ends the connection pool AdminX opened, if it opened one.
 - **Other properties.** `admin.entities` has the resolved entity definitions, and `admin.openapi` the OpenAPI document.
+
+### The admin panel's security headers
+
+Wherever it's mounted, the admin panel sends its own security headers with every response, replacing any your app set before it:
+
+| Header | Value |
+| --- | --- |
+| `Content-Security-Policy` | `default-src 'self'; base-uri 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'` |
+| `X-Frame-Options` | `DENY`, unless `frame-ancestors` lets other sites frame the panel |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `same-origin` |
+| `Permissions-Policy` | `camera=(), geolocation=(), microphone=(), payment=(), usb=()` |
+| `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` | `same-origin` |
+
+The panel loads only its own files and calls only its own server, so scripts run only from its files, and no other site can frame it and trick someone into clicking its Delete buttons. Styles allow `'unsafe-inline'` because the panel's dialogs and menus add `<style>` elements while they're open.
+
+To load something from another host, add it to the directive with `admin.contentSecurityPolicy`. Sources are added to the panel's own, and a directive the panel doesn't set starts from `'self'`:
+
+```ts
+export default defineConfig({
+  entities: [products],
+  admin: {
+    contentSecurityPolicy: {
+      "img-src": ["https://cdn.example.com"],
+      "frame-ancestors": ["https://intranet.example.com"], // let your own site frame the panel
+    },
+  },
+});
+```
+
+If your app sets a Content Security Policy of its own for the panel, set `contentSecurityPolicy: false`. The other headers are still sent. Directive names and sources are checked when AdminX starts. The API, the docs and the MCP endpoint don't get these headers; the [standalone server](#the-standalone-server) sends Helmet's to everything.
 
 AdminX has no authentication of its own yet ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can reach it can read and change every record, so put your own authentication middleware in front of it before you expose it.
 

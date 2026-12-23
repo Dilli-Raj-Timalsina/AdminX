@@ -39,14 +39,23 @@ export const createAdminRouter = ({
   title,
   entities,
   paths,
+  headers,
 }: {
   adminPath: string;
   title: string;
   entities: IEntity[];
   paths: ServedPaths;
+  /** Security headers for every response, from adminSecurityHeaders. */
+  headers: Record<string, string>;
 }): Router => {
   const router = express.Router();
   const entitiesJson: IEntity[] = JSON.parse(JSON.stringify(entities));
+
+  // Set on every response, the page, its files and config.json, replacing what the app may have set before.
+  router.use((_req, res, next) => {
+    for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+    next();
+  });
 
   // The path AdminX is mounted at, such as "" or "/backoffice".
   const mountPath = (req: Request) =>

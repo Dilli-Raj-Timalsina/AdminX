@@ -27,6 +27,10 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - The designer offers only the inputs that suit a field's DB type, such as Number for an integer, and switches the input when the DB type changes. It offers every DB type, `char`, `smallint` and `timestamptz` included ([#79](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/79)).
 - The designer names the copied code's constant from the singular name's words, such as `BlogPostEntity` for "Blog post", and asks for a singular name that starts with a letter, so the code always compiles ([#75](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/75)).
 
+### Security
+
+- The admin panel sends a Content Security Policy and other security headers with every response, wherever AdminX is mounted: scripts only from the panel's own files, no `eval`, requests only to its own server, no framing by other sites (`frame-ancestors 'none'` and `X-Frame-Options: DENY`), plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and a restrictive `Permissions-Policy`. `admin.contentSecurityPolicy` adds sources to its directives, or `false` turns the policy off for an app that sends its own ([#64](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/64)).
+
 ## [0.4.0] - 2026-12-20
 
 AdminX is now an npm package, [`adminxjs`](https://www.npmjs.com/package/adminxjs). Install it in your project instead of cloning this repository ([#15](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/15)).

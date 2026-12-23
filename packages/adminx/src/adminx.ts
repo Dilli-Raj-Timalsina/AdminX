@@ -136,7 +136,16 @@ export function createHandler(options: ResolvedConfig): AdminxHandler {
     );
   }
   if (paths.admin) {
-    router.use(paths.admin, createAdminRouter({ adminPath: paths.admin, title: options.admin.title, entities, paths }));
+    router.use(
+      paths.admin,
+      createAdminRouter({
+        adminPath: paths.admin,
+        title: options.admin.title,
+        entities,
+        paths,
+        headers: options.admin.headers,
+      }),
+    );
   }
 
   // Errors raised in AdminX's own routes. The app's routes never reach this router's error handler.

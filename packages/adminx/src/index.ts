@@ -16,6 +16,7 @@ export {
   resolveEntity,
 } from "./entities";
 export type { AdminUiConfig, ServedPaths } from "./http/admin-ui";
+export type { ContentSecurityPolicySources } from "./http/security-headers";
 export { type Logger, consoleLogger } from "./logger";
 export { type OpenApiDocument, type OpenApiOptions, generateOpenApiDocument } from "./openapi/document";
 export { type ReferenceOptions, generateReference } from "./openapi/reference";
