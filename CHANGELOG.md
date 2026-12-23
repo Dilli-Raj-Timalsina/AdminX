@@ -11,6 +11,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - `adminxjs/entities` exports `findEntityProblems`, which returns every problem AdminX would refuse to start with, each with its entity, field and property; `identifierProblem`, which says why a name can't be a table or column name; and `COLUMN_INPUT_TYPES`, the inputs that suit each column type.
 
 - Unit and component tests for the admin panel, with Vitest and Testing Library: the form schema and value conversion for every input type, how API errors become field errors, and `FormBuilder`. Run them with `pnpm --filter @adminx/admin-ui test`; `pnpm test` and `pnpm check` run them too ([#66](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/66)).
+- Tests that request data never reaches SQL text: every REST endpoint and MCP tool, on an entity with a column of every type, gets hostile values, column names, operators, sort keys and groups, fixed and generated with fast-check. Each query may hold only AdminX's own SQL and the entity's quoted names, with every value bound as a parameter, and invalid names are refused before any query runs. `pnpm test` runs them without a database ([#65](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/65)).
 
 ### Changed
 

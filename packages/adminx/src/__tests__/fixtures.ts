@@ -1,4 +1,4 @@
-import type { IEntity } from "@/entities";
+import { type IEntity, defineEntity } from "@/entities";
 
 /** An entity that exercises most column types and field options. */
 export const ProductEntity: IEntity = {
@@ -82,3 +82,64 @@ export const validProduct = {
   stock: 3,
   is_active: true,
 };
+
+/**
+ * An entity with a column of every `dbConfig.type`, a select, a multi-select, nullable columns and timestamps, so a
+ * test can reach every filter operator, aggregate function and date bucket on one table.
+ */
+export const EveryTypeEntity = defineEntity({
+  key: "everyTypes",
+  dbConfig: { timestamps: true },
+  fields: [
+    { key: "label", dbConfig: { type: "varchar" }, inputOptions: { required: true }, saveOptions: { trim: true } },
+    { key: "initial", dbConfig: { type: "char", nullable: true } },
+    { key: "notes", dbConfig: { type: "text", nullable: true } },
+    {
+      key: "status",
+      dbConfig: { type: "varchar" },
+      inputOptions: {
+        selectOptions: [
+          { label: "Draft", value: "draft" },
+          { label: "Live", value: "live" },
+        ],
+      },
+    },
+    {
+      key: "tags",
+      dbConfig: { type: "jsonb", nullable: true },
+      inputOptions: {
+        selectOptions: [
+          { label: "New", value: "new" },
+          { label: "Sale", value: "sale" },
+        ],
+      },
+    },
+    { key: "rank", dbConfig: { type: "smallint" } },
+    { key: "quantity", dbConfig: { type: "integer", nullable: true } },
+    { key: "price", dbConfig: { type: "float" } },
+    { key: "isActive", dbConfig: { type: "boolean" } },
+    { key: "dueOn", dbConfig: { type: "date", nullable: true } },
+    { key: "startsAt", dbConfig: { type: "timestamp", nullable: true } },
+    { key: "happenedAt", dbConfig: { type: "timestamptz" } },
+    { key: "details", dbConfig: { type: "jsonb", nullable: true } },
+    { key: "ownerId", dbConfig: { type: "uuid", nullable: true } },
+  ],
+});
+
+/** An entity whose primary key is text that clients choose, so ids from requests reach queries as values. */
+export const CodeEntity = defineEntity({
+  key: "codes",
+  fields: [
+    { key: "id", dbConfig: { type: "varchar" } },
+    { key: "meaning", dbConfig: { type: "text" } },
+  ],
+});
+
+/** An entity with a generated integer primary key and no text column, so it has no `search`. */
+export const CounterEntity = defineEntity({
+  key: "counters",
+  fields: [
+    { key: "id", dbConfig: { type: "integer" } },
+    { key: "hits", dbConfig: { type: "smallint" } },
+  ],
+});

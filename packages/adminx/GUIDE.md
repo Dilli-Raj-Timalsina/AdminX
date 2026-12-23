@@ -535,6 +535,7 @@ const { baseUrl, close } = await listen(app);
 | --- | --- | --- |
 | [`adminx.test.ts`](src/__tests__/adminx.test.ts) | The middleware: mount paths, table sync, 503s and retries, the MCP endpoint's host check and body limit, the docs and `config.json` under a mount path, parts turned off, path clashes, and the standalone server's headers and CORS | Mounts `adminx()` in an Express app, and calls it with `fetch` |
 | [`crud-routes.test.ts`](src/__tests__/crud-routes.test.ts) | The REST routes, validation and `responseObject.errors` | Starts `createTestApp` on a free port, and calls it with `fetch` |
+| [`sql-safety.test.ts`](src/__tests__/sql-safety.test.ts) | That request data never reaches SQL text: every REST endpoint and MCP tool, with hostile values, column names, operators, sort keys and groups, fixed and generated with [fast-check](https://fast-check.dev) | Checks the text of every query the fake database gets: only the SQL `crud-service.ts` writes, the entity's quoted names, and a `$n` for each value. Refused requests must run no query |
 | [`timestamps.test.ts`](src/__tests__/timestamps.test.ts) | `dbConfig.timestamps` and `autoTimestamp`, from definition to SQL | Checks the DDL, schemas and queries |
 | [`crud-service.test.ts`](src/core/__tests__/crud-service.test.ts) | The SQL and parameters for each operation, and error mapping | Calls a `CrudService` and asserts the exact query |
 | [`crud-schema.test.ts`](src/core/__tests__/crud-schema.test.ts) | The schemas for every column type and field option, filters, `where` and `describeField` | Parses sample input |
@@ -549,7 +550,9 @@ const { baseUrl, close } = await listen(app);
 | [`llms-txt.test.ts`](src/openapi/__tests__/llms-txt.test.ts) | `/llms.txt`, including under a mount path | Fetches it from an app, and generates it for a test entity |
 | [`reference.test.ts`](src/openapi/__tests__/reference.test.ts) | The Markdown reference that `adminx generate docs` writes | Generates it for the example entities |
 
-[`fixtures.ts`](src/__tests__/fixtures.ts) defines `ProductEntity`, which uses most column types and options. [`example-entities.ts`](src/__tests__/example-entities.ts) holds copies of the playground's four entities, as `exampleEntities`: keep them in step. Use either in new tests, and add tests when you change SQL, schemas or MCP tools.
+[`fixtures.ts`](src/__tests__/fixtures.ts) defines `ProductEntity`, which uses most column types and options, `EveryTypeEntity`, which has a column of every type, and `CodeEntity` and `CounterEntity`, whose primary keys are text and an integer. [`example-entities.ts`](src/__tests__/example-entities.ts) holds copies of the playground's four entities, as `exampleEntities`: keep them in step. Use either in new tests, and add tests when you change SQL, schemas or MCP tools.
+
+`sql-safety.test.ts` accepts only the words, symbols and string literals that `crud-service.ts` writes today. When you add SQL there, such as a new keyword or function, the suite fails until you add it to the lists at the top of the test file. Add only text that the code writes itself, never anything from a request.
 
 The CLI has no unit tests. The [smoke test](#build-and-publish), which CI runs, covers them against a packed tarball and a real database. More tests against a real Postgres are planned ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)).
 
