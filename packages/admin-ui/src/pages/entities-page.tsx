@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfig } from "@/lib/config";
-import type { IEntity } from "adminxjs/entities";
+import { type IEntity, describeRules, fieldRules } from "adminxjs/entities";
 import { Copy, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
@@ -20,6 +20,7 @@ const fieldFlags = (field: IEntity["fields"][number]) =>
     field.inputOptions.required && "required",
     field.inputOptions.readOnly && "read-only",
     field.inputOptions.hidden && "hidden",
+    ...describeRules(fieldRules(field)),
   ]
     .filter(Boolean)
     .join(", ");
@@ -44,8 +45,8 @@ export default function ManageEntitiesPage() {
         <div>
           <h1 className="text-3xl font-bold">Entity Definitions</h1>
           <p className="text-slate-600 mt-1 max-w-2xl">
-            The entities this API and admin panel are generated from. They are defined in code, in the files your
-            adminx.config.ts imports; editing them here is not supported yet.
+            The entities this API and admin panel are generated from. They are defined in the TypeScript and JSON files
+            that your adminx.config.ts lists; editing them here is not supported yet.
           </p>
         </div>
         <Button asChild>

@@ -1,10 +1,11 @@
+import { INTEGER_RANGES, MAX_LENGTHS } from "adminxjs/entities";
 import type { ControllerRenderProps } from "react-hook-form";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { type EntityField, INTEGER_RANGES, MAX_LENGTHS, takesTime } from "@/lib/entity-form";
+import { type EntityField, takesTime } from "@/lib/entity-form";
 
 /** Select items can't have an empty value, so the choice that clears a nullable select uses this one. */
 const NONE = "__none__";
@@ -104,8 +105,8 @@ export function FieldInput({ field, control, disabled, ...a11y }: FieldInputProp
           type="number"
           inputMode={range ? "numeric" : "decimal"}
           step={range ? 1 : "any"}
-          min={range?.[0]}
-          max={range?.[1]}
+          min={field.saveOptions?.min ?? range?.[0]}
+          max={field.saveOptions?.max ?? range?.[1]}
           value={text}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
@@ -183,6 +184,7 @@ export function FieldInput({ field, control, disabled, ...a11y }: FieldInputProp
           {...a11y}
           ref={ref}
           name={name}
+          inputMode={field.saveOptions?.format}
           maxLength={MAX_LENGTHS[field.dbConfig.type]}
           value={text}
           onChange={(event) => onChange(event.target.value)}

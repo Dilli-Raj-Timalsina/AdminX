@@ -246,6 +246,39 @@ describe("buildFormSchema", () => {
     });
   });
 
+  describe("rules", () => {
+    const field = (type: "varchar" | "float", saveOptions: FieldInit["saveOptions"], nullable = false): FieldInit => ({
+      key: "value",
+      dbConfig: { type, nullable },
+      inputOptions: { label: "Value" },
+      saveOptions,
+    });
+
+    it("limits numbers with min and max", () => {
+      const price = field("float", { min: 0, max: 100 });
+      expect(parsed(parse(price, "0"), "value")).toBe(0);
+      expect(message(parse(price, "-1"))).toBe("Value must be at least 0");
+      expect(message(parse(price, "100.5"))).toBe("Value must be at most 100");
+      expect(message(parse(price, "abc"))).toBe("Enter a number");
+    });
+
+    it("checks text after trimming it, as the API does", () => {
+      const code = field("varchar", { trim: true, minLength: 2, pattern: "^[A-Z]+$", patternMessage: "Use capitals" });
+      expect(parsed(parse(code, "  AB "), "value")).toBe("AB");
+      expect(message(parse(code, " A "))).toBe("Value must be at least 2 characters long");
+      expect(message(parse(code, "ab"))).toBe("Use capitals");
+      expect(message(parse(field("varchar", { format: "email" }), "ada"))).toBe(
+        "Value must be an email address, such as ada@example.com",
+      );
+    });
+
+    it("lets a nullable column stay empty", () => {
+      expect(parsed(parse(field("varchar", { format: "email" }, true), ""), "value")).toBeNull();
+      expect(parsed(parse(field("float", { min: 1 }, true), ""), "value")).toBeNull();
+      expect(message(parse(field("varchar", { format: "email" }), ""))).toMatch(/^Value must be an email address/);
+    });
+  });
+
   describe("checkbox", () => {
     const field: FieldInit = { key: "active", dbConfig: { type: "boolean" } };
 
