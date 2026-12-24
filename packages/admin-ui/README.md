@@ -93,6 +93,7 @@ src/
     admin/form/field-input.tsx     the input for each field type
     admin/datas/data-table.tsx     the table: pages, sorting, the search box and the column menu
     admin/datas/columns.tsx        an entity's columns, and how values are shown
+    admin/datas/table-features.ts  the parts of TanStack Table the tables use, and their types
     ui/                            shadcn/ui components
   lib/
     config.ts                      loads config.json, and useConfig() and useEntity() to read it
@@ -188,7 +189,7 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
 - **Deleting** asks first, in a dialog named after the record's `name` or `title`. Its Delete button sends one request and reads "Deleting…" until the API answers; the buttons are disabled meanwhile, and Escape doesn't close the dialog. It closes once the record is deleted. If the API refuses, an error toast shows and the dialog stays open, so you can try again or cancel.
 - **Reloading:** after an edit or a delete, the reload counter changes, and the page loads again.
 
-[`DataTable`](src/components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) in manual mode. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
+[`DataTable`](src/components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) 9 in manual mode. [`table-features.ts`](src/components/admin/datas/table-features.ts) registers the features it uses: pages, sorting and hiding columns. Register another there before you use its options or methods. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
 
 - page sizes of 10, 25, 50 and 100, and a count such as "1–25 of 120"
 - sorting by up to five columns; shift-click adds a column to the sort

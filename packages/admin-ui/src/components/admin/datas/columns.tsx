@@ -1,9 +1,9 @@
 import { EditDialog } from "@/components/edit-dialog";
 import { Button } from "@/components/ui/button";
 import { type EntityField, takesTime } from "@/lib/entity-form";
-import type { ColumnDef } from "@tanstack/react-table";
 import { type IEntity, isSortable } from "adminxjs/entities";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import type { EntityColumn } from "./table-features";
 
 type RowActions = {
   /** Called after a row was saved in the edit dialog, so the page can refetch. */
@@ -41,8 +41,8 @@ const formatValue = (field: EntityField, value: unknown) => {
   return String(value);
 };
 
-export function generateColumns(entity: IEntity, { onUpdated, onDelete }: RowActions): ColumnDef<any>[] {
-  const columns: ColumnDef<any>[] = entity.fields.map((field) => ({
+export function generateColumns(entity: IEntity, { onUpdated, onDelete }: RowActions): EntityColumn[] {
+  const columns: EntityColumn[] = entity.fields.map((field) => ({
     accessorKey: field.dbConfig.columnName,
     // The API sorts, so only offer what it accepts: every column but jsonb.
     enableSorting: isSortable(field),
