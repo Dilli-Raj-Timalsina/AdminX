@@ -1,9 +1,26 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render as renderAlone, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { defineEntity } from "adminxjs/entities";
-import { describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FormBuilder } from "@/components/admin/form/form-builder";
+import { type AdminConfig, ConfigContext } from "@/lib/config";
+
+const api = vi.hoisted(() => ({ getAllEntities: vi.fn(), getEntity: vi.fn() }));
+vi.mock("@/lib/api", () => api);
+
+const people = defineEntity({ key: "people", fields: [{ key: "name", dbConfig: { type: "varchar" } }] });
+const rooms = defineEntity({
+  key: "rooms",
+  fields: [
+    { key: "id", dbConfig: { type: "integer" } },
+    { key: "name", dbConfig: { type: "varchar" } },
+  ],
+});
+const config = { entities: [people, rooms] } as unknown as AdminConfig;
+const render = (form: ReactElement) =>
+  renderAlone(<ConfigContext.Provider value={config}>{form}</ConfigContext.Provider>);
 
 const entity = defineEntity({
   key: "gadgets",
@@ -153,6 +170,69 @@ describe("FormBuilder", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByText("Name is taken")).toBeInTheDocument();
+  });
+
+  describe("with fields that refer to other records", () => {
+    const visits = defineEntity({
+      key: "visits",
+      fields: [
+        { key: "personId", dbConfig: { type: "uuid", references: "people" } },
+        { key: "roomId", dbConfig: { type: "integer", references: "rooms", nullable: true } },
+        // Someone who'd rather type the id.
+        {
+          key: "guideId",
+          dbConfig: { type: "uuid", references: "people", nullable: true },
+          inputOptions: { type: "uuid" },
+        },
+      ],
+    });
+    const records: Record<string, object[]> = {
+      people: [{ id: "p1", name: "Ada" }],
+      rooms: [{ id: 7, name: "Attic" }],
+    };
+    const choose = async (label: string, name: string) => {
+      await userEvent.click(screen.getByRole("combobox", { name: label }));
+      await userEvent.click(await screen.findByRole("option", { name }));
+      await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+    };
+    beforeEach(() => {
+      api.getAllEntities.mockImplementation(async (table: string) => ({
+        status: 200,
+        data: { responseObject: { rows: records[table], total: 1 } },
+      }));
+    });
+
+    it("chooses them by name, and sends their ids as the API takes them", async () => {
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      render(<FormBuilder entity={visits} onSubmit={onSubmit} />);
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Person is required")).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Person" })).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByRole("textbox", { name: "Guide" })).toHaveValue("");
+
+      await choose("Person", "Ada");
+      await choose("Room", "Attic");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ person_id: "p1", room_id: 7, guide_id: null }));
+    });
+
+    it("edits: shows the names that came with the record, and sends only a new choice", async () => {
+      const onSubmit = vi
+        .fn()
+        .mockResolvedValue({ status: 409, error: "Conflict", fieldErrors: { room_id: "No room has the id 7" } });
+      const visit = { id: "v1", person_id: "p1", person: records.people[0], room_id: 3, room: { id: 3, name: "Hall" } };
+      render(<FormBuilder entity={visits} mode="edit" initialData={visit} onSubmit={onSubmit} />);
+      expect(screen.getByRole("combobox", { name: "Person" })).toHaveTextContent("Ada");
+      expect(screen.getByRole("combobox", { name: "Room" })).toHaveTextContent("Hall");
+      expect(api.getEntity).not.toHaveBeenCalled();
+
+      await choose("Room", "Attic");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ room_id: 7 }));
+      // Someone deleted the room in the meantime.
+      expect(await screen.findByText("No room has the id 7")).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Room" })).toHaveFocus();
+    });
   });
 
   it("edits: sends only what changed, and calls onUnchanged when nothing did", async () => {

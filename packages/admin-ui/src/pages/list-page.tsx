@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type ListParams, getAllEntities } from "@/lib/api";
 import { deleteEntity } from "@/lib/api";
-import { useEntity } from "@/lib/config";
+import { useConfig, useEntity } from "@/lib/config";
+import { type Row, idOf, nameOf } from "@/lib/records";
 import type { OnChangeFn, PaginationState, SortingState } from "@tanstack/react-table";
-import { type IEntity, isSearchable } from "adminxjs/entities";
+import { type IEntity, describeDeletion, namedReferencesOf, referencesOf, searchesOf } from "adminxjs/entities";
 import { Plus, SearchX } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -17,7 +18,6 @@ const DEFAULT_PAGE_SIZE = 25;
 /** How long typing must pause before the search runs. */
 const SEARCH_DELAY_MS = 300;
 
-type Row = Record<string, any>;
 /** A page of rows, the request it answers, and the search it ran. */
 type Result = { request: string; rows: Row[]; total: number; search: string };
 
@@ -37,6 +37,7 @@ export default function ListPage() {
 
 function EntityList({ entity }: { entity: IEntity }) {
   const entityName = entity.dbConfig.tableName;
+  const { entities } = useConfig();
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: DEFAULT_PAGE_SIZE,
@@ -51,10 +52,13 @@ function EntityList({ entity }: { entity: IEntity }) {
   // Kept after the dialog closes so the title doesn't change during its closing animation.
   const [deleteLabel, setDeleteLabel] = useState("this item");
 
-  const requestDelete = useCallback((row: Row) => {
-    setDeleteLabel(row.name || row.title || "this item");
-    setPendingDelete(row);
-  }, []);
+  const requestDelete = useCallback(
+    (row: Row) => {
+      setDeleteLabel(nameOf(entity, row));
+      setPendingDelete(row);
+    },
+    [entity],
+  );
 
   // Bumped after an edit or delete to load the rows again.
   const [reloadCount, setReloadCount] = useState(0);
@@ -76,17 +80,22 @@ function EntityList({ entity }: { entity: IEntity }) {
     return () => clearTimeout(timer);
   }, [searchText, search]);
 
-  const params = useMemo<ListParams>(
-    () => ({
+  const params = useMemo<ListParams>(() => {
+    // A column that refers to a record shows its name, so it's sorted by that name too.
+    const named = namedReferencesOf(entity, entities);
+    const sortName = (column: string) =>
+      named.find(({ field }) => field.dbConfig.columnName === column)?.name ?? column;
+    const include = referencesOf(entity, entities).map(({ name }) => name);
+    return {
       page: pagination.pageIndex + 1,
       pageSize: pagination.pageSize,
       ...(sorting.length > 0 && {
-        sort: sorting.map(({ id, desc }) => `${desc ? "-" : ""}${id}`).join(","),
+        sort: sorting.map(({ id, desc }) => `${desc ? "-" : ""}${sortName(id)}`).join(","),
       }),
       ...(search && { search }),
-    }),
-    [pagination, sorting, search],
-  );
+      ...(include.length > 0 && { include: include.join(",") }),
+    };
+  }, [entity, entities, pagination, sorting, search]);
   // Identifies the request for the rows to show, so the table can tell when the rows on screen are out of date.
   const request = JSON.stringify([params, reloadCount]);
   const [result, setResult] = useState<Result | null>(null);
@@ -121,7 +130,7 @@ function EntityList({ entity }: { entity: IEntity }) {
   /** Deletes the confirmed row. The dialog closes when this resolves to true, and stays open on an error. */
   const handleConfirmDelete = async () => {
     if (!pendingDelete) return false;
-    const res = await deleteEntity(pendingDelete.id, entityName);
+    const res = await deleteEntity(idOf(entity, pendingDelete), entityName);
     if (res.error) {
       toast.error(res.error, {
         position: "bottom-right",
@@ -139,17 +148,17 @@ function EntityList({ entity }: { entity: IEntity }) {
   };
 
   const columns = useMemo(
-    () => generateColumns(entity, { onUpdated: reload, onDelete: requestDelete }),
-    [entity, reload, requestDelete],
+    () => generateColumns(entity, entities, { onUpdated: reload, onDelete: requestDelete }),
+    [entity, entities, reload, requestDelete],
   );
 
-  const searchFields = entity.fields.filter(isSearchable);
-  const searchBox: SearchBox | undefined = searchFields.length
+  const searches = searchesOf(entity, entities);
+  const searchBox: SearchBox | undefined = searches.length
     ? {
         value: searchText,
         onChange: setSearchText,
         placeholder: `Search ${entity.display.pluralName.toLowerCase()}…`,
-        hint: `Finds text in ${searchFields.map((field) => field.inputOptions.label).join(", ")}`,
+        hint: `Finds text in ${searches.map(({ field }) => field.inputOptions.label).join(", ")}`,
       }
     : undefined;
 
@@ -236,7 +245,7 @@ function EntityList({ entity }: { entity: IEntity }) {
         onClose={() => setPendingDelete(null)}
         onConfirm={handleConfirmDelete}
         title={`Delete ${deleteLabel}?`}
-        description="This action cannot be undone. The item will be permanently deleted from the database."
+        description={["This can't be undone.", ...describeDeletion(entity, entities)].join(" ")}
       />
     </div>
   );

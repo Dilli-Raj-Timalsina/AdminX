@@ -1,47 +1,31 @@
 import { EditDialog } from "@/components/edit-dialog";
 import { Button } from "@/components/ui/button";
-import { type EntityField, takesTime } from "@/lib/entity-form";
+import type { EntityField } from "@/lib/entity-form";
+import { formatValue } from "@/lib/format-value";
+import { type Row, labelOf } from "@/lib/records";
 import type { ColumnDef } from "@tanstack/react-table";
-import { type IEntity, isSortable } from "adminxjs/entities";
+import { type IEntity, type Reference, isSortable, referencesOf } from "adminxjs/entities";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 
 type RowActions = {
   /** Called after a row was saved in the edit dialog, so the page can refetch. */
   onUpdated: () => void;
   /** Called when the user asks to delete a row; the page owns the confirmation dialog. */
-  onDelete: (row: Record<string, any>) => void;
+  onDelete: (row: Row) => void;
 };
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
-const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-/** A date in the reader's locale. A date-only value is a calendar day, so it's read and shown in UTC. */
-const formatDate = (field: EntityField, value: string) => {
-  const dateOnly = !takesTime(field) && DATE_ONLY.test(value);
-  const date = new Date(dateOnly ? `${value}T00:00:00Z` : value);
-  if (Number.isNaN(date.getTime())) return value;
-  return dateOnly ? dateFormat.format(date) : dateTimeFormat.format(date);
+/** A cell's text. A column that refers to a record shows its name, or the id when the record wasn't read with the row. */
+const cellText = (field: EntityField, row: Row, reference?: Reference) => {
+  const record = reference && row[reference.name];
+  return record ? labelOf(reference.target, record) : formatValue(field, row[field.dbConfig.columnName]);
 };
 
-/** An option's label, or the stored value if no option has it. */
-const optionLabel = (field: EntityField, value: unknown) =>
-  field.inputOptions.selectOptions?.find((option) => option.value === value)?.label ?? String(value);
-
-const formatValue = (field: EntityField, value: unknown) => {
-  if (value === null || value === undefined) return "";
-  const { type } = field.inputOptions;
-  if (type === "multi-select" && Array.isArray(value)) {
-    return value.map((choice) => optionLabel(field, choice)).join(", ");
-  }
-  if (type === "select") return optionLabel(field, value);
-  if (type === "date" && typeof value === "string") return formatDate(field, value);
-  if (typeof value === "boolean") return value ? "true" : "false";
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
-};
-
-export function generateColumns(entity: IEntity, { onUpdated, onDelete }: RowActions): ColumnDef<any>[] {
+export function generateColumns(
+  entity: IEntity,
+  entities: readonly IEntity[],
+  { onUpdated, onDelete }: RowActions,
+): ColumnDef<any>[] {
+  const references = referencesOf(entity, entities);
   const columns: ColumnDef<any>[] = entity.fields.map((field) => ({
     accessorKey: field.dbConfig.columnName,
     // The API sorts, so only offer what it accepts: every column but jsonb.
@@ -67,7 +51,8 @@ export function generateColumns(entity: IEntity, { onUpdated, onDelete }: RowAct
     },
     cell: ({ row }) => {
       // displayOptions.format is a function, so it stays on the server and isn't applied here.
-      return <div className="text-left">{formatValue(field, row.original[field.dbConfig.columnName])}</div>;
+      const reference = references.find((candidate) => candidate.field === field);
+      return <div className="text-left">{cellText(field, row.original, reference)}</div>;
     },
   }));
 

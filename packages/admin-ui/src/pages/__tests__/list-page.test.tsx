@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { defineEntity } from "adminxjs/entities";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,11 +17,28 @@ const gadgets = defineEntity({
   fields: [{ key: "name", dbConfig: { type: "varchar" }, inputOptions: { label: "Name" } }],
 });
 
+const makers = defineEntity({ key: "makers", fields: [{ key: "name", dbConfig: { type: "varchar" } }] });
+const counters = defineEntity({ key: "counters", fields: [{ key: "hits", dbConfig: { type: "integer" } }] });
+/** Refers to a maker and to a counter, which has no name, and its id is in a column with another name. */
+const parts = defineEntity({
+  key: "parts",
+  fields: [
+    { key: "id", dbConfig: { type: "varchar", columnName: "code" } },
+    { key: "size", dbConfig: { type: "integer" } },
+    { key: "makerId", dbConfig: { type: "uuid", references: "makers", nullable: true } },
+    { key: "counterId", dbConfig: { type: "uuid", references: "counters", nullable: true } },
+  ],
+});
+const uses = defineEntity({
+  key: "uses",
+  fields: [{ key: "part", dbConfig: { type: "varchar", references: "parts", onDelete: "cascade" } }],
+});
+
 const config: AdminConfig = {
   title: "AdminX",
   version: "0.0.0-test",
   paths: { api: "/api", admin: "/admin", docs: null, mcp: null, health: null, llmsTxt: null },
-  entities: [gadgets],
+  entities: [gadgets, makers, counters, parts, uses],
 };
 
 /** A page of rows, as the list endpoint answers. */
@@ -30,10 +47,10 @@ const page = (rows: Array<Record<string, unknown>>, total = rows.length) => ({
   status: 200,
 });
 
-const renderList = () =>
+const renderList = (table = "gadgets") =>
   render(
     <ConfigContext.Provider value={config}>
-      <Router hook={memoryLocation({ path: "/gadgets/list" }).hook}>
+      <Router hook={memoryLocation({ path: `/${table}/list` }).hook}>
         <Route path="/:table/list" component={ListPage} />
       </Router>
     </ConfigContext.Provider>,
@@ -94,5 +111,43 @@ describe("the list page", () => {
     expect(await screen.findByRole("cell", { name: "Sprocket" })).toBeInTheDocument();
     expect(screen.getByRole("searchbox")).toHaveValue("");
     await waitFor(() => expect(api.getAllEntities).toHaveBeenLastCalledWith("gadgets", { page: 1, pageSize: 25 }));
+  });
+
+  describe("of an entity that refers to others", () => {
+    const rows = [
+      { code: "P-1", size: 3, maker_id: "m1", maker: { id: "m1", name: "Acme" }, counter_id: null, counter: null },
+      { code: "P-2", size: 4, maker_id: "gone", maker: null, counter_id: "c1", counter: { id: "c1", hits: 5 } },
+    ];
+    const lastParams = () => api.getAllEntities.mock.lastCall?.[1];
+
+    it("shows their names, and sorts by them where they have one", async () => {
+      api.getAllEntities.mockResolvedValue(page(rows));
+      renderList("parts");
+      expect(await screen.findByRole("cell", { name: "Acme" })).toBeInTheDocument();
+      expect(screen.queryByRole("cell", { name: "m1" })).not.toBeInTheDocument();
+      // An id that no record has, and a record without a name, which its values stand for.
+      expect(screen.getByRole("cell", { name: "gone" })).toBeInTheDocument();
+      expect(screen.getByRole("cell", { name: "5" })).toBeInTheDocument();
+      expect(lastParams()).toEqual({ page: 1, pageSize: 25, include: "maker,counter" });
+
+      await userEvent.click(screen.getByRole("button", { name: "Maker" }));
+      await waitFor(() => expect(lastParams()).toMatchObject({ sort: "maker" }));
+      expect(screen.getByRole("columnheader", { name: "Maker" })).toHaveAttribute("aria-sort", "ascending");
+      await userEvent.click(screen.getByRole("button", { name: "Counter" }));
+      await waitFor(() => expect(lastParams()).toMatchObject({ sort: "counter_id" }));
+      // It has no text itself, and is found by its maker.
+      expect(screen.getByRole("searchbox")).toHaveAttribute("title", "Finds text in ID, Maker");
+    });
+
+    it("says what deleting one does to the records that refer to it, and deletes it by its id", async () => {
+      api.getAllEntities.mockResolvedValue(page(rows));
+      api.deleteEntity.mockResolvedValue({ status: 200, data: {} });
+      renderList("parts");
+      await userEvent.click((await screen.findAllByRole("button", { name: "Delete" }))[1]);
+      const dialog = screen.getByRole("alertdialog", { name: "Delete this part?" });
+      expect(dialog).toHaveTextContent("This can't be undone. The uses that belong to it are deleted too.");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+      await waitFor(() => expect(api.deleteEntity).toHaveBeenCalledWith("P-2", "parts"));
+    });
   });
 });

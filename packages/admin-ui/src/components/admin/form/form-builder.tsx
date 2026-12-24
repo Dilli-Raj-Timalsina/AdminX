@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import type { IEntity } from "adminxjs/entities";
+import { type IEntity, referencesOf } from "adminxjs/entities";
 import { useMemo } from "react";
 import { useForm, useFormState } from "react-hook-form";
 
@@ -7,13 +7,16 @@ import { FieldInput } from "@/components/admin/form/field-input";
 import { Button } from "@/components/ui/button";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import type { ActionResult } from "@/lib/api";
+import { useConfig } from "@/lib/config";
 import { type FormMode, buildFormSchema, initialFormValues, isEditable, isShownInForm } from "@/lib/entity-form";
+import type { Row } from "@/lib/records";
 
 type FormBuilderProps = {
   entity: IEntity;
   /** "edit" starts from `initialData`, shows read-only fields too, and submits only the fields that changed. */
   mode?: FormMode;
-  initialData?: Record<string, unknown>;
+  /** The record to edit. With the records it refers to in it, their names show at once. */
+  initialData?: Row;
   /**
    * Saves the values, already converted to what the API takes. Return the API call's result, so that the API's
    * messages about particular fields, such as a `saveOptions.validate` error, appear on those fields.
@@ -33,6 +36,8 @@ export function FormBuilder({
   onUnchanged,
   submitLabel = "Save",
 }: FormBuilderProps) {
+  const { entities } = useConfig();
+  const references = useMemo(() => referencesOf(entity, entities), [entity, entities]);
   const schema = useMemo(() => buildFormSchema(entity), [entity]);
   const defaults = useMemo(() => initialFormValues(entity, mode, initialData), [entity, mode, initialData]);
   const form = useForm<Record<string, any>>({
@@ -67,6 +72,7 @@ export function FormBuilder({
           .filter((entityField) => isShownInForm(entityField, mode))
           .map((entityField) => {
             const { label, helpText, type } = entityField.inputOptions;
+            const reference = references.find(({ field }) => field === entityField);
             return (
               <FormField
                 key={entityField.dbConfig.columnName}
@@ -75,7 +81,13 @@ export function FormBuilder({
                 render={({ field }) => {
                   const input = (
                     <FormControl>
-                      <FieldInput field={entityField} control={field} disabled={!isEditable(entityField)} />
+                      <FieldInput
+                        field={entityField}
+                        control={field}
+                        reference={reference}
+                        record={reference && initialData?.[reference.name]}
+                        disabled={!isEditable(entityField)}
+                      />
                     </FormControl>
                   );
                   return (

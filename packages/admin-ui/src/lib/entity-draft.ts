@@ -4,6 +4,7 @@ import {
   type IDbColumnType,
   type IEntity,
   type IEntityField,
+  type OnDelete,
   findEntityProblems,
 } from "adminxjs/entities";
 
@@ -40,16 +41,52 @@ export const INPUT_TYPE_LABELS: Record<InputType, string> = {
   uuid: "UUID",
 };
 
-const takesOptions = (type: InputType) => type === "select" || type === "multi-select";
+/** What happens to a record when the one that a field refers to is deleted, as the designer's menu says it. */
+export const ON_DELETE_LABELS: Record<OnDelete, string> = {
+  restrict: "Keep it: it can't be deleted while this refers to it",
+  cascade: "Delete this record too",
+  "set-null": "Keep this record, and empty this field",
+};
+
+/** Stands for the draft's own key in a field that refers to the same entity, because the key can still change. */
+export const THIS_ENTITY = "(this entity)";
+
+/** Whether the field's choices are the ones in its `selectOptions`. With a reference, they're records. */
+const takesOptions = ({ dbConfig, inputOptions: { type } }: DraftField) =>
+  !dbConfig.references && (type === "select" || type === "multi-select");
+
+const idTypeOf = ({ fields = [] }: EntityDraft): IDbColumnType =>
+  fields.find(({ key }) => key === "id")?.dbConfig.type ?? "uuid";
+
+/** The field as one that refers to an entity: its column holds that entity's ids, and its input picks a record. */
+export const referTo = (field: DraftField, key: string, target: EntityDraft): DraftField => ({
+  ...field,
+  // An index is what AdminX adds by default, so the designer's checkbox says so.
+  dbConfig: { ...field.dbConfig, type: idTypeOf(target), references: key, indexed: true },
+  inputOptions: { ...field.inputOptions, type: "select" },
+});
+
+/** The field as one that holds a value of its own again. */
+export const referToNothing = (field: DraftField): DraftField => {
+  const { references, onDelete, ...dbConfig } = field.dbConfig;
+  return { ...field, dbConfig, inputOptions: { ...field.inputOptions, type: COLUMN_INPUT_TYPES[dbConfig.type][0] } };
+};
+
+/** The inputs that can edit the field's column. One that refers to an entity can have a record picker, a select. */
+export const inputTypesFor = ({ dbConfig }: DraftField): InputType[] => [
+  ...new Set<InputType>([...(dbConfig.references ? (["select"] as const) : []), ...COLUMN_INPUT_TYPES[dbConfig.type]]),
+];
 
 /**
  * The input a field gets when its column type changes: its current one if the new type takes it, then a select or
  * multi-select if the field has options and the type offers one, then the type's default.
  */
 export const inputTypeFor = (field: DraftField, type: IDbColumnType): InputType => {
-  const allowed = COLUMN_INPUT_TYPES[type];
+  const allowed = inputTypesFor({ ...field, dbConfig: { ...field.dbConfig, type } });
   if (allowed.includes(field.inputOptions.type)) return field.inputOptions.type;
-  if (field.inputOptions.selectOptions?.length) return allowed.find(takesOptions) ?? allowed[0];
+  if (field.inputOptions.selectOptions?.length) {
+    return allowed.find((input) => input === "select" || input === "multi-select") ?? allowed[0];
+  }
   return allowed[0];
 };
 
@@ -62,13 +99,19 @@ export const exportName = (singularName: string) => {
   return `${words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")}Entity`;
 };
 
-/** The draft as the copied code has it: options only on the inputs that use them. */
+/** The draft as the copied code has it: options only on the inputs that use them, and the entity's key in full. */
 export const cleanDraft = (entity: EntityDraft): EntityDraft => ({
   ...entity,
   fields: entity.fields?.map((field) => {
-    if (takesOptions(field.inputOptions.type) || !("selectOptions" in field.inputOptions)) return field;
     const { selectOptions, ...inputOptions } = field.inputOptions;
-    return { ...field, inputOptions } as DraftField;
+    return {
+      ...field,
+      dbConfig: {
+        ...field.dbConfig,
+        ...(field.dbConfig.references === THIS_ENTITY && { references: entity.key ?? "" }),
+      },
+      inputOptions: { ...inputOptions, ...(takesOptions(field) && { selectOptions }) },
+    } as DraftField;
   }),
 });
 
@@ -86,20 +129,19 @@ const INPUT_IDS: Record<string, string> = {
   "display.pluralName": "pluralName",
   "fields.key": "key",
   "fields.dbConfig.columnName": "columnName",
+  "fields.dbConfig.references": "references",
+  "fields.dbConfig.onDelete": "onDelete",
   "fields.dbConfig.type": "type",
   "fields.inputOptions.type": "inputType",
   "fields.inputOptions.label": "label",
   "fields.inputOptions.selectOptions": "selectOptions",
-  "relations.key": "key",
-  "relations.targetEntityKey": "targetEntityKey",
-  "relations.targetFieldKey": "targetFieldKey",
 };
 
 const inputIdOf = (path: EntityProblem["path"]): string | undefined => {
-  const [list, index] = path;
+  const [, index] = path;
   const names = path.filter((part) => typeof part === "string");
   const id = INPUT_IDS[names.slice(0, 3).join(".")];
-  return id && typeof index === "number" ? `${list === "fields" ? "field" : "relation"}-${index}-${id}` : id;
+  return id && typeof index === "number" ? `field-${index}-${id}` : id;
 };
 
 /** A problem as a sentence under an input, with the numbers that fields and options have on the page. */
@@ -113,10 +155,11 @@ const toSentence = (message: string) => {
 
 /**
  * What's wrong with a draft: messages by the id of the input to fix ("key", "field-0-columnName", ...), and `general`
- * for the rest. The draft gets the same checks AdminX runs when it starts, so code that passes here is code AdminX
- * accepts. The designer adds a rule for the constant's name, and its own words for options that aren't filled in yet.
+ * for the rest. The draft gets the same checks AdminX runs when it starts, together with the entities that are there
+ * already, so code that passes here is code AdminX accepts. The designer adds a rule for the constant's name, and its
+ * own words for options that aren't filled in yet.
  */
-export const checkDraft = (entity: EntityDraft) => {
+export const checkDraft = (entity: EntityDraft, entities: readonly IEntity[] = []) => {
   const errors: Record<string, string> = {};
   const general: string[] = [];
   const add = (id: string, message: string) => {
@@ -130,16 +173,19 @@ export const checkDraft = (entity: EntityDraft) => {
       "Start the singular name with a letter: it also names the code's constant, such as BlogPostEntity",
     );
   }
-  entity.fields?.forEach(({ inputOptions }, index) => {
-    if (!takesOptions(inputOptions.type)) return;
-    const options = inputOptions.selectOptions ?? [];
+  entity.fields?.forEach((field, index) => {
+    if (!takesOptions(field)) return;
+    const options = field.inputOptions.selectOptions ?? [];
     if (!options.length) add(`field-${index}-selectOptions`, "Add at least one option");
     else if (options.some((option) => !option.label || !option.value)) {
       add(`field-${index}-selectOptions`, "Every option needs a label and a value");
     }
   });
 
-  for (const { path, message, where } of findEntityProblems([cleanDraft(entity)])) {
+  // Last, so that a key or a table that's taken is the draft's problem, and not that of the entity that has it.
+  const names = entities.map(({ display }) => `the entity ${display.pluralName}`);
+  const problems = findEntityProblems([...entities, cleanDraft(entity)], names);
+  for (const { path, message, where } of problems.filter((problem) => problem.entity === entities.length)) {
     const id = inputIdOf(path);
     if (id) add(id, toSentence(message));
     else general.push(`${where}: ${message}`);
