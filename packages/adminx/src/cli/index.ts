@@ -215,11 +215,6 @@ const check = async (cwd: string, values: Values) => {
   ] as const) {
     console.log(`  ${label.padEnd(16)} ${path ?? dim("off")}`);
   }
-  const related = resolved.entities.filter((entity) => entity.relations.length > 0);
-  if (related.length) {
-    const names = related.map((entity) => entity.display.pluralName).join(", ");
-    console.log(dim(`\n  Relations aren't implemented yet, so AdminX ignores the ones of ${names}.`));
-  }
 };
 
 const main = async () => {

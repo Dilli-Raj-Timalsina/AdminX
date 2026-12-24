@@ -1,7 +1,8 @@
 import { DATE_TIME_TYPES, INTEGER_RANGES, MAX_LENGTHS, NUMBER_TYPES, TEXT_TYPES } from "./columns";
+import { withoutId } from "./references";
 import { COLUMN_INPUT_TYPES, resolveField, timestampFields, toSnakeCase } from "./resolve";
 import { compilePattern } from "./rules";
-import { type Path, checkShape, closest, identifierProblem, listOr, startsWith } from "./shape";
+import { type Path, type Shape, checkShape, closest, identifierProblem, listOr, startsWith } from "./shape";
 import type { FieldDefinition, IDbColumnType, IEntity } from "./types";
 import { withArticle } from "./utils";
 
@@ -96,9 +97,13 @@ const INPUT_SENDS: Record<InputType, string> = {
 const ID_TYPES: readonly IDbColumnType[] = ["uuid", "integer", "smallint", "varchar", "text", "char"];
 
 const checkOptions = (field: FieldDefinition, input: InputType, report: Report) => {
-  const { type } = field.dbConfig;
+  const { type, references } = field.dbConfig;
   const options = field.inputOptions?.selectOptions ?? [];
   const at: Path = ["inputOptions", "selectOptions"];
+  if (references !== undefined) {
+    if (options.length) report(at, `do nothing with references: the choices are the records of "${references}"`);
+    return;
+  }
   if (input !== "select" && input !== "multi-select") {
     if (!options.length) return;
     const typeAllowsThem = COLUMN_INPUT_TYPES[type].some((other) => other === "select" || other === "multi-select");
@@ -172,9 +177,33 @@ const checkRules = (field: FieldDefinition, report: Report) => {
   }
 };
 
+/** What's wrong with how a field refers to another entity, whatever that entity is. */
+const checkReference = (field: FieldDefinition, report: Report) => {
+  const { type, references, onDelete, nullable } = field.dbConfig;
+  if (references === undefined) {
+    if (onDelete)
+      report(["dbConfig", "onDelete"], "does nothing without references, the entity that the field refers to");
+    return;
+  }
+  if (field.key === "id") {
+    report(
+      ["dbConfig", "references"],
+      'the id is this record\'s own. Refer to another one in another field, such as "userId".',
+    );
+  } else if (!ID_TYPES.includes(type)) {
+    report(
+      ["dbConfig", "type"],
+      `a field with references holds the id of a record, which can be ${listOr(ID_TYPES)}, not ${type}`,
+    );
+  }
+  if (onDelete === "set-null" && !nullable) {
+    report(["dbConfig", "onDelete"], "set-null empties the column, so it needs nullable set to true");
+  }
+};
+
 /** What's wrong with a well-formed field on its own. */
 const checkField = (field: FieldDefinition, report: Report) => {
-  const { type, autoTimestamp } = field.dbConfig;
+  const { type, autoTimestamp, references } = field.dbConfig;
   if (field.key === "id" && !ID_TYPES.includes(type)) {
     report(["dbConfig", "type"], `the id is the primary key, and can be ${listOr(ID_TYPES)}, not ${type}`);
   }
@@ -185,15 +214,21 @@ const checkField = (field: FieldDefinition, report: Report) => {
     );
   }
 
+  checkReference(field, report);
+
+  const isReference = references !== undefined;
   const { type: input, readOnly, hidden } = resolveField(field).inputOptions;
   const [takes, sends] = [COLUMN_TAKES[type], INPUT_SENDS[input]];
   // An input nobody can change sends nothing. A multi-select also decides what the API takes, so it always matters.
   const isUsed = (!readOnly && !hidden) || input === "multi-select";
-  if (isUsed && takes !== sends && takes !== "any JSON" && sends !== "any JSON") {
-    const jsonb = input === "multi-select" ? ", or make the column jsonb" : "";
+  // The choices of a select with references are records, and it sends the id of one, whatever type that has.
+  const isRecordPicker = isReference && input === "select";
+  if (isUsed && !isRecordPicker && takes !== sends && takes !== "any JSON" && sends !== "any JSON") {
+    const jsonb = input === "multi-select" && !isReference ? ", or make the column jsonb" : "";
+    const inputs = [...new Set([...(isReference ? ["select"] : []), ...COLUMN_INPUT_TYPES[type]])];
     report(
       ["inputOptions", "type"],
-      `${withArticle(input)} input sends ${sends}, and ${withArticle(type)} column takes ${takes}. Use ${listOr(COLUMN_INPUT_TYPES[type])}${jsonb}.`,
+      `${withArticle(input)} input sends ${sends}, and ${withArticle(type)} column takes ${takes}. Use ${listOr(inputs)}${jsonb}.`,
     );
   } else {
     checkOptions(field, input, report);
@@ -201,7 +236,33 @@ const checkField = (field: FieldDefinition, report: Report) => {
   checkRules(field, report);
 };
 
-/** What's wrong between the parts of one entity: repeated keys and columns, and indexes on fields it doesn't have. */
+/**
+ * What to write instead of an item of `relations`. AdminX only ever showed those, and never created anything for them,
+ * so they're worth the exact words: with the names from the relation, for people and AI agents to paste.
+ */
+const insteadOf = (relation: unknown, ownKey: string, fields: readonly unknown[]): string => {
+  const [key, type, target] = ["key", "type", "targetEntityKey"].map((name) => {
+    const value = property(relation, name);
+    return typeof value === "string" ? value : "";
+  });
+  const isToOne = type === "many-to-one" || type === "one-to-one";
+  if (!key || !target || (!isToOne && type !== "one-to-many" && type !== "many-to-many")) {
+    return 'Remove it, and set references in the dbConfig of a field that holds the other record\'s id, as in { "type": "uuid", "references": "users" }.';
+  }
+  if (type === "one-to-many")
+    return `Remove it: a field of "${target}" with references to "${ownKey}" is all it takes.`;
+  if (type === "many-to-many") {
+    return `Remove it, and add an entity for the links, with a field that references "${ownKey}" and one that references "${target}".`;
+  }
+  const unique = type === "one-to-one" ? ', "unique": true' : "";
+  const own = fields.map(keyOf).find((other) => other && withoutId(toSnakeCase(other)) === toSnakeCase(key));
+  const reference = `"references": "${target}"${unique}`;
+  return own
+    ? `Remove it, and add ${reference} to the dbConfig of the field "${own}".`
+    : `Remove it, and add a field: { "key": "${key}Id", "dbConfig": { "type": "uuid", ${reference} } }`;
+};
+
+/** What's wrong between the parts of one entity: repeated keys and columns, and names of fields it doesn't have. */
 const checkEntity = (definition: unknown, isWellFormed: (path: Path) => boolean, report: Report) => {
   const written = listOf(property(definition, "fields"));
   const dbConfig = property(definition, "dbConfig");
@@ -241,7 +302,7 @@ const checkEntity = (definition: unknown, isWellFormed: (path: Path) => boolean,
     }
   });
 
-  // An index names fields by key or by column. A misshapen field still counts, by the names that can be read.
+  // Indexes and titleFields name fields by key or by column. A misshapen field still counts, by the names it has.
   const names = new Set(["id", ...added.flatMap((field) => [field.key, field.dbConfig.columnName])]);
   for (const field of written) {
     const key = keyOf(field);
@@ -249,14 +310,78 @@ const checkEntity = (definition: unknown, isWellFormed: (path: Path) => boolean,
     const columnName = property(property(field, "dbConfig"), "columnName");
     if (typeof columnName === "string") names.add(columnName);
   }
-  listOf(property(dbConfig, "indexes")).forEach((index, position) => {
-    listOf(property(index, "fields")).forEach((name, place) => {
-      const path: Path = ["dbConfig", "indexes", position, "fields", place];
+  const checkNames = (list: unknown, at: Path) =>
+    listOf(list).forEach((name, place) => {
+      const path: Path = [...at, place];
       if (typeof name !== "string" || !isWellFormed(path) || names.has(name)) return;
       const meant = closest(name, [...names]);
       report(path, `there's no field "${name}"${meant ? `. Did you mean "${meant}"?` : ""}`);
     });
+  listOf(property(dbConfig, "indexes")).forEach((index, position) => {
+    checkNames(property(index, "fields"), ["dbConfig", "indexes", position, "fields"]);
   });
+  const titleFields = property(property(definition, "display"), "titleFields");
+  checkNames(titleFields, ["display", "titleFields"]);
+  listOf(titleFields).forEach((name, place) => {
+    const [, field] = [...columns].find(([column, { key }]) => column === name || key === name) ?? [];
+    const isReference = field?.dbConfig.references !== undefined;
+    if (!isReference && field?.dbConfig.type !== "jsonb") return;
+    report(
+      ["display", "titleFields", place],
+      `"${name}" holds ${isReference ? "another record's id" : "JSON"}, which doesn't tell people what record this is. Use text, a number or a date.`,
+    );
+  });
+
+  const ownKey = keyOf(definition) ?? "";
+  listOf(property(definition, "relations")).forEach((relation, index) => {
+    report(["relations", index], `relations aren't used any more. ${insteadOf(relation, ownKey, written)}`);
+  });
+};
+
+/** What an entity is called and has as its id, for the fields that refer to it. */
+type Target = { key: string; table?: string; idType?: IDbColumnType };
+
+/** The entities that fields can refer to, by key. */
+const findTargets = (shapes: readonly Shape[]): Map<string, Target> => {
+  const targets = new Map<string, Target>();
+  for (const { corrected } of shapes) {
+    const key = keyOf(corrected);
+    if (!key || targets.has(key)) continue;
+    const tableName = property(property(corrected, "dbConfig"), "tableName");
+    const id = listOf(property(corrected, "fields")).find((field) => keyOf(field) === "id");
+    const idType = id === undefined ? "uuid" : property(property(id, "dbConfig"), "type");
+    targets.set(key, {
+      key,
+      table: typeof tableName === "string" ? tableName : toSnakeCase(key),
+      ...(ID_TYPES.includes(idType as IDbColumnType) && { idType: idType as IDbColumnType }),
+    });
+  }
+  return targets;
+};
+
+/** What's wrong with a well-formed field's reference, given the entity that it's to. */
+const checkTarget = (field: FieldDefinition, targets: Map<string, Target>, isPartial: boolean, report: Report) => {
+  const { type, references } = field.dbConfig;
+  if (references === undefined || field.key === "id") return;
+  const target = targets.get(references);
+  if (!target) {
+    if (isPartial) return; // It may be among the ones that aren't here.
+    const keys = [...targets.keys()];
+    const meant = [...targets.values()].find(({ table }) => table === references)?.key ?? closest(references, keys);
+    const others = keys.length === 1 ? `The only entity is ${keys[0]}.` : `The entities are ${keys.join(", ")}.`;
+    const instead = meant ? `Did you mean "${meant}"?` : others;
+    report(["dbConfig", "references"], `there's no entity "${references}"${keys.length ? `. ${instead}` : ""}`);
+  } else if (target.idType && target.idType !== type && ID_TYPES.includes(type)) {
+    report(
+      ["dbConfig", "type"],
+      `holds the id of a record of "${references}", which is ${withArticle(target.idType)}, not ${withArticle(type)}. Use ${target.idType}.`,
+    );
+  }
+};
+
+export type CheckOptions = {
+  /** Whether these may not be all of the project's entities. A field can then refer to one that isn't here. */
+  partial?: boolean;
 };
 
 /**
@@ -268,8 +393,10 @@ const checkEntity = (definition: unknown, isWellFormed: (path: Path) => boolean,
 export const findEntityProblems = (
   definitions: readonly unknown[],
   names: ReadonlyArray<string | undefined> = [],
+  { partial = false }: CheckOptions = {},
 ): EntityProblem[] => {
   const shapes = definitions.map(checkShape);
+  const targets = findTargets(shapes);
   const keys = new Map<string, number>();
   const tables = new Map<string, number>();
   const nameOf = (entity: number) => {
@@ -307,7 +434,9 @@ export const findEntityProblems = (
 
     listOf(property(corrected, "fields")).forEach((field, index) => {
       if (!isWellFormed(["fields", index])) return;
-      checkField(field as FieldDefinition, (path, message) => report(["fields", index, ...path], message));
+      const reportField: Report = (path, message) => report(["fields", index, ...path], message);
+      checkField(field as FieldDefinition, reportField);
+      checkTarget(field as FieldDefinition, targets, partial, reportField);
     });
     checkEntity(corrected, isWellFormed, report);
 

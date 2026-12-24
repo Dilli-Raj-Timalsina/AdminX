@@ -5,7 +5,7 @@ import { exampleEntities } from "@/__tests__/example-entities";
 import { CodeEntity, CounterEntity, EveryTypeEntity, ProductEntity } from "@/__tests__/fixtures";
 import { type EntityDefinition, type FieldDefinition, findEntityProblems, resolveEntity } from "@/entities";
 import { arbitraryDefinition } from "@/entities/__tests__/arbitrary-definition";
-import { type Change, compareTables, namesOf, uniqueConstraintName } from "../compare";
+import { type Change, compareTables, inOrder, namesOf } from "../compare";
 import type { LiveTable } from "../live-tables";
 import { type RequestOptions, readRequests } from "../requests";
 import { toSql } from "../statement";
@@ -53,10 +53,21 @@ describe("compareTables", () => {
     },
   );
 
+  it("finds nothing to change in the tables it made for the example entities together", () => {
+    const live = exampleEntities.map((entity) => liveTable(entity, exampleEntities));
+    expect(live.flatMap(({ foreignKeys }) => foreignKeys.map(({ name }) => name))).toEqual([
+      "posts_author_id_fkey",
+      "insights_created_by_fkey",
+      "books_author_id_fkey",
+    ]);
+    for (const { changes, notes } of compareTables(exampleEntities, live))
+      expect({ changes, notes }).toEqual({ changes: [], notes: [] });
+  });
+
   it("finds nothing to change in the table of any definition", () => {
     fc.assert(
       fc.property(arbitraryDefinition, (definition) => {
-        if (findEntityProblems([definition]).length) return;
+        if (findEntityProblems([definition], undefined, { partial: true }).length) return;
         const entity = resolveEntity(definition as EntityDefinition);
         expect(compareTables([entity], [liveTable(entity)])[0]).toMatchObject({ changes: [], notes: [] });
       }),
@@ -598,13 +609,314 @@ describe("indexes", () => {
   });
 });
 
-describe("names", () => {
-  it("are what Postgres calls a unique constraint, cut to fit", () => {
-    expect(uniqueConstraintName("patients", "email")).toBe("patients_email_key");
-    expect(uniqueConstraintName("a".repeat(60), "b".repeat(50))).toBe(`${"a".repeat(29)}_${"b".repeat(29)}_key`);
-    expect(uniqueConstraintName("a".repeat(60), "c")).toBe(`${"a".repeat(57)}_c_key`);
+describe("a reference", () => {
+  const entity = (key: string, columns: Record<string, DbConfig>, tableName?: string) =>
+    resolveEntity({
+      key,
+      ...(tableName && { dbConfig: { tableName } }),
+      fields: Object.entries(columns).map(([column, dbConfig]) => ({ key: column, dbConfig })),
+    });
+  const doctors = entity("doctors", { name });
+  const nurses = entity("nurses", { name });
+  const to = (references: string, more: Partial<DbConfig> = {}): DbConfig => ({ type: "uuid", references, ...more });
+  const visits = (dbConfig: DbConfig) => entity("visits", { staffId: dbConfig });
+  const plain = visits({ type: "uuid", indexed: true });
+
+  /** Compares the tables that AdminX made for some definitions with others. Lists the changes in the order they're made in. */
+  const compareAll = (
+    before: ReturnType<typeof entity>[],
+    after: ReturnType<typeof entity>[],
+    options: RequestOptions = {},
+    change: (live: LiveTable[]) => void = () => {},
+  ) => {
+    const live = before.map((one) => liveTable(one, before));
+    change(live);
+    const tables = compareTables(after, live, readRequests(after, options));
+    const ordered = inOrder(tables);
+    return {
+      changes: ordered.map((one) => one.change),
+      summaries: ordered.map((one) => `${one.table}: ${one.change.summary}`),
+      sql: ordered.flatMap((one) => one.change.statements.map(toSql)),
+      notes: tables.flatMap(({ notes }) => notes),
+    };
+  };
+
+  it("is made for a column that's there, once its rows refer to nothing else", () => {
+    const { changes, sql, summaries, notes } = compareAll([doctors, plain], [doctors, visits(to("doctors"))]);
+    expect(summaries).toEqual(["visits: make staff_id refer to doctors"]);
+    expect(sql).toEqual(['ALTER TABLE "visits" ADD FOREIGN KEY ("staff_id") REFERENCES "doctors" ("id");']);
+    expect(notes).toEqual([]);
+    expect(changes[0].automatic).toBeUndefined();
+    const stray =
+      'FROM (SELECT "staff_id" AS value FROM "visits") AS given WHERE given.value IS NOT NULL AND NOT EXISTS (SELECT FROM "doctors" AS record WHERE record."id" = given.value)';
+    expect(changes[0].checks).toEqual([
+      { sql: `SELECT count(*) AS count ${stray}`, values: [], problem: expect.any(Function) },
+    ]);
+    expect(problemWith(changes[0], { count: 0 })).toBeUndefined();
+    expect(problemWith(changes[0], { count: 1 })?.reason).toBe("1 row has a staff_id that no row of doctors has");
+    expect(problemWith(changes[0], { count: 1200 })).toEqual({
+      reason: "1,200 rows have a staff_id that no row of doctors has",
+      solutions: [`correct those rows first. To find them: SELECT value, count(*) ${stray} GROUP BY value;`],
+    });
   });
 
+  it("can be emptied in the rows that refer to nothing, when it may be", () => {
+    const before = visits({ type: "uuid", nullable: true, indexed: true });
+    const { changes } = compareAll([doctors, before], [doctors, visits(to("doctors", { nullable: true }))]);
+    expect(problemWith(changes[0], { count: 2 })?.solutions[1]).toBe(
+      'empty it in those rows first: UPDATE "visits" AS stray SET "staff_id" = NULL WHERE stray."staff_id" IS NOT NULL AND NOT EXISTS (SELECT FROM "doctors" AS record WHERE record."id" = stray."staff_id");',
+    );
+  });
+
+  it("comes with a new column, and with a new table", () => {
+    const { sql, summaries } = compareAll(
+      [entity("visits", {})],
+      [visits(to("doctors", { nullable: true, onDelete: "set-null" })), doctors],
+    );
+    // The table that it refers to is created first.
+    expect(summaries).toEqual([
+      "doctors: create the table, with 2 columns",
+      'visits: add the column staff_id (UUID REFERENCES "doctors" ("id") ON DELETE SET NULL)',
+      "visits: add the index idx_visits_staff_id",
+    ]);
+    expect(sql[1]).toBe(
+      'ALTER TABLE "visits" ADD COLUMN "staff_id" UUID REFERENCES "doctors" ("id") ON DELETE SET NULL;',
+    );
+
+    const created = compareAll([doctors], [visits(to("doctors")), doctors]);
+    expect(created.sql[0]).toContain('"staff_id" UUID NOT NULL REFERENCES "doctors" ("id")');
+    expect(created.changes[0].automatic).toBe(true);
+    expect(created.changes[0].otherwise?.map(({ summary, automatic }) => [summary, automatic])).toEqual([
+      ["create the table, with 2 columns", true],
+      ["make staff_id refer to doctors", undefined],
+    ]);
+  });
+
+  it("is checked with the value that a new column is filled with", () => {
+    const uuid = "9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b";
+    const options = { fill: [`visits.staff_id=${uuid}`] };
+    const { changes, sql } = compareAll([entity("visits", {}), doctors], [visits(to("doctors")), doctors], options);
+    expect(sql[0]).toBe('ALTER TABLE "visits" ADD COLUMN "staff_id" UUID REFERENCES "doctors" ("id");');
+    expect(changes[0].checks).toEqual([
+      expect.objectContaining({
+        sql: 'SELECT count(*) AS count FROM (SELECT $1::UUID AS value FROM "visits") AS given WHERE given.value IS NOT NULL AND NOT EXISTS (SELECT FROM "doctors" AS record WHERE record."id" = given.value)',
+        values: [uuid],
+      }),
+    ]);
+    // Nobody can be in a table that's created only now.
+    const toNew = compareAll([entity("visits", {})], [visits(to("doctors")), doctors], options);
+    expect(toNew.changes[1].checks?.[0].sql).toBe(
+      'SELECT count(*) AS count FROM (SELECT $1::UUID AS value FROM "visits") AS given WHERE given.value IS NOT NULL',
+    );
+  });
+
+  it("moves to another table: away from the old one first, and to the new one last", () => {
+    const { sql, summaries, changes } = compareAll(
+      [doctors, nurses, visits(to("doctors"))],
+      [doctors, nurses, visits(to("nurses", { nullable: true }))],
+    );
+    expect(summaries).toEqual([
+      "visits: stop staff_id from referring to doctors",
+      "visits: let staff_id be empty",
+      "visits: make staff_id refer to nurses",
+    ]);
+    expect(sql[0]).toBe('ALTER TABLE "visits" DROP CONSTRAINT "visits_staff_id_fkey";');
+    expect(changes[2].checks?.[0].sql).toContain('FROM "nurses" AS record');
+  });
+
+  it("changes what happens on delete in one step, under the name it has", () => {
+    const after = [doctors, visits(to("doctors", { onDelete: "cascade" }))];
+    const { sql, summaries, changes } = compareAll([doctors, visits(to("doctors"))], after);
+    expect(summaries).toEqual(["visits: change onDelete of staff_id from restrict to cascade"]);
+    expect(sql).toEqual([
+      'ALTER TABLE "visits" DROP CONSTRAINT "visits_staff_id_fkey", ADD CONSTRAINT "visits_staff_id_fkey" FOREIGN KEY ("staff_id") REFERENCES "doctors" ("id") ON DELETE CASCADE;',
+    ]);
+    expect(changes[0].automatic).toBeUndefined();
+    const renamed = compareAll([doctors, visits(to("doctors"))], after, {}, ([, live]) => {
+      live.foreignKeys[0].name = "Visits' staff";
+    });
+    expect(renamed.sql[0]).toContain(`DROP CONSTRAINT "Visits' staff", ADD CONSTRAINT "Visits' staff" FOREIGN KEY`);
+  });
+
+  it("takes RESTRICT for what it is, and names what AdminX doesn't have", () => {
+    const definition = [doctors, visits(to("doctors"))];
+    const withDelete = (onDelete: string) =>
+      compareAll(definition, definition, {}, ([, live]) => {
+        live.foreignKeys[0].onDelete = onDelete;
+      }).summaries;
+    expect(withDelete("r")).toEqual([]);
+    expect(withDelete("d")).toEqual(["visits: change onDelete of staff_id from set-default to restrict"]);
+  });
+
+  it("stays when the definition doesn't have it, and says how to use it", () => {
+    const { changes, notes } = compareAll([doctors, visits(to("doctors"))], [doctors, plain]);
+    expect(changes).toEqual([]);
+    expect(notes).toEqual([
+      'staff_id refers to doctors, which the definition doesn\'t say. It stays. For AdminX to use it, set references to "doctors" in its dbConfig. To stop it: ALTER TABLE "visits" DROP CONSTRAINT "visits_staff_id_fkey";',
+    ]);
+    // Another app's table, which has no entity.
+    const other = compareAll([doctors, visits(to("doctors"))], [doctors, plain], {}, ([, live]) => {
+      live.foreignKeys[0].table = "auth.users";
+    });
+    expect(other.notes).toEqual([
+      'staff_id refers to "auth.users", which the definition doesn\'t say. It stays. To stop it: ALTER TABLE "visits" DROP CONSTRAINT "visits_staff_id_fkey";',
+    ]);
+  });
+
+  it("isn't taken for one over several columns", () => {
+    const { summaries, notes } = compareAll(
+      [doctors, visits(to("doctors"))],
+      [doctors, visits(to("doctors"))],
+      {},
+      ([, live]) => {
+        live.foreignKeys[0].columns = ["staff_id", "id"];
+        live.foreignKeys[0].targets = ["id", "name"];
+      },
+    );
+    expect(summaries).toEqual(["visits: make staff_id refer to doctors"]);
+    expect(notes).toEqual([]);
+  });
+
+  it("follows the columns at both ends when they get another name", () => {
+    const people = resolveEntity({
+      key: "doctors",
+      fields: [{ key: "id", dbConfig: { type: "uuid", columnName: "doctor_no" } }],
+    });
+    const before = [people, visits(to("doctors"))];
+    const after = [entity("doctors", {}), entity("visits", { doctorId: to("doctors") })];
+    const options = { rename: ["doctors.doctor_no=id", "visits.staff_id=doctor_id"] };
+    const { sql, summaries } = compareAll(before, after, options);
+    expect(summaries).toEqual([
+      "doctors: rename the column doctor_no to id",
+      "visits: rename the column staff_id to doctor_id",
+    ]);
+    expect(sql).toEqual([
+      'ALTER TABLE "doctors" RENAME COLUMN "doctor_no" TO "id";',
+      'ALTER TABLE "visits" RENAME COLUMN "staff_id" TO "doctor_id";',
+      'ALTER INDEX "idx_visits_staff_id" RENAME TO "idx_visits_doctor_id";',
+      'ALTER TABLE "visits" RENAME CONSTRAINT "visits_staff_id_fkey" TO "visits_doctor_id_fkey";',
+    ]);
+    // One that's made in the same migration finds the id by the name it still has.
+    const made = compareAll([people, plain], [entity("doctors", {}), visits(to("doctors"))], {
+      rename: options.rename.slice(0, 1),
+    });
+    expect(made.summaries.at(-1)).toBe("visits: make staff_id refer to doctors");
+    expect(made.changes.at(-1)?.checks?.[0].sql).toContain('WHERE record."doctor_no" = given.value');
+  });
+
+  it("goes with its column", () => {
+    const { sql, notes } = compareAll([doctors, visits(to("doctors"))], [doctors, entity("visits", {})], {
+      drop: ["visits.staff_id"],
+    });
+    expect(sql).toEqual(['ALTER TABLE "visits" DROP COLUMN "staff_id";']);
+    expect(notes).toEqual([]);
+  });
+
+  it("is made after all other changes, with the values that the column gets", () => {
+    const text = visits({ type: "varchar", nullable: true, indexed: true });
+    const { summaries, changes } = compareAll([doctors, text], [doctors, visits(to("doctors", { nullable: true }))]);
+    expect(summaries).toEqual([
+      "visits: change the type of staff_id from VARCHAR(255) to UUID",
+      "visits: make staff_id refer to doctors",
+    ]);
+    const [check] = changes[1].checks ?? [];
+    expect(check.sql).toContain(`(SELECT (NULLIF(btrim("staff_id"), '')::UUID) AS value FROM "visits") AS given`);
+    // The change of the type says which values can't be read, and emptying them isn't possible before it.
+    expect(check.whenUnreadable).toBeUndefined();
+    expect(check.problem({ count: 1 })?.solutions).toHaveLength(1);
+  });
+
+  it("ends when the column gets another kind of value", () => {
+    const { summaries, sql, notes } = compareAll(
+      [doctors, visits(to("doctors"))],
+      [doctors, visits({ type: "integer", indexed: true })],
+    );
+    expect(summaries).toEqual([
+      "visits: stop staff_id from referring to doctors",
+      "visits: change the type of staff_id from UUID to INTEGER",
+    ]);
+    expect(sql[0]).toBe('ALTER TABLE "visits" DROP CONSTRAINT "visits_staff_id_fkey";');
+    expect(notes).toEqual([]);
+
+    // Longer text can still be an id.
+    const codes = resolveEntity({ key: "doctors", fields: [{ key: "id", dbConfig: { type: "varchar" } }] });
+    const longer = compareAll(
+      [codes, visits({ type: "varchar", references: "doctors" })],
+      [codes, visits({ type: "text", indexed: true })],
+    );
+    expect(longer.summaries).toEqual(["visits: change the type of staff_id from VARCHAR(255) to TEXT"]);
+    expect(longer.notes[0]).toContain("staff_id refers to doctors, which the definition doesn't say.");
+  });
+
+  it("isn't asked about when the ids can't be compared, which has a reason of its own", () => {
+    const numbered = resolveEntity({ key: "doctors", fields: [{ key: "id", dbConfig: { type: "integer" } }] });
+    const { changes } = compareAll([numbered, plain], [doctors, visits(to("doctors"))]);
+    const reference = changes.at(-1);
+    expect(reference?.summary).toBe("make staff_id refer to doctors");
+    expect(reference?.checks).toEqual([]);
+    expect(changes[0].problem?.reason).toContain("it's the primary key");
+  });
+
+  it("needs a unique id to refer to, and leaves a view alone", () => {
+    const after = [doctors, visits(to("doctors"))];
+    const another = compareAll([doctors, plain], after, {}, ([live]) => {
+      live.indexes = [{ ...live.indexes[0], columns: ["name"] }];
+    });
+    expect(another.changes[0].problem).toEqual({
+      reason: "the id of doctors isn't unique in the database, so a row can't be found by it",
+      solutions: ['make it unique first: ALTER TABLE "doctors" ADD UNIQUE ("id");'],
+    });
+    // A UNIQUE constraint does, and stays: AdminX finds the rows by it.
+    const unique = compareAll([doctors, plain], after, {}, ([live]) => {
+      live.indexes.push({ ...live.indexes[0], name: "doctors_id_key", primary: false });
+      live.indexes[0].columns = ["name"];
+    });
+    expect(unique.changes.map(({ summary, problem }) => [summary, problem])).toEqual([
+      ["make staff_id refer to doctors", undefined],
+    ]);
+
+    const view = compareAll([doctors, plain], after, {}, ([live]) => {
+      live.kind = "v";
+    });
+    expect(view.changes).toEqual([]);
+    expect(view.notes).toEqual([
+      "doctors is a view in the database. It stays as it is.",
+      "Postgres doesn't check staff_id, because doctors is a view.",
+    ]);
+  });
+
+  it("is made last when tables refer to each other", () => {
+    const teams = entity("teams", { leadId: to("members", { nullable: true }) });
+    const members = entity("members", { teamId: to("teams") });
+    const created = compareAll([], [teams, members]);
+    expect(created.summaries).toEqual([
+      "members: create the table, with 2 columns",
+      "teams: create the table, with 2 columns",
+      "members: make team_id refer to teams",
+    ]);
+    expect(created.sql.at(-1)).toContain('ADD CONSTRAINT "members_team_id_fkey" FOREIGN KEY ("team_id")');
+    expect(created.changes.every(({ automatic }) => automatic)).toBe(true);
+    expect(compareAll([teams, members], [teams, members])).toMatchObject({ changes: [], notes: [] });
+    // Only one of them is new.
+    const added = compareAll([entity("teams", {})], [teams, members]);
+    expect(added.summaries).toEqual([
+      "members: create the table, with 2 columns",
+      'teams: add the column lead_id (UUID REFERENCES "members" ("id"))',
+      "teams: add the index idx_teams_lead_id",
+    ]);
+  });
+
+  it("can be to a row of the same table", () => {
+    const tree = entity("folders", { parentId: to("folders", { nullable: true, onDelete: "cascade" }) });
+    expect(compareAll([], [tree]).sql[0]).toContain('"parent_id" UUID REFERENCES "folders" ("id") ON DELETE CASCADE');
+    const added = compareAll([entity("folders", {})], [tree]);
+    expect(added.sql[0]).toBe(
+      'ALTER TABLE "folders" ADD COLUMN "parent_id" UUID REFERENCES "folders" ("id") ON DELETE CASCADE;',
+    );
+  });
+});
+
+describe("names", () => {
   it("to look up are the tables' and their indexes'", () => {
     const entity = patients({ name: { type: "varchar", indexed: true }, code: { type: "varchar", unique: true } });
     expect(namesOf([entity, entity])).toEqual(["patients", "idx_patients_name", "patients_code_key"]);

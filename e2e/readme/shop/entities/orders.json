@@ -8,7 +8,7 @@
       "dbConfig": { "type": "varchar", "unique": true },
       "saveOptions": { "pattern": "^ORD-\\d{4}$", "patternMessage": "Use a number like ORD-1042" }
     },
-    { "key": "customerId", "dbConfig": { "type": "uuid", "indexed": true } },
+    { "key": "customerId", "dbConfig": { "type": "uuid", "references": "customers" } },
     {
       "key": "status",
       "dbConfig": { "type": "varchar", "indexed": true },

@@ -1,3 +1,4 @@
+import { withoutId } from "./references";
 import type { EntityDefinition, FieldDefinition, IDbColumnType, IEntity } from "./types";
 
 type Field = IEntity["fields"][number];
@@ -47,7 +48,8 @@ const singular = (plural: string): string => {
 /**
  * The inputs that edit each column type, the default first. Each one sends what the API accepts for the column: a
  * `select` sends one of its option values, so it needs a text column, and a `multi-select` sends a list of them, so it
- * needs `jsonb`. The admin panel's designer offers only these.
+ * needs `jsonb`. The admin panel's designer offers only these. A field that refers to another entity can be a `select`
+ * whatever its type is: the choices are that entity's records, and it sends the id of one.
  */
 export const COLUMN_INPUT_TYPES: Readonly<Record<IDbColumnType, readonly InputType[]>> = {
   boolean: ["checkbox"],
@@ -66,6 +68,7 @@ export const COLUMN_INPUT_TYPES: Readonly<Record<IDbColumnType, readonly InputTy
 
 /** The input that edits a column type, when the definition doesn't name one. */
 const defaultInputType = (field: FieldDefinition): InputType => {
+  if (field.dbConfig.references !== undefined) return "select";
   const inputTypes = COLUMN_INPUT_TYPES[field.dbConfig.type];
   if (field.inputOptions?.selectOptions?.length) {
     const choice = inputTypes.find((type) => type === "select" || type === "multi-select");
@@ -82,13 +85,21 @@ const GENERATED_ID_TYPES = new Set<IDbColumnType>(["uuid", "integer", "smallint"
 /** A field with its defaults filled in: the column name, the input type and the label. */
 export const resolveField = (field: FieldDefinition): Field => {
   const isGeneratedId = field.key === "id" && GENERATED_ID_TYPES.has(field.dbConfig.type);
+  const { references, unique, indexed } = field.dbConfig;
+  const isReference = references !== undefined;
   return {
     ...field,
-    dbConfig: { ...field.dbConfig, columnName: field.dbConfig.columnName ?? toSnakeCase(field.key) },
+    dbConfig: {
+      ...field.dbConfig,
+      columnName: field.dbConfig.columnName ?? toSnakeCase(field.key),
+      // Lists are filtered by it, and each time the other record is deleted, Postgres looks for the rows that refer to it.
+      ...(isReference && !unique && indexed === undefined && { indexed: true }),
+    },
     inputOptions: {
       ...field.inputOptions,
       type: field.inputOptions?.type ?? defaultInputType(field),
-      label: field.inputOptions?.label ?? toLabel(field.key),
+      // The input shows the other record's name, so it's an "Author" and not an "Author ID".
+      label: field.inputOptions?.label ?? toLabel(isReference ? withoutId(field.key) : field.key),
       ...(isGeneratedId && field.inputOptions?.readOnly === undefined && { readOnly: true }),
     },
   } as Field;
@@ -101,7 +112,7 @@ export const resolveField = (field: FieldDefinition): Field => {
  *
  * It fills in and doesn't check: `defineEntity` and `findEntityProblems` do that.
  */
-export const resolveEntity = ({ $schema, ...definition }: EntityDefinition): IEntity => {
+export const resolveEntity = ({ $schema, relations, ...definition }: EntityDefinition): IEntity => {
   const tableName = definition.dbConfig?.tableName ?? toSnakeCase(definition.key);
   const pluralName = definition.display?.pluralName ?? toLabel(definition.key);
   const definedFields = definition.fields.some((field) => field.key === "id")
@@ -130,6 +141,5 @@ export const resolveEntity = ({ $schema, ...definition }: EntityDefinition): IEn
       singularName: definition.display?.singularName ?? singular(pluralName),
     },
     fields,
-    relations: definition.relations ?? [],
   };
 };

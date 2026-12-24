@@ -101,7 +101,7 @@ src/
     crud-schema.ts       Zod schemas for bodies, list queries, filters, rows and MCP input
     aggregate-schema.ts  Zod schemas for the aggregate query and MCP input
     crud-model.ts        groups an entity's schemas, and validates the :id param
-    table-definition.ts  CREATE TABLE and CREATE INDEX statements, and generateSql
+    table-definition.ts  the SQL of tables, foreign keys and indexes, and generateSql
     sync-tables.ts       creates missing tables and indexes at startup, and logs what else differs
     sql.ts               quoteIdent, quoteExisting and escapeLike
     service-response.ts  the response envelope and the field error types
@@ -121,6 +121,7 @@ src/
     shape.ts             checkShape: missing, unknown and misplaced properties, and what to write instead
     check.ts             findEntityProblems and EntityDefinitionError: every check run at startup
     rules.ts             the rules in saveOptions, such as min and pattern: brokenRules and describeRules
+    references.ts        what entities refer to, what records are called, and what deleting one does
     columns.ts           what each column type holds, and isSearchable, isSortable and filterOperators
     utils.ts             primary key and column helpers
   http/
@@ -191,14 +192,14 @@ Every path AdminX serves is relative to where the handler is mounted: `app.use("
 1. **Read the definitions.** [`resolveConfig`](src/config.ts) needs an `entities` array, and passes it to [`loadEntities`](src/load-entities.ts). A string in it is the path of a JSON file, or of a folder whose JSON files each hold one entity. The CLI has already made paths absolute from the config file's folder; the rest are relative to the working directory.
 2. **Check them.** [`findEntityProblems`](src/entities/check.ts) takes the definitions as they were written, of any shape, and returns every problem with its place and what to do about it. `loadEntities` throws them as one `EntityDefinitionError`.
    - [`checkShape`](src/entities/shape.ts) compares a definition with the format in [`schema.ts`](src/entities/schema.ts). It reports what's missing, unknown or of the wrong type, and makes a corrected copy, with misnamed and misplaced properties where they belong.
-   - The other checks run on that copy, so one pass finds every mistake: names, repeated tables and columns, inputs, options and rules that don't suit the column, and indexes on fields that don't exist. [Checks](../../docs/entities.md#checks) lists them for users.
+   - The other checks run on that copy, so one pass finds every mistake: names, repeated tables and columns, references to entities that aren't there or have another type of id, inputs, options and rules that don't suit the column, and indexes on fields that don't exist. [Checks](../../docs/entities.md#checks) lists them for users.
 
-   `defineEntity` runs the same checks on its own definition, and the admin panel's designer on a draft.
+   `defineEntity` runs the same checks on its own definition, with `partial: true`, since it can't know the entities that it refers to. The admin panel's designer runs them on a draft, together with the entities that are there.
 3. **Resolve them.** [`resolveEntity`](src/entities/resolve.ts) fills in what's left out: table and column names in snake_case, labels, input types, and an `id` uuid primary key when no field has the key `id`. It also turns `dbConfig.timestamps: true` into `created_at` and `updated_at` fields, so nothing else handles that option. Entities from `defineEntity` are already resolved, and resolving them again changes nothing.
 4. **Resolve the options.** `resolveConfig` fills in every default, checks the paths ([Mount paths](#mount-paths)), and reads `api.bodyLimit` into bytes with `parseByteSize`.
 5. **Build the handler.** `createHandler` creates the database, the `CrudService`, the OpenAPI document and the MCP tool schemas, once, and mounts the routers.
 
-The tables come later. `ready()` runs [`syncEntityTables`](src/core/sync-tables.ts), which [compares the tables](#migrations) with the definitions and creates the tables and indexes that are missing. It doesn't touch the columns of a table that exists. When something else differs, it logs what `adminx migrate` would change. When it's done, it logs `Database tables ready: …`.
+The tables come later. `ready()` runs [`syncEntityTables`](src/core/sync-tables.ts), which [compares the tables](#migrations) with the definitions and creates the tables and indexes that are missing, each table after the ones it refers to. It doesn't touch the columns of a table that exists. When something else differs, it logs what `adminx migrate` would change. When it's done, it logs `Database tables ready: …`.
 
 - Requests to the API and the MCP endpoint wait for `ready()`. The first one starts it, and the others wait for the same promise.
 - If it fails, the waiting requests get a 503 and the error is logged. The next request tries again.
@@ -248,7 +249,7 @@ Each entity's router, from [`crud-routes.ts`](src/http/crud-routes.ts), has six 
 | --- | --- | --- |
 | `GET /api/<table>` | the query string, with `ListQuerySchema` | `crudService.findPage` |
 | `GET /api/<table>/aggregate` | the query string, with `AggregateQuerySchema`. It's registered before `/:id`, which would otherwise take `aggregate` for an id | `crudService.aggregate` |
-| `GET /api/<table>/:id` | `:id`, with `IdParamsSchema` | `crudService.findById` |
+| `GET /api/<table>/:id` | `:id`, with `IdParamsSchema`, and `include`, with `GetQuerySchema` | `crudService.findById` |
 | `POST /api/<table>` | the body, with `CreateEntitySchema` | `crudService.create` |
 | `PATCH /api/<table>/:id` | `:id`, and the body with `UpdateEntitySchema` | `crudService.update` |
 | `DELETE /api/<table>/:id` | `:id` | `crudService.delete` |
@@ -280,6 +281,21 @@ flowchart LR
 
 Everything starts from the definition. The REST routes, the OpenAPI document and the MCP tools all use the same Zod schemas, and both the routes and the tools call the same `CrudService`. `describe_entities`, `/llms.txt` and the admin panel all describe the same resolved entities. So a rule added to a definition applies to every surface, and the docs describe exactly what's validated.
 
+### Entities that refer to each other
+
+A field with `dbConfig.references` holds the id of a record of another entity ([Relations](../../docs/entities.md#relations)). What follows from that is worked out in one place, [`entities/references.ts`](src/entities/references.ts), for the API, the MCP tools, the docs and the admin panel alike:
+
+| Function | Returns |
+| --- | --- |
+| `referencesOf(entity, entities)` | the fields that refer to other entities, each with its target and the name its record has in `include`, such as `author` for `author_id` |
+| `referrersOf(entity, entities)` | the other side: the fields of any entity that refer to this one |
+| `titleFieldsOf(entity)` and `titleOf(entity, record)` | the fields that name a record, and a record's name |
+| `namedReferencesOf(entity, entities)` | the references whose records have a name, which lists can sort by |
+| `searchesOf(entity, entities)` | what `search` looks in: text columns, and the names of related records |
+| `describeDeletion(entity, entities)` | what deleting a record does to the ones that refer to it, in sentences |
+
+They take all the entities, because a definition names the other one only by its key. So does everything that builds schemas, SQL or docs from an entity: pass the whole list along, or its references won't be found.
+
 ## Validation schemas
 
 [`crud-schema.ts`](src/core/crud-schema.ts) and [`aggregate-schema.ts`](src/core/aggregate-schema.ts) build the Zod schemas from an entity's fields, and [`crud-model.ts`](src/core/crud-model.ts) groups the ones the REST API uses:
@@ -288,15 +304,17 @@ Everything starts from the definition. The REST routes, the OpenAPI document and
 | --- | --- |
 | `CreateEntitySchema` | `POST` bodies |
 | `UpdateEntitySchema` | `PATCH` bodies |
+| `GetQuerySchema` | the query string of `GET /api/<table>/:id`: `include`, and nothing for an entity that refers to no other. It ignores unknown parameters, as the endpoint always did |
 | `ListQuerySchema` | the list endpoint's query string |
 | `ListQueryDocsSchema` | the same query string in the API docs, with a parameter for each column and operator. It never parses requests |
 | `AggregateQuerySchema` | the aggregate endpoint's query string |
 | `AggregateQueryDocsSchema` | the same query string in the API docs. It never parses requests either |
 | `IdParamsSchema` | the `:id` param, checked against the primary key's type (a uuid, or a whole number) |
 | `EntitySchema` | a row, in the API docs |
+| `ReadEntitySchema` | a row with the records that `include` can put into it, in the API docs |
 | `EntityPageSchema` | the list response, `{ rows, total, page, pageSize }`, in the API docs |
 
-The last two document responses. Nothing checks responses against them.
+The last three document responses. Nothing checks responses against them.
 
 The MCP tools use the same builders, plus `generateIdSchema` for the id as a JSON value, `generateWhereSchema` for filters as typed JSON values, with the same operators, and `generateAggregateInputSchema` for the aggregate's arguments as JSON.
 
@@ -327,7 +345,7 @@ Two input types narrow it: a `select` on a text column takes one of its `selectO
 6. `saveOptions.transform` changes the value.
 7. A `jsonb` value becomes JSON text, because node-postgres would send a JavaScript array as a Postgres array literal.
 
-`describeField` writes each field's description from its label, its help text, whether the server sets it, and its format, and `ruleKeywords` states its rules as JSON Schema keywords, such as `minimum`. The OpenAPI document and the MCP tool schemas both show them. `describeRules` puts the rules in words, for `/llms.txt` and the Markdown reference.
+`describeField` writes each field's description from its label, its help text, whose id it holds, whether the server sets it, and its format, and `ruleKeywords` states its rules as JSON Schema keywords, such as `minimum`. The OpenAPI document and the MCP tool schemas both show them. `describeRules` puts the rules in words, for `/llms.txt` and the Markdown reference.
 
 ### Create, update and list
 
@@ -337,8 +355,9 @@ Two input types narrow it: a `select` on a text column takes one of its `selectO
   - **Column filters:** a bare value matches exactly, and operators in brackets, such as `price[gte]=10`, compare in other ways ([the operators](../../docs/api.md#filters)). `parseQuery` turns the brackets into an object, and `filterSchema` reads a bare value as the column's default operator (`eq`, or `has` for a multi-select), so the handler always gets `{ price: { gte: 10 } }`. Values arrive as text and are parsed by column type: `true` or `false`, a whole number, a number, a UUID, or a date. `in` and `has` take at most 100 values, separated by commas or in repeated parameters. `filterOperators` in [`entities/columns.ts`](src/entities/columns.ts) decides which operators a column takes, and any other operator is a 400 that lists them. A column named like a list parameter can't be filtered.
   - **`page`:** starts at 1.
   - **`pageSize`:** 25 by default, 100 at most.
-  - **`sort`:** column names separated by commas, at most five, each prefixed with `-` to sort descending. Any column but `jsonb` can be sorted.
-  - **`search`:** text of at most 200 characters, matched case-insensitively against the text columns. Entities without text columns don't take it.
+  - **`sort`:** column names separated by commas, at most five, each prefixed with `-` to sort descending. Any column but `jsonb` can be sorted. The name of a related record, such as `author`, sorts by what that record is called.
+  - **`search`:** text of at most 200 characters, matched case-insensitively against the text columns and the names of related records. Entities with neither don't take it.
+  - **`include`:** the names of related records to put into each row, separated by commas. Only entities that refer to others take it.
 
 ### Aggregate
 
@@ -348,14 +367,15 @@ Two input types narrow it: a `select` on a text column takes one of its `selectO
 - **`sum`, `avg`, `min`, `max`:** columns separated by commas, at most 10 for each. `sum` and `avg` take number columns, and `min` and `max` take numbers and dates. An entity gets only the functions it has columns for.
 - **`sort`:** `count`, a grouped column, or a function of a column such as `sum.price`, at most five, each prefixed with `-` to sort descending. A column that isn't grouped is a 400.
 - **`limit`:** 100 groups by default, 1000 at most.
+- **`include`:** related records to put into each group. Their columns have to be grouped.
 
 A column named like one of these parameters can't be filtered here, although the list endpoint can filter it. `checkAggregate` applies the rules that span parameters, such as intervals only on date columns, to both the query string and the MCP tool's input.
 
-The admin panel imports `isSearchable` and `isSortable` from `adminxjs/entities`, which is [`src/entities/`](src/entities/), so the API and the panel offer the same sorts and searches. The filter operators are defined there too, and so is `COLUMN_INPUT_TYPES`: the inputs that can edit each column type, the default first, which `defineEntity` and the designer both use.
+The admin panel imports `isSortable` and `searchesOf` from `adminxjs/entities`, which is [`src/entities/`](src/entities/), so the API and the panel offer the same sorts and searches. The filter operators are defined there too, and so is `COLUMN_INPUT_TYPES`: the inputs that can edit each column type, the default first, which `defineEntity` and the designer both use.
 
 ## The CRUD service
 
-[`crud-service.ts`](src/core/crud-service.ts) holds all the SQL. `createHandler` creates one `CrudService` for each handler, with the handler's database, logger and `exposeErrors` setting. Each method returns a `ServiceResponse`, and database errors become failure responses rather than exceptions.
+[`crud-service.ts`](src/core/crud-service.ts) holds all the SQL. `createHandler` creates one `CrudService` for each handler, with the handler's database, entities, logger and `exposeErrors` setting. Each method returns a `ServiceResponse`, and database errors become failure responses rather than exceptions.
 
 | Method | SQL | Responds with |
 | --- | --- | --- |
@@ -363,14 +383,15 @@ The admin panel imports `isSearchable` and `isSortable` from `adminxjs/entities`
 | `count(entity, query)` | `SELECT COUNT(*) … WHERE …` | the number of matching rows |
 | `findPage(entity, query)` | `findAll` and `count`, in parallel | `{ rows, total, page, pageSize }` |
 | `aggregate(entity, query)` | `SELECT <groups>, COUNT(*), SUM(…) … WHERE … GROUP BY … ORDER BY … LIMIT`, or one row without groups | `{ groups, hasMore }` |
-| `findById(entity, id)` | `SELECT * … WHERE "<primary key>" = $1` | the row, or 404 |
+| `findById(entity, id, { include })` | `SELECT * … WHERE "<primary key>" = $1` | the row, or 404 |
 | `create(entity, data)` | `INSERT … RETURNING *`, or `INSERT … DEFAULT VALUES` when no column is given | 201 and the row |
 | `update(entity, id, data)` | `UPDATE … SET … RETURNING *`, which also sets every `autoTimestamp: "update"` column to `now()` | the row, or 404 |
 | `delete(entity, id)` | `DELETE … RETURNING *` | `null`, or 404 |
 
 - **Filters** become one condition per operator, each value a parameter: `=` for `eq`, `IS DISTINCT FROM` for `ne` (so empty values match), `>`, `>=`, `<` and `<=`, `= ANY($n)` with an array for `in`, an escaped `ILIKE` for `contains`, `@> $n::jsonb` with JSON text for `has`, and `IS NULL` or `IS NOT NULL` for `null`, and for `eq` or `ne` with a `null` value. `filterConditions` skips columns the entity doesn't have and operators a column doesn't take: the schemas refuse them first, so this is a second line of defence.
-- **Search** binds one `ILIKE` parameter, shared by every text column. `escapeLike` escapes `%`, `_` and `\` in it, so they match literally.
-- **Order** is the sort columns, then the primary key. That keeps pages stable: consecutive pages never overlap or skip rows.
+- **Search** binds one `ILIKE` parameter, shared by every text column. `escapeLike` escapes `%`, `_` and `\` in it, so they match literally. For each entity whose records have a name, it adds `"author_id" IN (SELECT "r"."id" FROM "users" AS "r" WHERE …)`. A name of several fields is searched as one text, so "ada love" finds Ada Lovelace.
+- **Order** is the sort columns, then the primary key. That keeps pages stable: consecutive pages never overlap or skip rows. To sort by a related record's name, `selectRows` joins its table to the rows that the filters leave, under a fixed alias such as `"r0"`, so a table can refer to itself.
+- **Related records** are read after the rows, with `SELECT * … WHERE "id" = ANY($1)`: one query for each table that `include` leads to, however many rows there are. `withRecords` puts them into the rows, and `null` where there's none. They're one level deep: a record comes as it is on its own.
 - **Aggregates** group by quoted columns, or by `to_char(date_trunc('<period>', "<column>"), 'YYYY-MM-DD')` for a date period, and select `COUNT(*)` and the requested `SUM`, `AVG`, `MIN` and `MAX`. Periods and functions come from fixed tables in the service, and the result columns get generated aliases (`g0`, `a0`), so the only names from a request in the SQL are column names through `quoteIdent`, after the schema has checked them. Groups are ordered by the sort keys, then the grouped columns, and the query asks for one group more than the limit to set `hasMore`. node-postgres returns COUNT, and SUM and AVG of integers, as text, so they're turned into numbers.
 - **Paging:** the REST list asks for `LIMIT pageSize OFFSET (page - 1) * pageSize`. The MCP list tool asks for one row more than its limit, to learn whether another page exists.
 
@@ -392,7 +413,7 @@ Keep these rules in any code you add. [Architecture](../../docs/architecture.md#
 | Code | Meaning | Status |
 | --- | --- | --- |
 | `23505` | a unique value already exists | 409 |
-| `23503` | a foreign key doesn't match | 409 |
+| `23503`, `23001` | a column refers to a record that isn't there, or others still refer to the one to delete | 409 |
 | `22001` | a value is too long | 400 |
 | `22003` | a number is out of range | 400 |
 | `22007`, `22008` | a date or time is invalid | 400 |
@@ -402,6 +423,8 @@ Keep these rules in any code you add. [Architecture](../../docs/architecture.md#
 | anything else | | 500 |
 
 For a 400 or 409, `errorsFor` names the columns at fault in `responseObject.errors` when Postgres reports them. For a unique violation, those are the key's columns, read from the error detail (`Key (sku, warehouse)=(…) already exists.`). For other errors, it's the error's own column.
+
+Postgres's own message for a foreign key names tables and constraints. So `missingRecord` says which id was wrong instead, as in `doctor_id: No doctor has the id "…"`, and `stillReferredTo` says what keeps a record from being deleted, as in `Can't delete this doctor: appointments still refer to it. Change or delete those first.` The second one also names tables that AdminX doesn't have. A refused deletion is a `23503`, but from Postgres 18 on it's a `23001` when a foreign key says `ON DELETE RESTRICT`, as one that people made themselves can.
 
 A 500 is logged as `<operation> failed`. Its message includes the database's message when `exposeErrors` is on, which is the default unless `NODE_ENV` is `production`. Otherwise it's "Internal server error".
 
@@ -464,6 +487,8 @@ The tools differ from REST in three ways:
 - Filters are typed JSON values, in `where`: `{ "price": 10 }`, or operators such as `{ "price": { "gte": 10 } }`. `describe_entities` lists each field's operators.
 - Paging uses `limit` (50 by default, 200 at most) and `offset`. Results include `hasMore`, and `nextOffset` when more rows match.
 
+For entities that refer to each other, `describeEntity` lists what a field refers to in `references`, and the fields that refer to the entity in `referencedBy`. The description of a delete tool ends with `describeDeletion`, so an agent knows what else would go before it calls the tool.
+
 ## The admin panel
 
 The panel's source is [`packages/admin-ui`](../admin-ui/), a React app built with Vite. This package serves its build: [`admin-ui.ts`](src/http/admin-ui.ts) mounts it at `/admin`.
@@ -506,24 +531,26 @@ Errors the user can fix are `CliError`s, printed in red without a stack trace. A
 
 [`src/migrate/`](src/migrate/) finds out what it takes to make the tables match the definitions, for the startup and for `adminx migrate` ([`cli/migrate.ts`](src/cli/migrate.ts)). [Migrations](../../docs/migrations.md) documents it for users.
 
-- **Reading:** `readLiveTables` gets the tables that the entities name from Postgres's catalog, with their columns and indexes.
+- **Reading:** `readLiveTables` gets the tables that the entities name from Postgres's catalog, with their columns, indexes and foreign keys.
 - **Comparing:** `compareTables` returns each table's changes and notes. It queries nothing, so its tests need no database. A `Change` says what it does in words, and has its SQL and its `checks`: what to ask the database before it can be made. Each step works on a draft of the table that the steps before it have updated, so a column that was renamed or filled in is seen as it will be.
+- **Foreign keys:** the tables are compared in the order that they can be created in (`inCreationOrder`), so a new table's foreign keys are part of its `CREATE TABLE`. The others need the changes of both tables first, such as a new type for the id, so they're marked `afterAll`, and `inOrder` puts them last. That's also how two new tables can refer to each other.
 - **Checking:** `planMigration` runs the checks. A change that can't be made gets a `problem`: the reason, and solutions that say exactly which option to add or what to write in the definition.
 - **Applying:** `applyMigration` makes every change in one transaction. It first takes a lock that other migrations wait for, and reads the tables again. If they aren't as they were when the person agreed, it changes nothing, and the command compares them again.
-- **At startup:** `syncEntityTables` makes only the changes marked `automatic`: creating a table, and creating an index whose columns are there already. A unique index that the rows don't allow is only logged.
+- **At startup:** `syncEntityTables` makes only the changes marked `automatic`: creating a table, with its foreign keys, and creating an index whose columns are there already. A unique index that the rows don't allow is only logged. When Postgres refuses a table because of what it refers to, such as one that belongs to another user, the change's `otherwise` creates the table without the foreign keys, and they're logged.
 
 When you change this code:
 
 - Names from definitions go through `quoteIdent`. Names that were read from the database can hold any characters, so they go through `quoteExisting`. Values, such as the one for `--fill`, are bound as parameters. `toSql` writes them into the text only to show it or to save it to a file.
 - People can run the printed SQL in another database, or later. So the SQL itself has to fail where a check would refuse: see `failOn` in [`column-types.ts`](src/migrate/column-types.ts).
 - Never delete a column, a table or a value that the person didn't ask to delete.
+- A foreign key that the definition doesn't mention stays too, since people add their own. A note says how to remove it. Only one that would be in the way is dropped: when the definition refers to something else, or gives the column a type that the ids can't have.
 
 ### The builder
 
 [`src/builder/`](src/builder/) is the MCP server behind `adminx mcp`. [Builder MCP server](../../docs/builder.md) documents it for users.
 
 - **Reading the project:** every tool call loads the config again, so the agent sees the project as it is now, and a mistake in it is a tool error rather than a server that doesn't start. `readProject` uses `findDefinitions`, which returns definitions that `loadEntities` would refuse.
-- **Previewing:** `previewDefinitions` checks the new definitions together with the project's others, and compares what `columnDefinitions` and `indexDefinitions` make of each one before and after. A preview's id is a hash of the files it would write and what they hold now.
+- **Previewing:** `previewDefinitions` checks the new definitions together with the project's others, which they can refer to, and compares what `columnDefinitions` and `indexDefinitions` make of each one before and after. When a file can't be read, a reference to an entity that isn't there is no problem: it may be in that file. A preview's id is a hash of the files it would write and what they hold now.
 - **Applying:** `apply_preview` makes the preview again and refuses if its id is different, so what's written is what the person saw. It runs again after the person's answer: the question is an `inputRequired` result, which the SDK also turns into an elicitation request for clients on the 2025 protocol.
 - **The question** (`approvalQuestion`) may hold only file names, column names and SQL. Never add text from the agent to it, such as a label or a description: that could mislead the person who approves.
 - **Standard output** carries the protocol, so `cli/mcp.ts` points `console` at standard error before it loads a config.
@@ -606,6 +633,7 @@ const { baseUrl, close } = await listen(app);
 | [`check.test.ts`](src/entities/__tests__/check.test.ts) | Every problem `findEntityProblems` finds, its message and its place | Checks definitions with mistakes, and random ones made by [`arbitrary-definition.ts`](src/entities/__tests__/arbitrary-definition.ts) with fast-check: it must never throw, and what it accepts must work |
 | [`schema.test.ts`](src/entities/__tests__/schema.test.ts) | That `entity.schema.json` is up to date, and agrees with the checker | Validates definitions with [Ajv](https://ajv.js.org), the example entities and random ones included |
 | [`rules.test.ts`](src/entities/__tests__/rules.test.ts) | `brokenRules` and `describeRules` | Unit tests |
+| [`references.test.ts`](src/entities/__tests__/references.test.ts) | What entities refer to, what included records and titles are called, what `search` looks in, and what a deletion does | Unit tests |
 | [`load-entities.test.ts`](src/__tests__/load-entities.test.ts) | JSON files and folders in `entities`, and the messages for files that can't be read | Writes files to a temporary folder |
 | [`load.test.ts`](src/cli/__tests__/load.test.ts) | That the CLI reads paths from the config file's folder, and how it reports definitions with mistakes | Loads configs from a temporary folder |
 | [`migrate.test.ts`](src/cli/__tests__/migrate.test.ts) | What `adminx migrate` prints and asks, and its exit codes | Runs the command with a fake pool |
@@ -620,7 +648,7 @@ const { baseUrl, close } = await listen(app);
 | [`llms-txt.test.ts`](src/openapi/__tests__/llms-txt.test.ts) | `/llms.txt`, including under a mount path | Fetches it from an app, and generates it for a test entity |
 | [`reference.test.ts`](src/openapi/__tests__/reference.test.ts) | The Markdown reference that `adminx generate docs` writes | Generates it for the example entities |
 
-[`fixtures.ts`](src/__tests__/fixtures.ts) defines `ProductEntity`, which uses most column types and options, `EveryTypeEntity`, which has a column of every type, `SignupEntity`, which has a field for every rule, and `CodeEntity` and `CounterEntity`, whose primary keys are text and an integer. [`example-entities.ts`](src/__tests__/example-entities.ts) holds copies of the playground's four TypeScript entities, as `exampleEntities`: keep them in step. Use either in new tests, and add tests when you change SQL, schemas or MCP tools.
+[`fixtures.ts`](src/__tests__/fixtures.ts) defines `ProductEntity`, which uses most column types and options, `EveryTypeEntity`, which has a column of every type, `SignupEntity`, which has a field for every rule, `CodeEntity` and `CounterEntity`, whose primary keys are text and an integer, and `PersonEntity`, which refers to itself and to `CodeEntity`, and has a name of two fields. [`example-entities.ts`](src/__tests__/example-entities.ts) holds copies of the playground's four TypeScript entities, as `exampleEntities`: keep them in step. Use either in new tests, and add tests when you change SQL, schemas or MCP tools.
 
 `sql-safety.test.ts` accepts only the words, symbols and string literals that `crud-service.ts` writes today. When you add SQL there, such as a new keyword or function, the suite fails until you add it to the lists at the top of the test file. Add only text that the code writes itself, never anything from a request.
 
@@ -630,6 +658,8 @@ The integration tests in [`src/__tests__/integration/`](src/__tests__/integratio
 | --- | --- |
 | [`api.integration.test.ts`](src/__tests__/integration/api.integration.test.ts) | Tables and indexes, every column type, errors, filters and unknown keys |
 | [`json-entities.integration.test.ts`](src/__tests__/integration/json-entities.integration.test.ts) | An entity from a JSON file, its rules, and rows that a new rule would refuse |
+| [`related-records.integration.test.ts`](src/__tests__/integration/related-records.integration.test.ts) | `include`, and sorting and searching by the names of related records, over the API: every kind of id, tables that refer to themselves, pages, groups, and what's refused or deleted along |
+| [`references.integration.test.ts`](src/__tests__/integration/references.integration.test.ts) | Foreign keys: tables that refer to each other in any order, rows that keep one from being made, references that change, and tables that can't be referred to |
 | [`migrate.integration.test.ts`](src/__tests__/integration/migrate.integration.test.ts) | Each kind of change `adminx migrate` makes to a table with rows, what it refuses, and tables that AdminX didn't make |
 | [`migrate-command.integration.test.ts`](src/__tests__/integration/migrate-command.integration.test.ts) | The command itself, as a deployment runs it |
 | [`migrate-any.integration.test.ts`](src/__tests__/integration/migrate-any.integration.test.ts) | Random pairs of definitions, rows and options, made with fast-check: a migration that can be made works, keeps every row, and leaves a table that matches and that the API can use. Set `MIGRATE_RUNS` to try more than 200. |
@@ -766,7 +796,7 @@ Hooks and custom endpoints for entities are planned ([#14](https://github.com/Di
 | Limit | Where |
 | --- | --- |
 | REST page sizes (25 by default, 100 at most) | `LIST_PAGE_SIZE` in `core/crud-schema.ts`, which `openapi/llms-txt.ts` and `openapi/reference.ts` use too. The admin panel's page size menu is `PAGE_SIZES` in `packages/admin-ui/src/components/admin/datas/data-table.tsx`. |
-| Sort keys (5) | `MAX_SORT_KEYS` in `core/crud-schema.ts`, for lists, aggregates and MCP, and `MAX_SORT_COLUMNS` in the same admin panel file |
+| Sort keys (5) | `MAX_SORT_KEYS` in `core/crud-schema.ts`, for lists, aggregates and MCP, and `MAX_SORT_COLUMNS` in `packages/admin-ui/src/lib/records.ts` |
 | Values in an `in` or `has` filter (100) | `MAX_FILTER_VALUES` in `core/crud-schema.ts` |
 | Search text (200 characters) | `MAX_SEARCH_LENGTH` in `core/crud-schema.ts` |
 | Aggregate groups (100 by default, 1000 at most) | `AGGREGATE_LIMIT` in `core/aggregate-schema.ts` |
@@ -774,6 +804,7 @@ Hooks and custom endpoints for entities are planned ([#14](https://github.com/Di
 | MCP list rows (50 by default, 200 at most) | `DEFAULT_LIMIT` and `MAX_LIMIT` in `mcp/server.ts` |
 | Request bodies (100 kB) | The `api.bodyLimit` option, for REST and MCP |
 | Which columns can be searched and sorted | `isSearchable` and `isSortable` in [`entities/columns.ts`](src/entities/columns.ts), shared with the admin panel |
+| How deep `include` goes (one level) | `withRecords` in `core/crud-service.ts`, and `generateReadSchema` in `core/crud-schema.ts` for the docs |
 
 ## Conventions
 

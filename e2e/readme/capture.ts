@@ -66,7 +66,10 @@ const openList = async (page: Page, table: string, { hide, sort }: { hide: strin
 };
 
 const openProducts = (page: Page) =>
-  openList(page, "products", { hide: ["id", "created_at", "updated_at"], sort: "Released on" });
+  openList(page, "products", { hide: ["id", "tags", "created_at", "updated_at"], sort: "Released on" });
+
+const openOrders = (page: Page) =>
+  openList(page, "orders", { hide: ["id", "created_at", "updated_at"], sort: "Placed on" });
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 920, height: 575 };
@@ -79,11 +82,37 @@ const pictures: Array<{ name: string; size: Size; prepare: (page: Page) => Promi
     name: "list",
     size: WIDE,
     prepare: async (page) => {
-      await openList(page, "orders", { hide: ["id", "customer_id", "created_at", "updated_at"], sort: "Placed on" });
+      await openOrders(page);
       await page.getByRole("searchbox").fill("shipped");
       // The search starts once the typing stops, and then shows how many orders it found.
       await page.waitForResponse((response) => response.url().includes("search=shipped"));
       await settled(page);
+    },
+  },
+  {
+    name: "record",
+    size: TALL,
+    prepare: async (page) => {
+      await openOrders(page);
+      await hideSidebar(page);
+      await page
+        .getByRole("row", { name: /ORD-1044/ })
+        .getByRole("link", { name: "View" })
+        .click();
+      await page.getByRole("heading", { name: "ORD-1044" }).waitFor();
+    },
+  },
+  {
+    name: "delete",
+    size: TALL,
+    prepare: async (page) => {
+      await openList(page, "customers", { hide: ["id", "created_at", "updated_at"], sort: "Name" });
+      await hideSidebar(page);
+      await page
+        .getByRole("row", { name: /Maya Chen/ })
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await page.getByRole("alertdialog").waitFor();
     },
   },
   {
@@ -102,21 +131,27 @@ const pictures: Array<{ name: string; size: Size; prepare: (page: Page) => Promi
     name: "edit",
     size: TALL,
     prepare: async (page) => {
-      await openProducts(page);
+      await openOrders(page);
       await hideSidebar(page);
-      const row = page.getByRole("row", { name: /Pendant light/ });
+      const row = page.getByRole("row", { name: /ORD-1044/ });
       await row.getByRole("button", { name: "Edit" }).click();
-      await page.getByRole("dialog").getByLabel("Price").focus();
+      // With a key, because a click waits for the dialog to stop moving, and may scroll it.
+      await page.getByRole("dialog").getByRole("combobox", { name: "Customer" }).press("Enter");
+      await page.getByRole("option").first().waitFor();
     },
   },
   {
     name: "definitions",
-    size: NARROW,
+    size: WIDE,
     prepare: async (page) => {
       await page.goto(`${address}/admin/entities`);
       await hideSidebar(page);
-      await page.getByRole("tab", { name: "Product" }).click();
-      await page.getByRole("tab", { name: "Product" }).blur();
+      await page.getByRole("tab", { name: "Order" }).click();
+      await page.getByRole("tab", { name: "Order" }).blur();
+      // Down to its relations, below the fields.
+      await page
+        .getByText("Definition code", { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: "end" }));
     },
   },
   {

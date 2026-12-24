@@ -20,19 +20,17 @@ import { Input } from "@/components/ui/input";
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { type EntityColumn, type Row, features } from "./table-features";
+import { MAX_SORT_COLUMNS, type Row } from "@/lib/records";
+import { type EntityColumn, features } from "./table-features";
 
 /** The page sizes on offer. The API accepts up to 100. */
 const PAGE_SIZES = [10, 25, 50, 100];
-
-/** The API sorts by at most five columns. */
-const MAX_SORT_COLUMNS = 5;
 
 export type SearchBox = {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
-  /** Which columns the search looks in, shown as the box's tooltip. */
+  /** What the search looks in, shown as the box's tooltip. */
   hint: string;
 };
 
@@ -46,7 +44,7 @@ interface DataTableProps {
   onPaginationChange: OnChangeFn<PaginationState>;
   sorting: SortingState;
   onSortingChange: OnChangeFn<SortingState>;
-  /** Left out for entities without text columns, which can't be searched. */
+  /** Left out for entities with nothing to search in. */
   search?: SearchBox;
   /** True while another page loads. The current rows stay on screen, dimmed. */
   loading?: boolean;

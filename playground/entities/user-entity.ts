@@ -95,13 +95,4 @@ export const UserEntity: IEntity = {
       },
     },
   ],
-
-  relations: [
-    {
-      key: "posts",
-      type: "one-to-many",
-      targetEntityKey: "posts",
-      targetFieldKey: "userId",
-    },
-  ],
 };

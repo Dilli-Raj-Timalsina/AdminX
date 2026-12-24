@@ -41,11 +41,14 @@ test("every admin page works under the Content Security Policy", async ({ page, 
     await expect(page.getByRole("heading").first()).toBeVisible();
   }
 
-  // Radix injects <style> elements for its select menus and dialogs, and sonner for its toasts.
+  // Radix injects <style> elements for its select menus, popovers and dialogs, and sonner for its toasts.
   await page.goto("/admin/books/create");
-  await page.getByRole("combobox").first().click();
-  await expect(page.getByRole("listbox")).toBeVisible();
-  await page.keyboard.press("Escape");
+  for (const name of ["Genre", "Author"]) {
+    await page.getByRole("combobox", { name }).click();
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+  }
 
   await searchBooks(page, title);
   await page.getByRole("button", { name: "Columns" }).click();

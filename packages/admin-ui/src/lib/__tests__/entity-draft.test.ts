@@ -1,7 +1,17 @@
 import { type IDbColumnType, type IEntity, defineEntity } from "adminxjs/entities";
 import { describe, expect, it } from "vitest";
 
-import { type EntityDraft, checkDraft, entityCode, exportName } from "@/lib/entity-draft";
+import {
+  type EntityDraft,
+  THIS_ENTITY,
+  checkDraft,
+  entityCode,
+  exportName,
+  inputTypeFor,
+  inputTypesFor,
+  referTo,
+  referToNothing,
+} from "@/lib/entity-draft";
 
 type DraftField = IEntity["fields"][number];
 
@@ -17,9 +27,12 @@ const draft = (changes: EntityDraft = {}): EntityDraft => ({
   dbConfig: { tableName: "books", indexes: [] },
   display: { singularName: "Book", pluralName: "Books", description: "" },
   fields: [field("title")],
-  relations: [],
   ...changes,
 });
+
+/** The definition in the copied code. */
+const definitionIn = (code: string) =>
+  JSON.parse(code.slice(code.indexOf("defineEntity(") + 13, code.lastIndexOf(")")));
 
 const options = [
   { label: "New", value: "new" },
@@ -40,7 +53,7 @@ describe("checkDraft", () => {
 
     const code = entityCode(entity);
     expect(code).toContain("export const BookEntity = defineEntity(");
-    const definition = JSON.parse(code.slice(code.indexOf("defineEntity(") + 13, code.lastIndexOf(")")));
+    const definition = definitionIn(code);
     expect(defineEntity(definition).fields.map(({ key }) => key)).toEqual(["id", "title", "pages", "state", "notes"]);
     expect(definition.fields[3].inputOptions).not.toHaveProperty("selectOptions");
   });
@@ -51,7 +64,6 @@ describe("checkDraft", () => {
       dbConfig: { tableName: "", indexes: [] },
       display: { singularName: "", pluralName: "", description: "" },
       fields: [field("")],
-      relations: [{ key: "", type: "many-to-one", targetEntityKey: "", targetFieldKey: "" }],
     });
     const empty = "Can't be empty";
     expect(errors).toEqual({
@@ -62,9 +74,6 @@ describe("checkDraft", () => {
       "field-0-key": empty,
       "field-0-columnName": empty,
       "field-0-label": empty,
-      "relation-0-key": empty,
-      "relation-0-targetEntityKey": empty,
-      "relation-0-targetFieldKey": empty,
     });
     expect({ general, ok }).toEqual({ general: [], ok: false });
   });
@@ -106,6 +115,71 @@ describe("checkDraft", () => {
       "field-0-selectOptions": 'Option #1 has the value "new" too',
     });
     expect(select(options, "char")["field-0-selectOptions"]).toMatch(/^"new" doesn't fit in a char column/);
+  });
+
+  describe("with the entities there are already", () => {
+    const people = defineEntity({ key: "people", fields: [{ key: "name", dbConfig: { type: "varchar" } }] });
+    const codes = defineEntity({
+      key: "codes",
+      display: { pluralName: "Codes" },
+      fields: [{ key: "id", dbConfig: { type: "varchar" } }],
+    });
+    const entities = [people, codes];
+
+    it("lets a field refer to one, or to the draft itself", () => {
+      const fields = [
+        field("title"),
+        // Its options are from when it was a select of its own, and aren't in the code.
+        referTo(field("author", "varchar", { type: "select", selectOptions: options }), "people", people),
+        referTo(field("code", "integer", { type: "number" }), "codes", codes),
+        referTo(field("sequelTo"), THIS_ENTITY, draft()),
+      ];
+      const book = draft({ fields });
+      expect(checkDraft(book, entities)).toEqual({ errors: {}, general: [], ok: true });
+      const definition = definitionIn(entityCode(book));
+      const [, , author, code, sequel] = defineEntity(definition).fields;
+      expect(author.dbConfig).toMatchObject({ type: "uuid", references: "people", indexed: true });
+      expect(author.inputOptions.type).toBe("select");
+      expect(author.inputOptions).not.toHaveProperty("selectOptions");
+      expect(code.dbConfig).toMatchObject({ type: "varchar", references: "codes" });
+      expect(sequel.dbConfig).toMatchObject({ type: "uuid", references: "books" });
+      // The key can still change.
+      expect(entityCode({ ...book, key: "novels" })).toContain('"references": "novels"');
+    });
+
+    it("keeps a reference's type and input together", () => {
+      const author = referTo(field("author"), "people", people);
+      expect(inputTypesFor(author)).toEqual(["select", "uuid"]);
+      expect(inputTypeFor(author, "integer")).toBe("select");
+      const wrong = { ...author, dbConfig: { ...author.dbConfig, type: "integer" as const } };
+      expect(checkDraft(draft({ fields: [wrong] }), entities).errors).toEqual({
+        "field-0-type": expect.stringMatching(/^Holds the id of a record of "people", which is a uuid, not an integer/),
+      });
+      const plain = referToNothing({ ...author, dbConfig: { ...author.dbConfig, onDelete: "cascade" } });
+      expect(plain.dbConfig).toEqual({ columnName: "author", type: "uuid", indexed: true });
+      expect(plain.inputOptions.type).toBe("uuid");
+      expect(checkDraft(draft({ fields: [plain] }), entities).ok).toBe(true);
+    });
+
+    it("puts what's wrong with a reference on its input", () => {
+      const author = referTo(field("author"), "people", people);
+      const emptied = { ...author, dbConfig: { ...author.dbConfig, onDelete: "set-null" as const } };
+      expect(checkDraft(draft({ fields: [emptied] }), entities).errors).toEqual({
+        "field-0-onDelete": "Set-null empties the column, so it needs nullable set to true",
+      });
+      expect(checkDraft(draft({ fields: [author] })).errors).toEqual({
+        "field-0-references": expect.stringMatching(/^There's no entity "people"/),
+      });
+    });
+
+    it("refuses a key or a table that one of them has", () => {
+      expect(checkDraft(draft({ key: "codes" }), entities).errors).toEqual({
+        key: "The entity Codes has this key too",
+      });
+      expect(checkDraft(draft({ dbConfig: { tableName: "people" } }), entities).errors).toEqual({
+        tableName: 'The entity People uses the table "people" too',
+      });
+    });
   });
 
   it("lists what no input is about", () => {

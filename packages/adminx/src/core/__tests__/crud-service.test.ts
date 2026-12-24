@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ProductEntity } from "../../__tests__/fixtures";
+import { CodeEntity, PersonEntity, ProductEntity } from "../../__tests__/fixtures";
+import { type FieldDefinition, type IEntity, defineEntity } from "../../entities";
 import { CrudService } from "../crud-service";
 
 const query = vi.fn();
@@ -302,5 +303,215 @@ describe("CrudService", () => {
   it("returns 500 for unexpected errors", async () => {
     query.mockRejectedValueOnce(new Error("connection refused"));
     expect((await crudService.findAll(ProductEntity, {})).statusCode).toBe(500);
+  });
+});
+
+describe("CrudService with records that refer to others", () => {
+  const entity = (key: string, columns: Record<string, FieldDefinition["dbConfig"]>) =>
+    defineEntity({ key, fields: Object.entries(columns).map(([name, dbConfig]) => ({ key: name, dbConfig })) });
+  const to = (references: string, more: Partial<FieldDefinition["dbConfig"]> = {}): FieldDefinition["dbConfig"] => ({
+    type: "uuid",
+    references,
+    nullable: true,
+    ...more,
+  });
+  const Posts = entity("posts", {
+    title: { type: "varchar" },
+    authorId: to("people", { onDelete: "cascade" }),
+    editorId: to("people"),
+    parentId: to("posts"),
+    counterId: { type: "integer", references: "counters", nullable: true },
+  });
+  const Comments = entity("comments", { body: { type: "text" }, postId: to("posts") });
+  const Counters = entity("counters", { id: { type: "integer" }, hits: { type: "integer" } });
+  const Orders = entity("orders", { personId: to("people"), total: { type: "float" } });
+  const entities = [Posts, Comments, Counters, Orders, PersonEntity, CodeEntity];
+  const service = new CrudService({ query: (text, values) => query(text, values) }, { entities });
+
+  /** Answers each query with the rows that the first text it contains stands for. */
+  const answer = (answers: Record<string, unknown[]>) =>
+    query.mockImplementation(async (sql: string) => ({
+      rows: Object.entries(answers).find(([text]) => sql.includes(text))?.[1] ?? [],
+    }));
+  const calls = () => query.mock.calls.map(([sql, values]) => [sql, values]);
+
+  beforeEach(() => {
+    query.mockReset();
+    query.mockResolvedValue({ rows: [] });
+  });
+
+  it("reads the records that rows refer to with one query for each table, asking for each id once", async () => {
+    const [ada, bo, first] = [{ id: "p1", first_name: "Ada" }, { id: "p2", first_name: "Bo" }, { id: "1" }];
+    const rows = [
+      { id: "2", author_id: "p1", editor_id: "p2", parent_id: "1", counter_id: 7 }, // No counter: nobody asked.
+      { id: "3", author_id: "p1", editor_id: null, parent_id: "gone", counter_id: 7 },
+    ];
+    answer({ 'FROM "posts" ORDER BY': rows, 'FROM "people"': [bo, ada], 'FROM "posts" WHERE "id"': [first] });
+    const response = await service.findAll(Posts, { include: ["parent", "author", "editor", "title"] });
+    expect(calls()).toEqual([
+      ['SELECT * FROM "posts" ORDER BY "id"', []],
+      ['SELECT * FROM "people" WHERE "id" = ANY($1)', [["p1", "p2"]]],
+      ['SELECT * FROM "posts" WHERE "id" = ANY($1)', [["1", "gone"]]],
+    ]);
+    expect(response.responseObject).toEqual([
+      { ...rows[0], author: ada, editor: bo, parent: first },
+      { ...rows[1], author: ada, editor: null, parent: null },
+    ]);
+  });
+
+  it("asks for nothing when no row refers to a record", async () => {
+    answer({ 'FROM "posts"': [{ id: "1", author_id: null }] });
+    const response = await service.findById(Posts, "1", { include: ["author"] });
+    expect(calls()).toEqual([['SELECT * FROM "posts" WHERE "id" = $1', ["1"]]]);
+    expect(response.responseObject).toEqual({ id: "1", author_id: null, author: null });
+
+    query.mockClear();
+    answer({});
+    expect((await service.findById(Posts, "2", { include: ["author"] })).statusCode).toBe(404);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts records into groups, by ids of any type", async () => {
+    answer({
+      "COUNT(*)": [
+        { g0: 7, count: "2" },
+        { g0: null, count: "1" },
+      ],
+      'FROM "counters"': [{ id: 7, hits: 3 }],
+    });
+    const response = await service.aggregate(Posts, {
+      groupBy: [{ column: "counter_id" }],
+      include: ["counter", "author"], // Without the author_id, there's no telling whose group it is.
+      limit: 2,
+    });
+    expect(calls()[1]).toEqual(['SELECT * FROM "counters" WHERE "id" = ANY($1)', [[7]]]);
+    expect(response.responseObject).toEqual({
+      groups: [
+        { group: { counter_id: 7, counter: { id: 7, hits: 3 } }, count: 2 },
+        { group: { counter_id: null, counter: null }, count: 1 },
+      ],
+      hasMore: false,
+    });
+  });
+
+  it("fails when the records can't be read", async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('"people"')) throw new Error("connection lost");
+      return { rows: [{ id: "1", author_id: "p1" }] };
+    });
+    expect((await service.findAll(Posts, { include: ["author"] })).statusCode).toBe(500);
+    expect((await service.findById(Posts, "1", { include: ["author"] })).statusCode).toBe(500);
+  });
+
+  it("sorts by the fields that name a record, joined under a name that no table can have", async () => {
+    await service.findAll(Posts, {
+      filters: { title: "a" },
+      sort: [{ column: "author", descending: true }, { column: "title" }, { column: "parent" }, { column: "counter" }],
+      limit: 5,
+    });
+    // Counters have no name to sort by, so that key is left out, as any other that isn't known.
+    expect(calls()).toEqual([
+      [
+        `SELECT "row".* FROM (SELECT * FROM "posts" WHERE "title" = $1) AS "row" LEFT JOIN "people" AS "r0" ON "r0"."id" = "row"."author_id" LEFT JOIN "posts" AS "r1" ON "r1"."id" = "row"."parent_id" ORDER BY "r0"."first_name" DESC, "r0"."last_name" DESC, "row"."title", "r1"."title", "row"."id" LIMIT $2 OFFSET $3`,
+        ["a", 5, 0],
+      ],
+    ]);
+  });
+
+  it("searches in the names of the records that a row refers to, and in its own when it takes several fields", async () => {
+    await service.count(Comments, { search: "ada" });
+    await service.count(PersonEntity, { search: "ada love" });
+    expect(calls()).toEqual([
+      [
+        `SELECT COUNT(*) AS total FROM "comments" WHERE ("body" ILIKE $1 ESCAPE '\\' OR "post_id" IN (SELECT "r"."id" FROM "posts" AS "r" WHERE "r"."title" ILIKE $1 ESCAPE '\\'))`,
+        ["%ada%"],
+      ],
+      [
+        `SELECT COUNT(*) AS total FROM "people" WHERE ("first_name" ILIKE $1 ESCAPE '\\' OR "last_name" ILIKE $1 ESCAPE '\\' OR "badge" ILIKE $1 ESCAPE '\\' OR concat_ws(' ', "first_name", "last_name") ILIKE $1 ESCAPE '\\' OR "manager_id" IN (SELECT "r"."id" FROM "people" AS "r" WHERE concat_ws(' ', "r"."first_name", "r"."last_name") ILIKE $1 ESCAPE '\\') OR "badge" IN (SELECT "r"."id" FROM "codes" AS "r" WHERE "r"."meaning" ILIKE $1 ESCAPE '\\'))`,
+        ["%ada love%"],
+      ],
+    ]);
+  });
+
+  it("searches in a name that isn't text, and in names alone when the entity has no text", async () => {
+    const Invoices = { ...Orders, display: { ...Orders.display, titleFields: ["total"] } };
+    await service.count(Invoices, { search: "42" });
+    await service.count(Orders, { search: "ada" });
+    await service.count(Counters, { search: "7" });
+    const people = `"person_id" IN (SELECT "r"."id" FROM "people" AS "r" WHERE concat_ws(' ', "r"."first_name", "r"."last_name") ILIKE $1 ESCAPE '\\')`;
+    expect(calls()).toEqual([
+      [
+        `SELECT COUNT(*) AS total FROM "orders" WHERE (concat_ws(' ', "total") ILIKE $1 ESCAPE '\\' OR ${people})`,
+        ["%42%"],
+      ],
+      [`SELECT COUNT(*) AS total FROM "orders" WHERE (${people})`, ["%ada%"]],
+      ['SELECT COUNT(*) AS total FROM "counters" WHERE FALSE', []],
+    ]);
+  });
+
+  describe("when Postgres refuses a reference", () => {
+    const fail = (error: object) => query.mockRejectedValueOnce(Object.assign(new Error("violates"), error));
+    const missing = {
+      code: "23503",
+      table: "posts",
+      constraint: "posts_author_id_fkey",
+      // In German, as a server can be set to answer.
+      detail: "Schlüssel (author_id)=(p9) ist nicht in Tabelle „people“ vorhanden.",
+    };
+
+    it("says which record isn't there, next to the input that names it", async () => {
+      const message = 'No person has the id "p9"';
+      for (const write of [
+        () => service.create(Posts, { title: "A", author_id: "p9" }),
+        () => service.update(Posts, "1", { author_id: "p9" }),
+      ]) {
+        fail(missing);
+        const response = await write();
+        expect(response).toMatchObject({ statusCode: 409, message: `author_id: ${message}` });
+        expect(response.responseObject).toEqual({ errors: [{ in: "body", path: ["author_id"], message }] });
+      }
+    });
+
+    it("passes on what Postgres says about a foreign key that the definitions don't have", async () => {
+      for (const detail of ['Key (title)=(A) is not present in table "titles".', "Key (author_id, a)=(1, 2) is not"]) {
+        fail({ ...missing, detail });
+        const response = await service.create(Posts, { title: "A", author_id: "p9" });
+        expect(response).toMatchObject({ statusCode: 409, message: detail, responseObject: null });
+      }
+      fail({ ...missing, table: "audit", detail: "Key (author_id)=(p9) is not present" });
+      expect((await service.update(Posts, "1", { author_id: "p9" })).message).toBe(
+        "Key (author_id)=(p9) is not present",
+      );
+    });
+
+    const refused = (entity: IEntity, error: object) => {
+      fail({ code: "23503", ...error });
+      return service.delete(entity, "1");
+    };
+
+    it("says what keeps a record from being deleted", async () => {
+      const cases: Array<[IEntity, object, string]> = [
+        [PersonEntity, { table: "orders", constraint: "orders_person_id_fkey" }, "person: orders still refer to it"],
+        // Postgres 18 reports RESTRICT, which a person's own foreign key can have, with a code of its own.
+        [PersonEntity, { code: "23001", table: "orders", constraint: "Our own" }, "person: orders still refer to it"],
+        [Posts, { table: "posts", constraint: "posts_parent_id_fkey" }, "posts still refer to it"],
+        [
+          PersonEntity,
+          { table: "comments", constraint: "comments_post_id_fkey" },
+          "person: comments still refer to posts that would go with it",
+        ],
+        [PersonEntity, { table: "sessions", constraint: "s" }, "person: rows of the table sessions still refer to it"],
+      ];
+      for (const [entity, error, expected] of cases) {
+        const response = await refused(entity, error);
+        expect(response.statusCode).toBe(409);
+        expect(response.responseObject).toBeNull();
+        expect(response.message).toMatch(/^Can't delete this /);
+        expect(response.message).toContain(`${expected}. Change or delete those first.`);
+      }
+      expect((await refused(Posts, { table: "posts", constraint: "posts_parent_id_fkey" })).message).toBe(
+        "Can't delete this post: other posts still refer to it. Change or delete those first.",
+      );
+    });
   });
 });

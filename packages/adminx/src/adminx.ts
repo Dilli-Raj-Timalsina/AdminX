@@ -54,7 +54,7 @@ export function adminx(config: AdminxConfig): AdminxHandler {
 export function createHandler(options: ResolvedConfig): AdminxHandler {
   const { entities, logger, paths } = options;
   const db = createDatabase(options.database, logger);
-  const crudService = new CrudService(db, { logger, exposeErrors: options.exposeErrors });
+  const crudService = new CrudService(db, { entities, logger, exposeErrors: options.exposeErrors });
   const openapi = generateOpenApiDocument(entities, {
     apiPath: paths.api,
     healthPath: paths.health ?? false,
@@ -118,7 +118,7 @@ export function createHandler(options: ResolvedConfig): AdminxHandler {
   const api = express.Router();
   api.use(waitUntilReady, express.json({ limit: options.bodyLimit }), express.urlencoded({ extended: true }));
   for (const entity of entities) {
-    api.use(`/${entity.dbConfig.tableName}`, createCrudRouter(entity, crudService));
+    api.use(`/${entity.dbConfig.tableName}`, createCrudRouter(entity, entities, crudService));
   }
   api.use(notFound, jsonErrorHandler(logger));
   router.use(paths.api, api);

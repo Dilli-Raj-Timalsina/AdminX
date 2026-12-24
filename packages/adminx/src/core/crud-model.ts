@@ -7,8 +7,10 @@ import { generateAggregateQueryDocsSchema, generateAggregateQuerySchema } from "
 import {
   generateCreateSchema,
   generateEntitySchema,
+  generateGetQuerySchema,
   generateListQueryDocsSchema,
   generateListQuerySchema,
+  generateReadSchema,
   generateUpdateSchema,
 } from "./crud-schema";
 
@@ -36,25 +38,30 @@ const pageSchema = (rowSchema: z.ZodType) =>
     pageSize: z.number().int().describe("How many rows a page holds."),
   });
 
-export const generateCrudModels = (entity: IEntity) => {
-  const EntitySchema = generateEntitySchema(entity);
+/** The schemas of an entity's requests and responses. `entities` are all of them, for those that refer to each other. */
+export const generateCrudModels = (entity: IEntity, entities: readonly IEntity[] = [entity]) => {
+  const ReadEntitySchema = generateReadSchema(entity, entities);
   return {
-    // GET /{entity}/{id} and write responses
-    EntitySchema,
+    // POST /{entity} and PATCH /{entity}/{id} responses
+    EntitySchema: generateEntitySchema(entity, entities),
+    // GET /{entity}/{id} response: with the records that ?include= names
+    ReadEntitySchema,
     // GET /{entity} response
-    EntityPageSchema: pageSchema(EntitySchema),
+    EntityPageSchema: pageSchema(ReadEntitySchema),
     // POST /{entity}
-    CreateEntitySchema: generateCreateSchema(entity),
+    CreateEntitySchema: generateCreateSchema(entity, entities),
     // PATCH /{entity}/{id}
-    UpdateEntitySchema: generateUpdateSchema(entity),
-    // GET /{entity}?column=value&column[gte]=value&page=1&pageSize=25&sort=-column&search=text
-    ListQuerySchema: generateListQuerySchema(entity),
+    UpdateEntitySchema: generateUpdateSchema(entity, { entities }),
+    // GET /{entity}?column=value&column[gte]=value&page=1&pageSize=25&sort=-column&search=text&include=record
+    ListQuerySchema: generateListQuerySchema(entity, entities),
     // The same query string in the API docs, with a parameter for each column and operator, such as column[gte]
-    ListQueryDocsSchema: generateListQueryDocsSchema(entity),
-    // GET /{entity}/aggregate?groupBy=column&sum=column&column[gte]=value
-    AggregateQuerySchema: generateAggregateQuerySchema(entity),
+    ListQueryDocsSchema: generateListQueryDocsSchema(entity, entities),
+    // GET /{entity}/aggregate?groupBy=column&sum=column&column[gte]=value&include=record
+    AggregateQuerySchema: generateAggregateQuerySchema(entity, entities),
     // The same query string in the API docs
-    AggregateQueryDocsSchema: generateAggregateQueryDocsSchema(entity),
+    AggregateQueryDocsSchema: generateAggregateQueryDocsSchema(entity, entities),
+    // GET /{entity}/{id}?include=record
+    GetQuerySchema: generateGetQuerySchema(entity, entities),
     // GET, PATCH, DELETE /{entity}/{id}
     IdParamsSchema: z.object({ id: idParamSchema(entity) }),
   };

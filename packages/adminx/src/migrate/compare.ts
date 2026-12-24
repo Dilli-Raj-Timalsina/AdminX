@@ -1,20 +1,27 @@
-import { MAX_IDENTIFIER_LENGTH, isIdentifier, quoteExisting, quoteIdent } from "@/core/sql";
+import { isIdentifier, quoteExisting, quoteIdent } from "@/core/sql";
 import {
   type ColumnSpec,
   type IndexSpec,
+  type Target,
+  addForeignKey,
   columnSpecs,
   columnSql,
+  constraintName,
   createIndex,
   createTable,
+  foreignKeyName,
+  inCreationOrder,
   indexName,
   indexSpecs,
+  keepForeignKeys,
   otherIndexName,
 } from "@/core/table-definition";
-import type { IEntity } from "@/entities";
+import type { IEntity, OnDelete } from "@/entities";
 import { TEXT_TYPES } from "@/entities/columns";
 import { closest } from "@/entities/shape";
-import { type LiveType, conversion, describeType, failOn, holds, parseType } from "./column-types";
-import type { LiveColumn, LiveIndex, LiveTable } from "./live-tables";
+import { getPrimaryKeyField, withArticle } from "@/entities/utils";
+import { type LiveType, conversion, describeType, failOn, holds, isComparable, parseType } from "./column-types";
+import type { LiveColumn, LiveForeignKey, LiveIndex, LiveTable } from "./live-tables";
 import { type Statement, toSql } from "./statement";
 
 /** Something the person has to put right before anything can change. The message says what. */
@@ -30,6 +37,10 @@ export type Change = {
   statements: Statement[];
   /** Whether AdminX makes it by itself at startup: it adds something, and needs no other change first. */
   automatic?: boolean;
+  /** What to do at startup instead, when Postgres refuses it. */
+  otherwise?: Change[];
+  /** Whether it needs the other changes of every table, so that it comes after them. */
+  afterAll?: boolean;
   /** What to ask the database before it can be made. */
   checks?: Check[];
   /** Why it can't be made. */
@@ -68,6 +79,12 @@ export type TableRequests = {
 
 const NO_REQUESTS: TableRequests = { rename: new Map(), fill: new Map(), drop: new Set() };
 
+/** The changes of these tables, in the order to make them in. */
+export const inOrder = (tables: readonly TableComparison[]): Array<{ table: string; change: Change }> => {
+  const all = tables.flatMap(({ table, changes }) => changes.map((change) => ({ table, change })));
+  return [...all.filter(({ change }) => !change.afterAll), ...all.filter(({ change }) => change.afterAll)];
+};
+
 /** A column as it will be after the changes so far. */
 type DraftColumn = LiveColumn & {
   /** The name it has in the database now, or undefined for one that's added. */
@@ -81,16 +98,33 @@ type DraftColumn = LiveColumn & {
   value?: (bind: (value: unknown) => string) => string;
   /** The change that gives it other values. */
   changedBy?: Change;
+  /** The change that adds it. */
+  addedBy?: Change;
+};
+
+/** What the tables have to know about each other. */
+type Project = {
+  entities: readonly IEntity[];
+  live: ReadonlyMap<string, LiveTable>;
+  requests: ReadonlyMap<string, TableRequests>;
+  /** The tables compared so far, by name. */
+  drafts: Map<string, Draft>;
 };
 
 /** The table as it will be after the changes so far. Each step compares it, and adds the changes that are missing. */
 type Draft = {
+  project: Project;
   entity: IEntity;
   table: string;
+  /** Whether it's yet to be created. */
+  isNew: boolean;
+  /** What has its name in the database when that isn't a table, such as "a view". That stays as it is. */
+  other?: string;
   requests: TableRequests;
   specs: Map<string, ColumnSpec>;
   columns: Map<string, DraftColumn>;
   indexes: LiveIndex[];
+  foreignKeys: LiveForeignKey[];
   /** Names in the schema that an index can't take. */
   taken: Set<string>;
   usedFills: Set<string>;
@@ -113,23 +147,10 @@ const alter = ({ table }: Draft, action: string): Statement => ({ sql: `ALTER TA
 const alterColumn = (draft: Draft, column: string, action: string) =>
   alter(draft, `ALTER COLUMN ${quoteExisting(column)} ${action}`);
 
-/**
- * The name Postgres gives a column's UNIQUE constraint: `<table>_<column>_key`, with the longer of the two cut until it
- * fits.
- */
-export const uniqueConstraintName = (table: string, column: string): string => {
-  let [tableLength, columnLength] = [table.length, column.length];
-  while (tableLength + columnLength > MAX_IDENTIFIER_LENGTH - "__key".length) {
-    if (tableLength > columnLength) tableLength--;
-    else columnLength--;
-  }
-  return `${table.slice(0, tableLength)}_${column.slice(0, columnLength)}_key`;
-};
-
 /** The names an index can have when AdminX made it, the usual one first. */
 const madeNames = (table: string, { columns, unique, constraint, primary }: LiveIndex): string[] => {
   if (primary) return [];
-  if (constraint) return columns.length === 1 ? [uniqueConstraintName(table, columns[0])] : [];
+  if (constraint) return columns.length === 1 ? [constraintName(table, columns[0], "key")] : [];
   return [indexName(unique, table, columns), otherIndexName(unique, table, columns)];
 };
 const isOurs = (table: string, index: LiveIndex) => madeNames(table, index).includes(index.name);
@@ -186,6 +207,14 @@ const renameColumns = (draft: Draft) => {
       taken.add(name);
       index.name = name;
     }
+    for (const key of draft.foreignKeys) {
+      const isMade = same(key.columns, [from]) && key.name === constraintName(table, from, "fkey");
+      key.columns = key.columns.map((name) => (name === from ? to : name));
+      const name = constraintName(table, to, "fkey");
+      if (!isMade || draft.foreignKeys.some((other) => other.name === name)) continue;
+      statements.push(alter(draft, `RENAME CONSTRAINT ${quoteExisting(key.name)} TO ${quoteIdent(name)}`));
+      key.name = name;
+    }
     draft.changes.push({ kind: "change", summary: `rename the column ${shown(from)} to ${to}`, statements });
   }
 };
@@ -213,6 +242,7 @@ const dropColumns = (draft: Draft) => {
 
     columns.delete(name);
     draft.indexes = draft.indexes.filter((index) => !index.columns.includes(name));
+    draft.foreignKeys = draft.foreignKeys.filter((key) => !key.columns.includes(name));
     draft.changes.push({
       kind: "delete",
       summary: `delete the column ${shown(name)} and its values`,
@@ -251,8 +281,9 @@ const letBeEmpty = "let it be empty: set nullable to true in its dbConfig";
 const startOver = (table: string, column: string) =>
   `delete its values and start with an empty column: ${option("drop", `${table}.${column}`)}`;
 
-const addColumn = (draft: Draft, spec: ColumnSpec) => {
+const addColumn = (draft: Draft, wanted: ColumnSpec) => {
   const { table, indexes } = draft;
+  const [spec] = withForeignKeys(draft, [wanted]);
   const { name, required, unique, primaryKey, filledBy } = spec;
   const change: Change = { kind: "add", summary: `add the column ${name} (${columnSql(spec)})`, statements: [] };
   draft.changes.push(change);
@@ -314,7 +345,8 @@ const addColumn = (draft: Draft, spec: ColumnSpec) => {
 
   const given = fill ?? (filledBy === "DEFAULT now()" ? NOW : undefined);
   const value = given && filledWith(given, spec);
-  draft.columns.set(name, { name, type: "", required, filled: filledBy !== undefined, stamped: false, value });
+  const filled = filledBy !== undefined;
+  draft.columns.set(name, { name, type: "", required, filled, stamped: false, value, addedBy: change });
   if (unique) indexes.push({ name: "", columns: [name], unique, primary: false, constraint: true, plain: true });
 };
 
@@ -593,9 +625,11 @@ const uniqueColumns = ({ specs }: Draft) => [...specs.values()].filter(({ unique
 
 /** Allows rows to repeat what the definition doesn't want to be unique any more. */
 const dropUnique = (draft: Draft, wanted: IndexSpec[]) => {
-  const { table, specs } = draft;
+  const { entity, table, specs } = draft;
+  // AdminX finds a row by its id, also when the table has another primary key.
+  const needed = [...uniqueColumns(draft), getPrimaryKeyField(entity).dbConfig.columnName];
   const isWanted = ({ columns }: LiveIndex) =>
-    uniqueColumns(draft).some((name) => same([name], columns)) ||
+    needed.some((name) => same([name], columns)) ||
     wanted.some((index) => index.unique && same(index.columns, columns));
 
   for (const index of draft.indexes) {
@@ -672,6 +706,8 @@ const matchIndexes = (draft: Draft, wanted: IndexSpec[]) => {
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Foreign keys. The table that one refers to has to be there, with its id. So those that can't be made along with their
+// own table or column come after all other changes.
 
 const KINDS: Readonly<Record<string, string>> = {
   v: "a view",
@@ -680,6 +716,184 @@ const KINDS: Readonly<Record<string, string>> = {
   i: "an index",
   S: "a sequence",
 };
+
+/** What something is when it isn't a table: "a view". */
+const otherKind = ({ kind }: LiveTable): string | undefined =>
+  kind === "r" || kind === "p" ? undefined : (KINDS[kind] ?? "not a table");
+
+/** Whether Postgres makes sure that no two rows have the same value in this column, which a foreign key to it needs. */
+const isUnique = (indexes: readonly LiveIndex[], column: string) =>
+  indexes.some(({ unique, plain, columns }) => unique && plain && same(columns, [column]));
+
+/** Whether a column can refer to its target from the start, before the changes that come later. */
+const canReferNow = ({ project }: Draft, { field, target }: ColumnSpec): boolean => {
+  if (!target) return false;
+  const { table, column } = target;
+  if (project.drafts.get(table)?.isNew) return true; // It was created before this table, or it's this one.
+  const live = project.live.get(table);
+  if (!live || otherKind(live) || project.requests.get(table)?.rename.size) return false;
+  const type = parseType(live.columns.find(({ name }) => name === column)?.type ?? "")?.type;
+  return isUnique(live.indexes, column) && (!type || isComparable(type, field.dbConfig.type));
+};
+
+/** New columns, with the foreign keys that can be made along with them. */
+const withForeignKeys = (draft: Draft, columns: readonly ColumnSpec[]): ColumnSpec[] => {
+  const made = keepForeignKeys(columns, (column) => canReferNow(draft, column));
+  for (const { name, target } of made) {
+    if (!target) continue;
+    const { table, column, onDelete } = target;
+    draft.foreignKeys.push({ name: "", columns: [name], table, targets: [column], onDelete: LIVE_ON_DELETE[onDelete] });
+  }
+  return made;
+};
+
+const LIVE_ON_DELETE: Record<OnDelete, string> = { restrict: "a", cascade: "c", "set-null": "n" };
+
+/** What a foreign key does when the row it refers to is deleted, in the words of the definition. */
+const onDeleteOf = ({ onDelete }: LiveForeignKey): string => {
+  if (onDelete === "r") return "restrict"; // It differs from "a" only within a statement.
+  const [name = "set-default"] = Object.entries(LIVE_ON_DELETE).find(([, live]) => live === onDelete) ?? [];
+  return name;
+};
+
+const isTo = ({ columns, table, targets }: LiveForeignKey, column: string, target: Target) =>
+  same(columns, [column]) && table === target.table && same(targets, [target.column]);
+
+/**
+ * Drops the foreign keys that the definition leaves no room for, before their columns change: it says that the column
+ * refers to something else, or gives it a type that the ids there can't have.
+ */
+const dropForeignKeys = (draft: Draft) => {
+  for (const spec of draft.specs.values()) {
+    const { name, field, target } = spec;
+    const column = draft.columns.get(name);
+    if (!column || (target && draft.foreignKeys.some((key) => isTo(key, name, target)))) continue;
+    const type = parseType(column.type)?.type;
+    const hasOtherValues = needsAnotherType(column, spec) && type && !isComparable(type, field.dbConfig.type);
+    for (const key of draft.foreignKeys) {
+      if (hasOtherValues ? !key.columns.includes(name) : !target || !same(key.columns, [name])) continue;
+      draft.foreignKeys = draft.foreignKeys.filter((other) => other !== key);
+      draft.changes.push({
+        kind: "change",
+        summary: `stop ${list(key.columns)} from referring to ${shown(key.table)}`,
+        statements: [alter(draft, `DROP CONSTRAINT ${quoteExisting(key.name)}`)],
+      });
+    }
+  }
+};
+
+/** Finds the values that a column will have, and no row of the other table has as its id. */
+const strayValues = (draft: Draft, { name, field, required }: ColumnSpec, target: Target): Check[] => {
+  const { table, columns, project } = draft;
+  const column = columns.get(name);
+  if (!column?.value) return [];
+  const id = project.drafts.get(target.table)?.columns.get(target.column);
+  const hasOwnType = column.was !== undefined && !column.altered;
+  const type = hasOwnType ? parseType(column.type)?.type : field.dbConfig.type;
+  const idType = parseType(id?.type ?? "")?.type;
+  // One of the two has to change its type first, and that change says what's in the way.
+  if (type && idType && !isComparable(type, idType)) return [];
+
+  const bound: unknown[] = [];
+  // In a table of its own, its name can't be taken for that of a column of the other table.
+  const given = `(SELECT ${column.value((value) => `$${bound.push(value)}`)} AS value FROM ${quoteIdent(table)}) AS given`;
+  const isStray = (value: string) =>
+    id?.was === undefined
+      ? `${value} IS NOT NULL` // The rows get their ids only now, or there are none.
+      : `${value} IS NOT NULL AND NOT EXISTS (SELECT FROM ${quoteIdent(target.table)} AS record WHERE record.${quoteExisting(id.was)} = ${value})`;
+  const check: Check = {
+    sql: `SELECT count(*) AS count FROM ${given} WHERE ${isStray("given.value")}`,
+    values: bound,
+    problem: ({ count }) => {
+      if (count === 0) return undefined;
+      const find = `SELECT value, count(*) FROM ${given} WHERE ${isStray("given.value")} GROUP BY value;`;
+      const solutions = [`correct those rows first. To find them: ${toSql({ sql: find, values: bound })}`];
+      if (!required && hasOwnType && !column.changedBy) {
+        const now = quoteExisting(column.was ?? name);
+        const where = isStray(`stray.${now}`);
+        solutions.push(
+          `empty it in those rows first: UPDATE ${quoteIdent(table)} AS stray SET ${now} = NULL WHERE ${where};`,
+        );
+      }
+      const reason = `${rows(count)} ${count === 1 ? "has" : "have"} ${withArticle(name)} that no row of ${target.table} has`;
+      return { reason, solutions };
+    },
+  };
+  return [check];
+};
+
+/** Makes a column that's there refer to another table. */
+const referTo = (draft: Draft, spec: ColumnSpec, target: Target): Change => {
+  const { name } = spec;
+  const { table, column, onDelete } = target;
+  const other = draft.project.drafts.get(table);
+  // Servers that start at the same time all add it. With the same name, only one of them can.
+  const constraint = draft.isNew ? quoteIdent(foreignKeyName(draft.entity, name)) : undefined;
+  const change: Change = {
+    kind: "change",
+    summary: `make ${name} refer to ${table}${onDelete === "restrict" ? "" : ` (onDelete: ${onDelete})`}`,
+    statements: [alter(draft, addForeignKey(name, target, constraint))],
+    checks: strayValues(draft, spec, target),
+    afterAll: true,
+  };
+  if (other && !other.isNew && !isUnique(other.indexes, column)) {
+    const makeUnique = `ALTER TABLE ${quoteIdent(table)} ADD UNIQUE (${quoteIdent(column)});`;
+    change.problem = {
+      reason: `the ${column} of ${table} isn't unique in the database, so a row can't be found by it`,
+      solutions: [`make it unique first: ${makeUnique}`],
+    };
+  }
+  return change;
+};
+
+const matchForeignKeys = (draft: Draft) => {
+  if (draft.other) return;
+  const { project, specs, columns, changes, notes } = draft;
+  for (const spec of specs.values()) {
+    const { name, target } = spec;
+    if (!target) continue;
+    const other = project.drafts.get(target.table);
+    if (other?.other) {
+      notes.push(`Postgres doesn't check ${name}, because ${target.table} is ${other.other}.`);
+      continue;
+    }
+    const key = draft.foreignKeys.find((candidate) => isTo(candidate, name, target));
+    if (!key) {
+      const change = referTo(draft, spec, target);
+      const isAutomatic = draft.isNew && other?.isNew;
+      changes.push(isAutomatic ? { ...change, automatic: true, otherwise: [change] } : change);
+      continue;
+    }
+    if (onDeleteOf(key) !== target.onDelete) {
+      const constraint = quoteExisting(key.name);
+      changes.push({
+        kind: "change",
+        summary: `change onDelete of ${name} from ${onDeleteOf(key)} to ${target.onDelete}`,
+        statements: [alter(draft, `DROP CONSTRAINT ${constraint}, ${addForeignKey(name, target, constraint)}`)],
+        afterAll: true,
+      });
+    }
+    // It can refuse what the column is filled with, or becomes.
+    const column = columns.get(name);
+    const change = column?.changedBy ?? column?.addedBy;
+    if (change) change.checks = [...(change.checks ?? []), ...strayValues(draft, spec, target)];
+  }
+
+  for (const key of draft.foreignKeys) {
+    const { table, targets } = key;
+    const spec = key.columns.length === 1 ? specs.get(key.columns[0]) : undefined;
+    if (!spec || (spec.target && isTo(key, spec.name, spec.target))) continue;
+    const entity = project.entities.find(({ dbConfig }) => dbConfig.tableName === table);
+    const isToId = entity && same(targets, [getPrimaryKeyField(entity).dbConfig.columnName]);
+    const use = isToId ? ` For AdminX to use it, set references to "${entity.key}" in its dbConfig.` : "";
+    const drop = alter(draft, `DROP CONSTRAINT ${quoteExisting(key.name)}`).sql;
+    notes.push(
+      `${spec.name} refers to ${shown(table)}, which the definition doesn't say. It stays.${use} To stop it: ${drop}`,
+    );
+  }
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
 
 /** Every name to look up in the database to compare these entities. */
 export const namesOf = (entities: readonly IEntity[]): string[] => [
@@ -690,56 +904,75 @@ export const namesOf = (entities: readonly IEntity[]): string[] => [
       return [
         tableName,
         ...indexSpecs(entity).map(({ name }) => name),
-        ...unique.map(({ name }) => uniqueConstraintName(tableName, name)),
+        ...unique.map(({ name }) => constraintName(tableName, name, "key")),
       ];
     }),
   ),
 ];
 
-const compareTable = (
-  entity: IEntity,
-  live: LiveTable | undefined,
-  requests: TableRequests,
-  taken: Set<string>,
-): TableComparison => {
-  const table = entity.dbConfig.tableName;
-  const wanted = wantedIndexes(entity);
-  if (!live) {
-    const indexes = wanted.map((index) => createIndex(table, nameIndex(table, index, taken)));
-    const count = entity.fields.length;
-    const create: Change = {
-      kind: "add",
-      summary: `create the table, with ${count === 1 ? "1 column" : `${count} columns`}`,
-      statements: [createTable(entity), ...indexes].map((sql) => ({ sql })),
-      automatic: true,
-    };
-    return { table, changes: [create], notes: [] };
-  }
-  if (live.kind !== "r" && live.kind !== "p") {
-    const what = KINDS[live.kind] ?? "not a table";
-    return { table, changes: [], notes: [`${table} is ${what} in the database. It stays as it is.`] };
-  }
+const createNewTable = (draft: Draft, wanted: IndexSpec[]) => {
+  const { table, specs, taken } = draft;
+  const indexes = wanted.map((index) => createIndex(table, nameIndex(table, index, taken)));
+  const create = (columns: readonly ColumnSpec[]): Change => ({
+    kind: "add",
+    summary: `create the table, with ${columns.length === 1 ? "1 column" : `${columns.length} columns`}`,
+    statements: [createTable(table, columns), ...indexes].map((sql) => ({ sql })),
+    automatic: true,
+  });
+  const columns = withForeignKeys(draft, [...specs.values()]);
+  const references = columns.flatMap((spec) => (spec.target ? [referTo(draft, spec, spec.target)] : []));
+  draft.changes.push({
+    ...create(columns),
+    // Another table can belong to someone who doesn't let this one refer to it.
+    ...(references.length && { otherwise: [create(keepForeignKeys(columns, () => false)), ...references] }),
+  });
+};
 
+/** Compares a table with its definition, all but its foreign keys to tables that aren't ready for them. */
+const compareTable = (entity: IEntity, project: Project, taken: Set<string>): Draft => {
+  const table = entity.dbConfig.tableName;
+  const live = project.live.get(table);
+  const requests = project.requests.get(table) ?? NO_REQUESTS;
+  const renamed = (name: string, column: string) => project.requests.get(name)?.rename.get(column) ?? column;
   const draft: Draft = {
+    project,
     entity,
     table,
+    isNew: !live,
+    other: live && otherKind(live),
     requests,
-    specs: new Map(columnSpecs(entity).map((spec) => [spec.name, spec])),
+    specs: new Map(columnSpecs(entity, project.entities).map((spec) => [spec.name, spec])),
     columns: new Map(
-      live.columns.map((column) => {
+      live?.columns.map((column) => {
         const { name } = column;
         return [name, { ...column, was: name, value: () => quoteExisting(name) }];
       }),
     ),
-    indexes: live.indexes.map((index) => ({ ...index })),
+    indexes: live?.indexes.map((index) => ({ ...index })) ?? [],
+    // They follow when the columns that they refer to get another name.
+    foreignKeys:
+      live?.foreignKeys.map((key) => ({ ...key, targets: key.targets.map((column) => renamed(key.table, column)) })) ??
+      [],
     taken,
     usedFills: new Set(),
     changes: [],
     notes: [],
   };
+  project.drafts.set(table, draft);
+  if (draft.other) {
+    draft.notes.push(`${table} is ${draft.other} in the database. It stays as it is.`);
+    return draft;
+  }
+  const wanted = wantedIndexes(entity);
+  if (draft.isNew) {
+    createNewTable(draft, wanted);
+    return draft;
+  }
+
   renameColumns(draft);
   dropColumns(draft);
   dropUnique(draft, wanted);
+  dropForeignKeys(draft);
   matchColumns(draft);
   matchUnique(draft);
   matchIndexes(draft, wanted);
@@ -749,26 +982,27 @@ const compareTable = (
     if (draft.usedFills.has(column)) continue;
     draft.notes.push(`${column} isn't filled in, because it's neither new nor about to become required.`);
   }
-  return { table, changes: draft.changes, notes: draft.notes };
+  return draft;
 };
 
 /**
- * What makes the tables match their definitions, table by table. It only compares: nothing runs, and `checks` say what
- * to ask the database before a change can be made.
+ * What makes the tables match their definitions, table by table, each after the ones it refers to. It only compares:
+ * nothing runs, and `checks` say what to ask the database before a change can be made. `inOrder` puts the changes in
+ * the order to make them in.
  */
 export const compareTables = (
   entities: readonly IEntity[],
   live: readonly LiveTable[],
   requests: ReadonlyMap<string, TableRequests> = new Map(),
 ): TableComparison[] => {
-  const taken = new Set(live.map(({ name }) => name));
-  return entities.map((entity) => {
-    const { tableName } = entity.dbConfig;
-    return compareTable(
-      entity,
-      live.find(({ name }) => name === tableName),
-      requests.get(tableName) ?? NO_REQUESTS,
-      taken,
-    );
-  });
+  const project: Project = {
+    entities,
+    live: new Map(live.map((table) => [table.name, table])),
+    requests,
+    drafts: new Map(),
+  };
+  const taken = new Set(project.live.keys());
+  const drafts = inCreationOrder(entities).map((entity) => compareTable(entity, project, taken));
+  drafts.forEach(matchForeignKeys);
+  return drafts.map(({ table, changes, notes }) => ({ table, changes, notes }));
 };

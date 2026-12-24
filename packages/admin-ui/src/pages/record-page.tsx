@@ -1,20 +1,21 @@
-import type { IEntity } from "adminxjs/entities";
+import { type IEntity, describeDeletion, referencesOf, titleFieldsOf, titleOf } from "adminxjs/entities";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useParams } from "wouter";
 
-import { formatValue } from "@/components/admin/datas/columns";
+import { RecordLink } from "@/components/admin/datas/record-link";
 import DeleteConfirmationDialog from "@/components/delete-confirmation-dialog";
 import { EditDialog } from "@/components/edit-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { deleteEntity, getEntity } from "@/lib/api";
-import { useEntity } from "@/lib/config";
+import { useConfig, useEntity } from "@/lib/config";
 import type { EntityField } from "@/lib/entity-form";
+import { formatValue } from "@/lib/format-value";
+import { type Row, includeAllOf, nameOf } from "@/lib/records";
 import { recordId } from "@/lib/utils";
 
-type Row = Record<string, any>;
 type Result = { row: Row } | { missing: true } | { error: string };
 
 export default function RecordPage() {
@@ -33,6 +34,8 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
   const { tableName } = entity.dbConfig;
   const { singularName, pluralName } = entity.display;
   const listHref = `/${tableName}/list`;
+  const { entities } = useConfig();
+  const include = includeAllOf(entity, entities);
   const [, navigate] = useLocation();
 
   const [result, setResult] = useState<Result | null>(null);
@@ -45,7 +48,7 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
   useEffect(() => {
     // Ignore a response that arrives after a newer request started or the page unmounted.
     let ignore = false;
-    getEntity(id, tableName).then((res) => {
+    getEntity(id, tableName, include).then((res) => {
       if (ignore) return;
       const row = res.data?.responseObject;
       if (row) setResult({ row });
@@ -56,7 +59,7 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
     return () => {
       ignore = true;
     };
-  }, [id, tableName, reloadCount]);
+  }, [id, tableName, include, reloadCount]);
 
   /** Deletes the record. The dialog stays open when this resolves to false. */
   const handleConfirmDelete = async () => {
@@ -76,7 +79,7 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
   };
 
   const row = result && "row" in result ? result.row : undefined;
-  const name = row && (row.name || row.title);
+  const name = row && titleFieldsOf(entity).length ? titleOf(entity, row) : undefined;
 
   let content: ReactNode;
   if (result === null) {
@@ -113,16 +116,25 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
       />
     );
   } else {
+    const references = referencesOf(entity, entities);
     content = (
       <dl className="divide-y rounded-md border">
-        {entity.fields.map((field) => (
-          <div key={field.dbConfig.columnName} className="grid gap-1 px-4 py-3 md:grid-cols-[12rem_1fr] md:gap-4">
-            <dt className="text-sm font-medium text-slate-600">{field.inputOptions.label}</dt>
-            <dd className="min-w-0 text-sm">
-              <Value field={field} value={result.row[field.dbConfig.columnName]} />
-            </dd>
-          </div>
-        ))}
+        {entity.fields.map((field) => {
+          const reference = references.find((candidate) => candidate.field === field);
+          const record = reference && result.row[reference.name];
+          return (
+            <div key={field.dbConfig.columnName} className="grid gap-1 px-4 py-3 md:grid-cols-[12rem_1fr] md:gap-4">
+              <dt className="text-sm font-medium text-slate-600">{field.inputOptions.label}</dt>
+              <dd className="min-w-0 break-words text-sm">
+                {record ? (
+                  <RecordLink entity={reference.target} row={record} />
+                ) : (
+                  <Value field={field} value={result.row[field.dbConfig.columnName]} />
+                )}
+              </dd>
+            </div>
+          );
+        })}
       </dl>
     );
   }
@@ -134,7 +146,7 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
       </Link>
       <div className="mb-6 mt-2 flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="break-words text-2xl font-bold">{name ? String(name) : singularName}</h1>
+          <h1 className="break-words text-2xl font-bold">{name || singularName}</h1>
           {name && <p className="mt-1 text-sm text-slate-600">{singularName}</p>}
         </div>
         {row && (
@@ -151,8 +163,8 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
         isOpen={confirmingDelete}
         onClose={() => setConfirmingDelete(false)}
         onConfirm={handleConfirmDelete}
-        title={`Delete ${name || "this item"}?`}
-        description="This action cannot be undone. The item will be permanently deleted from the database."
+        title={`Delete ${row ? nameOf(entity, row) : "this item"}?`}
+        description={["This can't be undone.", ...describeDeletion(entity, entities)].join(" ")}
       />
     </div>
   );

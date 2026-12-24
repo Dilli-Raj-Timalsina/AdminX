@@ -3,8 +3,17 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfig } from "@/lib/config";
-import { type IEntity, describeRules, fieldRules } from "adminxjs/entities";
+import {
+  type IEntity,
+  type OnDelete,
+  describeDeletion,
+  describeRules,
+  fieldRules,
+  referencesOf,
+  referrersOf,
+} from "adminxjs/entities";
 import { Copy, Plus } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 
@@ -17,6 +26,7 @@ const fieldFlags = (field: IEntity["fields"][number]) =>
     field.dbConfig.nullable && "nullable",
     field.dbConfig.unique && "unique",
     field.dbConfig.indexed && "indexed",
+    field.dbConfig.references && `refers to ${field.dbConfig.references}`,
     field.inputOptions.required && "required",
     field.inputOptions.readOnly && "read-only",
     field.inputOptions.hidden && "hidden",
@@ -32,8 +42,54 @@ const Detail = ({ label, value, mono }: { label: string; value: string; mono?: b
   </div>
 );
 
+/** What deleting the record that a field refers to does, where `plural` are the records with the field. */
+const onDeleteText = (onDelete: OnDelete, plural: string) =>
+  ({
+    restrict: `One can't be deleted while ${plural} refer to it.`,
+    cascade: `Deleting one deletes its ${plural} too.`,
+    "set-null": "Deleting one empties this field.",
+  })[onDelete];
+
+/** What an entity's fields refer to, and which fields of others refer to it. */
+function Relations({
+  entity,
+  entities,
+  onOpen,
+}: { entity: IEntity; entities: readonly IEntity[]; onOpen: (key: string) => void }) {
+  const references = referencesOf(entity, entities);
+  const referrers = referrersOf(entity, entities);
+  const link = (other: IEntity) => (
+    <button type="button" className="text-blue-700 hover:underline" onClick={() => onOpen(other.key)}>
+      {other.display.pluralName}
+    </button>
+  );
+  return (
+    <div className="space-y-2 text-sm">
+      <h3 className="text-base font-semibold">Relations</h3>
+      {!references.length && !referrers.length && <p className="text-slate-500">None</p>}
+      <ul className="space-y-1">
+        {references.map(({ field, target }) => (
+          <li key={field.key}>
+            <span className="font-mono">{field.dbConfig.columnName}</span> refers to {link(target)}.{" "}
+            {onDeleteText(field.dbConfig.onDelete ?? "restrict", entity.display.pluralName.toLowerCase())}
+          </li>
+        ))}
+        {referrers.map(({ entity: other, field }) => (
+          <li key={`${other.key}.${field.key}`}>
+            {link(other)} refer to it in <span className="font-mono">{field.dbConfig.columnName}</span>.
+          </li>
+        ))}
+      </ul>
+      {referrers.length > 0 && (
+        <p className="text-slate-500">Deleting one: {describeDeletion(entity, entities).join(" ")}</p>
+      )}
+    </div>
+  );
+}
+
 export default function ManageEntitiesPage() {
   const { entities: entityList, paths } = useConfig();
+  const [openKey, setOpenKey] = useState(entityList[0]?.key);
   const copyCode = async (entity: IEntity) => {
     await navigator.clipboard.writeText(toCode(entity));
     toast.success("Entity code copied to clipboard!");
@@ -57,7 +113,7 @@ export default function ManageEntitiesPage() {
       </div>
 
       <Card className="w-full">
-        <Tabs defaultValue={entityList[0]?.key} className="w-full">
+        <Tabs value={openKey} onValueChange={setOpenKey} className="w-full">
           <CardHeader>
             <div className="flex justify-between items-center gap-4">
               <CardTitle>Entities</CardTitle>
@@ -108,22 +164,7 @@ export default function ManageEntitiesPage() {
                   </Table>
                 </div>
 
-                <div>
-                  <h3 className="font-semibold mb-2">Relations</h3>
-                  {entity.relations.length ? (
-                    <ul className="text-sm space-y-1">
-                      {entity.relations.map((relation) => (
-                        <li key={relation.key}>
-                          <span className="font-mono">{relation.key}</span>: {relation.type} →{" "}
-                          {relation.targetEntityKey}.{relation.targetFieldKey}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-sm text-slate-500">None</p>
-                  )}
-                  <p className="text-xs text-slate-500 mt-2">Relations are not created in the database yet.</p>
-                </div>
+                <Relations entity={entity} entities={entityList} onOpen={setOpenKey} />
 
                 <details>
                   <summary className="cursor-pointer font-semibold">Definition code</summary>

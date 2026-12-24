@@ -7,7 +7,7 @@ import { generateCreateSchema } from "@/core/crud-schema";
 import { CrudService } from "@/core/crud-service";
 import { type Database, createDatabase } from "@/core/database";
 import { syncEntityTables } from "@/core/sync-tables";
-import { type IDbColumnType, resolveEntity } from "@/entities";
+import { type IDbColumnType, type OnDelete, resolveEntity } from "@/entities";
 import { silentLogger } from "@/logger";
 import { REPORTED } from "@/migrate/__tests__/live";
 import { readLiveTables } from "@/migrate/live-tables";
@@ -17,7 +17,7 @@ import { toSql } from "@/migrate/statement";
 import { databaseUrl } from "./harness";
 
 const UUID = "3f2504e0-4f89-41d3-9a0c-0305e82c330";
-const TEXTS = ["", " ", "a", "12", " 12 ", "-1.5", "true", "2025-01-31", "01/02/2025", `${UUID}1`, '{"a":1}'];
+const TEXTS = ["", " ", "a", "12", " 12 ", "-1.5", "true", "2025-01-31", "01/02/2025", `${UUID}1`, '{"a":1}', "row 1"];
 
 /** Values for the rows of a column. Some of them can become another type, and some can't. */
 const VALUES: Record<IDbColumnType, unknown[]> = {
@@ -25,8 +25,8 @@ const VALUES: Record<IDbColumnType, unknown[]> = {
   char: ["a", "1", "", " "],
   varchar: [...TEXTS, "x".repeat(255)],
   text: [...TEXTS, "x".repeat(300)],
-  smallint: [0, 7, -32768],
-  integer: [0, 7, 99999],
+  smallint: [0, 1, 7, -32768],
+  integer: [0, 1, 7, 99999],
   float: [0, 0.1, 1e300],
   date: ["2025-01-31", "0001-01-01"],
   timestamp: ["2025-01-31T09:30:00", "2025-06-30T23:59:59.999999"],
@@ -54,11 +54,16 @@ const DATES: readonly IDbColumnType[] = ["date", "timestamp", "timestamptz"];
 
 const COLUMNS = ["a", "b", "c", "d"];
 const columnArbitrary = fc.record({
-  type: fc.constantFrom(...(Object.keys(REPORTED) as IDbColumnType[])),
+  type: fc.oneof(
+    { weight: 3, arbitrary: fc.constantFrom(...(Object.keys(REPORTED) as IDbColumnType[])) },
+    { weight: 1, arbitrary: fc.constant<IDbColumnType>("uuid") }, // What most columns with references are.
+  ),
   nullable: fc.boolean(),
   unique: fc.nat(3).map((number) => number === 0),
   indexed: fc.boolean(),
   isStamped: fc.nat(3).map((number) => number === 0),
+  references: fc.constantFrom("things", "others", "others", undefined),
+  onDelete: fc.constantFrom<OnDelete>("restrict", "cascade", "set-null"),
 });
 const tableArbitrary = fc.record({
   id: fc.constantFrom<IDbColumnType>("uuid", "uuid", "uuid", "uuid", "integer", "varchar"),
@@ -78,19 +83,30 @@ type Column = Table["columns"][string];
 /** Whether Postgres gives the column the current time. */
 const isStamped = ({ type, isStamped }: Column) => isStamped && DATES.includes(type);
 
-const entityOf = ({ id, timestamps, columns, indexes }: Table) =>
-  resolveEntity({
+/** Another table, for columns to refer to. */
+const others = resolveEntity({ key: "others", fields: [{ key: "label", dbConfig: { type: "varchar" } }] });
+
+/** What a column refers to. It has to have the type of the id there. */
+const targetOf = ({ id }: Table, { type, references }: Column) =>
+  type === (references === "things" ? id : "uuid") ? references : undefined;
+
+const entityOf = (table: Table) => {
+  const { id, timestamps, columns, indexes } = table;
+  return resolveEntity({
     key: "things",
     dbConfig: { timestamps, indexes: indexes.filter(({ fields }) => fields.every((name) => name in columns)) },
     fields: [
       { key: "id", dbConfig: { type: id } },
       ...Object.entries(columns).map(([key, column]) => {
         const { type, nullable, unique, indexed } = column;
-        const dbConfig = isStamped(column) ? { autoTimestamp: "create" as const } : { nullable, unique };
-        return { key, dbConfig: { type, indexed, ...dbConfig } };
+        if (isStamped(column)) return { key, dbConfig: { type, indexed, autoTimestamp: "create" as const } };
+        const references = targetOf(table, column);
+        const onDelete = column.onDelete === "set-null" && !nullable ? "restrict" : column.onDelete;
+        return { key, dbConfig: { type, nullable, unique, indexed, ...(references && { references, onDelete }) } };
       }),
     ],
   });
+};
 
 let client: Client;
 
@@ -139,7 +155,7 @@ const inNewSchema = async (work: () => Promise<void>) => {
 type Row = Record<string, unknown>;
 const readRows = async () =>
   (await db.query<{ row: Row }>("SELECT to_jsonb(things) AS row FROM things ORDER BY id")).rows.map(({ row }) => row);
-const readAll = async () => ({ table: (await readLiveTables(db.query, ["things"]))[0], rows: await readRows() });
+const readAll = async () => ({ tables: await readLiveTables(db.query, ["things", "others"]), rows: await readRows() });
 
 /** What these statements make of the table, or undefined when Postgres refuses one. Nothing stays changed. */
 const tryOut = async (sql: string) => {
@@ -160,10 +176,13 @@ const insertRows = async ({ id, columns }: Table, count: number, pick: fc.Genera
       return pick(fc.constantFrom<unknown[]>, ...VALUES[column.type], ...(canBeEmpty ? [null] : []));
     });
     const into = ["id", ...names].map((name) => `"${name}"`).join(", ");
-    const places = [id === "varchar" ? `'row ${row}'` : "DEFAULT", ...names.map((_name, index) => `$${index + 1}`)];
+    // These ids are also among the values, so that some rows refer to others.
+    const ids = { varchar: `'row ${row}'`, uuid: `'${UUID}${row}'` };
+    const places = [ids[id as keyof typeof ids] ?? "DEFAULT", ...names.map((_name, index) => `$${index + 1}`)];
     await db
       .query(`INSERT INTO things (${into}) VALUES (${places.join(", ")})`, values)
-      .catch(({ code }: { code?: string }) => expect(code).toBe("23505")); // Another row has the same value.
+      // Another row has the same value, or none has the id that it refers to.
+      .catch(({ code }: { code?: string }) => expect(["23505", "23503"]).toContain(code));
   }
 };
 
@@ -197,17 +216,24 @@ it(
     timeout: 10_000 + runs * 400,
   },
   async () => {
-    const seen = { migrated: 0, refused: 0 };
+    const seen = { migrated: 0, refused: 0, referring: 0 };
 
     const check = async (before: Table, after: Table, count: number, pick: fc.GeneratorValue) => {
       const [old, wanted] = [entityOf(before), entityOf(after)];
-      await syncEntityTables(db, [old], silentLogger);
+      // Now and then, the other table is as new as what refers to it.
+      const isReferredTo = old.fields.some(({ dbConfig }) => dbConfig.references === "others");
+      if (isReferredTo || pick(fc.nat, 3)) {
+        await syncEntityTables(db, [others], silentLogger);
+        await db.query(`INSERT INTO others (id, label) VALUES ('${UUID}1', 'one'), ('${UUID}9', 'nine')`);
+      }
+      await syncEntityTables(db, isReferredTo ? [old, others] : [old], silentLogger);
       await insertRows(before, count, pick);
       const { rename, drop, fill, options } = pickRequests(before, after, pick);
-      const requests = readRequests([wanted], options);
+      const entities = [wanted, others];
+      const requests = readRequests(entities, options);
 
       const unchanged = await readAll();
-      const migration = await planMigration(db.query, [wanted], requests);
+      const migration = await planMigration(db.query, entities, requests);
       expect(await readAll()).toEqual(unchanged);
       const changes = changesOf(migration);
       const problems = changes.flatMap(({ problem, statements }) => (problem ? [{ ...problem, statements }] : []));
@@ -221,15 +247,16 @@ it(
       }
 
       seen.migrated++;
+      if (wanted.fields.some(({ dbConfig }) => dbConfig.references)) seen.referring++;
       expect(await applyMigration(db.transaction, migration)).toBe(true);
       const migrated = await readAll();
       expect(migrated).toEqual(outcome);
 
       // Nothing is left to do, also when a deployment asks for the same again.
-      expect(changesOf(await planMigration(db.query, [wanted]))).toEqual([]);
-      expect(changesOf(await planMigration(db.query, [wanted], requests))).toEqual([]);
+      expect(changesOf(await planMigration(db.query, entities))).toEqual([]);
+      expect(changesOf(await planMigration(db.query, entities, requests))).toEqual([]);
       const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-      await syncEntityTables(db, [wanted], logger);
+      await syncEntityTables(db, entities, logger);
       expect(logger.warn).not.toHaveBeenCalled();
 
       // Every row is still there, with the values it had.
@@ -254,7 +281,9 @@ it(
       if (after.id === "varchar") record.id = "new";
       const created = await service.create(wanted, generateCreateSchema(wanted).parse(record));
       const isUnique = given.some(([, { unique }]) => unique) || wanted.dbConfig.indexes?.some(({ unique }) => unique);
-      expect(isUnique ? [201, 409] : [201]).toContain(created.statusCode);
+      // Also by a foreign key that only the old definition asked for: it stays.
+      const isReferring = migrated.tables.some(({ name, foreignKeys }) => name === "things" && foreignKeys.length);
+      expect(isUnique || isReferring ? [201, 409] : [201]).toContain(created.statusCode);
       if (created.statusCode !== 201) return;
       const row = (await readRows()).find(({ id }) => id === (created.responseObject as Row).id) as Row;
       const recently = Date.now() - 2 * 86_400_000; // Whatever the time zone.
@@ -269,8 +298,10 @@ it(
       ),
       { numRuns: runs },
     );
-    // Otherwise this wouldn't prove much.
-    expect(seen.migrated).toBeGreaterThan(runs / 5);
+    // Otherwise this wouldn't prove much. The cases are random, so these are well below what 200 usually give:
+    // about 55, 145 and 25.
+    expect(seen.migrated).toBeGreaterThan(runs / 10);
     expect(seen.refused).toBeGreaterThan(runs / 10);
+    expect(seen.referring).toBeGreaterThan(runs / 40);
   },
 );

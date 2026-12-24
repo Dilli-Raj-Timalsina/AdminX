@@ -1,7 +1,7 @@
 // The entity format and the rules the server and the admin panel share. Safe to import in a browser: nothing here
 // depends on Node.js, Express or Postgres.
 
-export { EntityDefinitionError, type EntityProblem, findEntityProblems } from "./check";
+export { type CheckOptions, EntityDefinitionError, type EntityProblem, findEntityProblems } from "./check";
 export {
   FILTER_OPERATORS,
   type FilterOperator,
@@ -14,6 +14,16 @@ export {
   isSortable,
 } from "./columns";
 export { defineEntity } from "./define";
+export {
+  type Reference,
+  describeDeletion,
+  namedReferencesOf,
+  referencesOf,
+  referrersOf,
+  searchesOf,
+  titleFieldsOf,
+  titleOf,
+} from "./references";
 export { COLUMN_INPUT_TYPES, resolveEntity, toLabel, toSnakeCase } from "./resolve";
 export { type FieldRules, brokenRules, describeRules, fieldRules } from "./rules";
 export type {
@@ -22,6 +32,5 @@ export type {
   IDbColumnType,
   IEntity,
   IEntityField,
-  IEntityRelation,
-  IEntityRelationType,
+  OnDelete,
 } from "./types";

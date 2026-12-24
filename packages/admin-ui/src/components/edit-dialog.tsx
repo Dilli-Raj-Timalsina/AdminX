@@ -13,10 +13,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { editEntity } from "@/lib/api";
+import { type Row, idOf } from "@/lib/records";
 
 type EditDialogProps = {
   entity: IEntity;
-  initialData: Record<string, any>;
+  initialData: Row;
   /** Called after a successful save. */
   onSaved?: () => void;
 };
@@ -25,7 +26,7 @@ export function EditDialog({ entity, initialData, onSaved }: EditDialogProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   const handleSubmit = async (changes: Record<string, unknown>) => {
-    const res = await editEntity(initialData.id, entity.dbConfig.tableName, changes);
+    const res = await editEntity(idOf(entity, initialData), entity.dbConfig.tableName, changes);
     if (res.error) {
       toast.error(res.error, {
         position: "bottom-right",

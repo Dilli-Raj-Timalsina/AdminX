@@ -97,11 +97,12 @@ They refuse:
 - properties AdminX doesn't know, and values of the wrong type
 - table and column names that aren't plain identifiers: letters, digits and underscores, not starting with a digit, and at most 63 characters
 - two entities with the same key or table, and two fields with the same key or column
+- [references](#relations) to an entity that isn't there, or whose id has another type
 - an input that can't fill its column, such as a `checkbox` for a `varchar`, and options that are missing, repeated or unused
 - [rules](#rules) that don't suit the column type or contradict each other, and patterns that aren't valid regular expressions
-- indexes on fields the entity doesn't have
+- indexes and `titleFields` that name fields the entity doesn't have
 
-To run the checks in your own tools, call `findEntityProblems(definitions)` from `adminxjs`, or from `adminxjs/entities` in a browser. It takes a list of definitions, or any other JSON, and returns one `{ message, where, entity, path }` per problem, or an empty list for definitions AdminX accepts. `defineEntity` and `adminx()` throw an `EntityDefinitionError` with the same list in `problems`.
+To run the checks in your own tools, call `findEntityProblems(definitions)` from `adminxjs`, or from `adminxjs/entities` in a browser. It takes a list of definitions, or any other JSON, and returns one `{ message, where, entity, path }` per problem, or an empty list for definitions AdminX accepts. Pass all the entities that refer to each other, or `{ partial: true }` as the third argument when some may be missing. `defineEntity` and `adminx()` throw an `EntityDefinitionError` with the same list in `problems`.
 
 ## Defaults
 
@@ -114,10 +115,10 @@ To run the checks in your own tools, call `findEntityProblems(definitions)` from
 | `display.singularName` | the plural name without its plural ending. Set it when the guess is wrong. | "Categories" → "Category" |
 | a field with key `id` | a `uuid` primary key that Postgres generates, read-only in the admin panel | |
 | `dbConfig.columnName` | the field's `key` in snake_case | `inStock` → `in_stock` |
-| `inputOptions.label` | the field's `key` in words, with `ID`, `URL`, `ISBN` and similar in capitals | `authorId` → "Author ID" |
-| `inputOptions.type` | the input for the column type, from the [column types](#column-types) table. With `selectOptions`, `select` for text columns and `multi-select` for `jsonb`. | `boolean` → `checkbox` |
+| `inputOptions.label` | the field's `key` in words, with `ID`, `URL`, `ISBN` and similar in capitals. A field with `references` shows a record, so it goes without the `ID`. | `taxId` → "Tax ID", `authorId` → "Author" |
+| `inputOptions.type` | the input for the column type, from the [column types](#column-types) table. With `selectOptions`, `select` for text columns and `multi-select` for `jsonb`. With `references`, `select`. | `boolean` → `checkbox` |
+| `dbConfig.indexed` on a field with `references` | `true`, unless the field is `unique`, which has an index already | |
 | `inputOptions.readOnly` on a `uuid`, `integer` or `smallint` `id` | `true`, since Postgres generates it | |
-| `relations` | `[]` | |
 
 A complete `IEntity` written out in full is a valid definition too, and `defineEntity` leaves what it sets alone.
 
@@ -130,9 +131,8 @@ interface IEntity {
     tableName: string;
     indexes?: Array<{ fields: string[]; unique: boolean }>;
   };
-  display: { singularName: string; pluralName: string; description?: string };
+  display: { singularName: string; pluralName: string; description?: string; titleFields?: string[] };
   fields: IEntityField[];
-  relations: IEntityRelations;
 }
 ```
 
@@ -144,8 +144,8 @@ interface IEntity {
 | `dbConfig.timestamps` | Adds `created_at` and `updated_at` columns that the database fills in. See [Timestamps](#timestamps). |
 | `display.singularName`, `display.pluralName` | Labels in the admin panel, such as "New user" and "Users", and in the API docs. |
 | `display.description` | Shown on the dashboard, in the entity viewer and in the API docs. |
+| `display.titleFields` | The fields that name a record where another one refers to it. See [A record's name](#a-records-name). |
 | `fields` | The columns. See [Field options](#field-options). |
-| `relations` | Declared links to other entities. Not created yet; see [Relations](#relations). |
 
 ## Field options
 
@@ -157,6 +157,8 @@ interface IEntity {
 | `dbConfig.nullable` | Allows `NULL`: the property may be omitted or sent as `null`. Without it, the column is `NOT NULL`. |
 | `dbConfig.unique` | Adds a `UNIQUE` constraint. Duplicates are rejected with 409. |
 | `dbConfig.indexed` | Creates an index on the column. |
+| `dbConfig.references` | The key of the entity whose record the column holds the id of. See [Relations](#relations). |
+| `dbConfig.onDelete` | What happens to this record when the one it refers to is deleted: `"restrict"`, `"cascade"` or `"set-null"`. See [When a record is deleted](#when-a-record-is-deleted). |
 | `dbConfig.autoTimestamp` | `"create"` or `"update"`: the database fills the column with the current time, and clients can't set it. See [Timestamps](#timestamps). |
 | `inputOptions.type` | The admin panel input: `text`, `textarea`, `checkbox`, `select`, `number`, `date`, `json`, `uuid` or `multi-select`. |
 | `inputOptions.label` | The label in forms and table headers, also used in validation messages. |
@@ -174,7 +176,7 @@ interface IEntity {
 | `saveOptions.transform` | `(value) => newValue`. Runs on the server after validation, before the value is saved. |
 | `displayOptions.format` | Deprecated: the admin panel runs in the browser and no longer receives functions, so it has no effect. Admin tables show dates, numbers, booleans and select labels in a readable form on their own. |
 
-The admin panel's create form and edit dialog show an input for each field, chosen by `inputOptions.type`, and check each value against the column type, `required`, `nullable` and the [rules](#rules) before sending it. An empty input becomes `null` in a nullable column. The edit dialog shows read-only fields too, and sends only the fields that changed. When the API rejects a value, such as a duplicate, its message appears on that input.
+The admin panel's create form and edit dialog show an input for each field, chosen by `inputOptions.type`, and check each value against the column type, `required`, `nullable` and the [rules](#rules) before sending it. A field with `references` gets a list of records to choose from, by name and with a search. To type ids instead, set `inputOptions.type` to `uuid`, or to the input for the id's type. An empty input becomes `null` in a nullable column. The edit dialog shows read-only fields too, and sends only the fields that changed. When the API rejects a value, such as a duplicate, its message appears on that input.
 
 ## Column types
 
@@ -199,7 +201,7 @@ Numbers must be JSON numbers, not strings: `{ "price": 120 }`, not `{ "price": "
 
 `saveOptions.validate` and `saveOptions.transform` get a `jsonb` value as parsed JSON, such as an array, not as text. Postgres doesn't keep the order of an object's keys in `jsonb`.
 
-Lists can be [sorted](api.md#listing) by every column except `jsonb` ones, and their search looks in the `char`, `varchar` and `text` columns.
+Lists can be [sorted](api.md#listing) by every column except `jsonb` ones, and their search looks in the `char`, `varchar` and `text` columns. Both also work with the names of [related records](api.md#related-records).
 
 On a `char`, `varchar` or `text` column with a `select` input, the API accepts only the `value`s listed in `selectOptions`.
 
@@ -341,16 +343,89 @@ Index names are cut to Postgres's 63-character limit.
 
 ## Relations
 
-`relations` declares links between entities:
+A field can hold the id of a record of another entity. Say so with `references`, which names the other entity by its key:
 
-```ts
-relations: [{ key: "author", type: "many-to-one", targetEntityKey: "users", targetFieldKey: "id" }],
+```json
+{
+  "key": "appointments",
+  "fields": [
+    { "key": "patientId", "dbConfig": { "type": "uuid", "references": "patients", "onDelete": "cascade" } },
+    { "key": "doctorId", "dbConfig": { "type": "uuid", "references": "doctors" } },
+    { "key": "startsAt", "dbConfig": { "type": "timestamptz" } }
+  ]
+}
 ```
 
-The types are `many-to-one`, `one-to-one`, `one-to-many` and `many-to-many`.
+The columns become foreign keys, so Postgres refuses an appointment with a doctor who doesn't exist:
 
-> [!IMPORTANT]
-> Relations aren't implemented yet. No foreign keys or join tables are created, and the API ignores them. [#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8) tracks the work.
+```sql
+CREATE TABLE IF NOT EXISTS "appointments" (
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  "patient_id" UUID NOT NULL REFERENCES "patients" ("id") ON DELETE CASCADE,
+  "doctor_id" UUID NOT NULL REFERENCES "doctors" ("id"),
+  "starts_at" TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_appointments_patient_id" ON "appointments" ("patient_id");
+CREATE INDEX IF NOT EXISTS "idx_appointments_doctor_id" ON "appointments" ("doctor_id");
+```
+
+Everything else follows from the definition:
+
+- **The admin panel** shows the doctor's name instead of an id, as a link to the doctor's page. Forms have a searchable list of doctors to choose from.
+- **The API** returns the doctor with the appointment when you ask for it, with [`?include=doctor`](api.md#related-records). Lists sort by the doctor's name with `?sort=doctor`, and `search` looks in it.
+- **AI agents** do the same over MCP, where `describe_entities` tells them which entities refer to which.
+
+`type` is that of the other entity's id: `uuid`, unless it has [another one](#primary-keys). An entity can refer to itself, as with a task's `parentId`, and two entities can refer to each other. It doesn't matter which one you list first.
+
+### Kinds of relations
+
+| Relation | What to define |
+| --- | --- |
+| **Many to one:** an appointment has one doctor, and a doctor has many appointments | `references` in the appointment's `doctorId`. The doctor needs nothing: `GET /api/appointments?doctor_id=<id>` lists their appointments. |
+| **One to one:** a user has one profile | The same in the profile's `userId`, with `unique: true` |
+| **Optional:** a book may have no author | The same in the book's `authorId`, with `nullable: true` |
+| **Many to many:** a student takes many courses, and a course has many students | An entity for the links between them, which refers to both |
+
+Here is one for the students and their courses. Its unique index refuses the same pair twice:
+
+```json
+{
+  "key": "enrollments",
+  "dbConfig": { "indexes": [{ "fields": ["studentId", "courseId"], "unique": true }] },
+  "fields": [
+    { "key": "studentId", "dbConfig": { "type": "uuid", "references": "students", "onDelete": "cascade" } },
+    { "key": "courseId", "dbConfig": { "type": "uuid", "references": "courses", "onDelete": "cascade" } }
+  ]
+}
+```
+
+It's an entity like any other, so it can have more fields, such as a grade.
+
+### When a record is deleted
+
+`onDelete` says what happens to a record when the one it refers to is deleted:
+
+| `onDelete` | What happens |
+| --- | --- |
+| `"restrict"` | Nothing is deleted: the other record has to stay as long as this one refers to it. This is the default. The API answers with a 409, such as `Can't delete this doctor: appointments still refer to it. Change or delete those first.` |
+| `"cascade"` | This record is deleted too. |
+| `"set-null"` | This record stays, and its column is emptied. The field has to be `nullable`. |
+
+People see this before they delete anything: the admin panel's dialog says what will happen to the records that refer to this one. Agents read it in the description of the delete tool.
+
+### A record's name
+
+Where one record refers to another, the admin panel shows the other one's name. That's its `name`, `title` or `fullName`, or its `firstName` and `lastName`, or else the first text field that isn't a list of options. To choose other fields, set `display.titleFields`:
+
+```json
+"display": { "titleFields": ["number", "placedOn"] }
+```
+
+An entity without a text field has no name. The panel then shows a few of the record's values, and lists aren't sorted or searched by it.
+
+### If you used `relations`
+
+Definitions once took a list of `relations`, and AdminX never did anything with it. Now it refuses the definition, and says which `references` to write instead. An empty list is still accepted.
 
 ## Changing an entity
 

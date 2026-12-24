@@ -6,6 +6,7 @@ When you change an entity whose table already exists, `adminx migrate` changes t
 - [What only you can decide](#what-only-you-can-decide)
 - [What it changes](#what-it-changes)
 - [Type changes](#type-changes)
+- [References to other tables](#references-to-other-tables)
 - [In a deployment](#in-a-deployment)
 - [With another migration tool](#with-another-migration-tool)
 - [For AI agents](#for-ai-agents)
@@ -99,13 +100,14 @@ Repeat an option to use it for more than one column. Put quotes around a value t
 | `type` | The column's type changes, and its values are converted. See [Type changes](#type-changes). |
 | `unique` | The rule is added or removed. While rows repeat a value it can't be added, and `migrate` prints the query that finds them. |
 | `indexed`, `dbConfig.indexes` | Missing indexes are created, as they are when AdminX starts. One that's no longer in the definition stays, and a note shows how to delete it. A unique one is deleted, because it would refuse rows that the definition allows. |
+| `references`, `onDelete` | The column's foreign key is added or changed. One that's no longer in the definition stays, and a note shows how to remove it. See [References to other tables](#references-to-other-tables). |
 | `dbConfig.timestamps` | `created_at` and `updated_at` are added, with the current time in the rows that are there. |
 | Another `key` or `dbConfig.tableName` | There's a new, empty table, and the old one stays as it is. To give an entity another key and keep its table, set `dbConfig.tableName` to the table's name. |
 | An entity is gone | The table stays, with its rows. |
 
 Labels, inputs, descriptions and [rules](entities.md#rules) aren't stored in the table, so they need no migration.
 
-Whatever AdminX didn't make stays as it is: other columns, defaults, constraints, triggers and indexes that you added yourself.
+Whatever AdminX didn't make stays as it is: other columns, defaults, constraints, triggers and indexes that you added yourself. When a column has a foreign key that its definition doesn't mention, a note says how to add it there, or how to remove it.
 
 ## Type changes
 
@@ -134,6 +136,32 @@ If a value can't be converted, nothing is changed, and `migrate` says which valu
 Every other change, such as `timestamptz` to `date`, is made only when the column has no values. Otherwise, keep the old field and add another one, or start over with an empty column as above.
 
 A column that can already hold every value of the new type isn't changed. For example, a `text` column stays `text` when the field becomes a `varchar`: the API checks the length of new values. The primary key keeps its type, because other tables may refer to it.
+
+## References to other tables
+
+When a field gets [`references`](entities.md#relations), its column becomes a foreign key. Say the clinic's appointments held the ids of doctors all along, and now the definition says so:
+
+```text
+appointments
+  x Make doctor_id refer to doctors
+      1 row has a doctor_id that no row of doctors has.
+      Correct those rows first. To find them: SELECT value, count(*) FROM …
+
+Nothing was changed on localhost:5432/clinic: 1 change can't be made yet.
+```
+
+Until then nothing checked the ids, so some can belong to doctors who are gone. Postgres accepts the foreign key only once every id is one that exists. The query in the message finds the others. If the column can be empty, `migrate` also prints the SQL that empties it in those rows. Correct them, and run it again:
+
+```text
+appointments
+  ~ Make doctor_id refer to doctors
+
+  ALTER TABLE "appointments" ADD FOREIGN KEY ("doctor_id") REFERENCES "doctors" ("id");
+
+Apply this change to localhost:5432/clinic? (y/N)
+```
+
+In a new column or table there's nothing to correct, so the foreign key is made along with it.
 
 ## In a deployment
 
@@ -183,7 +211,6 @@ The [builder](builder.md) tells an agent to do this when it changes an entity wh
 ## What it doesn't do
 
 - **It keeps no history.** Each run compares the tables as they are with the definitions as they are, so there are no migration files to keep in order. To undo a change, undo it in the definition and migrate again. That doesn't bring back the values of a column you deleted.
-- **It doesn't create relations.** They [aren't implemented yet](entities.md#relations).
 - **It can't change what something else depends on**, such as the type of a column that a view uses. Postgres refuses that, `migrate` shows its message, and nothing is changed.
 
 ## Troubleshooting

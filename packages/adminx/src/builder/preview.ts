@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { columnDefinitions, generateTableDefinition, indexDefinitions } from "@/core/table-definition";
+import { columnDefinitions, generateTable, indexDefinitions } from "@/core/table-definition";
 import { type EntityDefinition, type IEntity, resolveEntity } from "@/entities";
 import { type FoundDefinition, displayPath } from "@/load-entities";
 import { ENTITY_ACTIONS } from "@/mcp/server";
@@ -25,10 +25,19 @@ export type EntityChange = {
   tableDiffers: boolean;
 };
 
-export type Preview = { id: string; changes: EntityChange[]; warnings: string[] };
+export type Preview = {
+  id: string;
+  changes: EntityChange[];
+  warnings: string[];
+  /** Every entity the project would have, for the ones that refer to each other. */
+  entities: IEntity[];
+};
+
+/** An entity, and all the ones of the project at the same time. */
+type InProject = { entity: IEntity; entities: readonly IEntity[] };
 
 /** What's different between two versions of an entity, in words made only of its names and SQL. */
-const compare = (before: IEntity, after: IEntity) => {
+const compare = ({ entity: before, entities: projectBefore }: InProject, { entity: after, entities }: InProject) => {
   const differences: string[] = [];
   const [tableBefore, table] = [before.dbConfig.tableName, after.dbConfig.tableName];
   if (tableBefore !== table) {
@@ -37,7 +46,7 @@ const compare = (before: IEntity, after: IEntity) => {
     );
   }
 
-  const [columnsBefore, columns] = [columnDefinitions(before), columnDefinitions(after)];
+  const [columnsBefore, columns] = [columnDefinitions(before, projectBefore), columnDefinitions(after, entities)];
   let tableDiffers = false;
   for (const [name, sql] of columns) {
     const sqlBefore = columnsBefore.get(name);
@@ -100,16 +109,9 @@ export const HOW_TO_MIGRATE =
 
 const warningsAbout = (changes: EntityChange[]): string[] => {
   const tables = changes.filter(({ tableDiffers }) => tableDiffers).map(({ entity }) => entity.dbConfig.tableName);
-  const related = changes.filter(({ entity }) => entity.relations.length).map(({ entity }) => entity.key);
+  if (!tables.length) return [];
   return [
-    ...(tables.length
-      ? [
-          `A table that already exists doesn't change with its definition, and requests can fail until it does. That may go for ${tables.map((table) => `"${table}"`).join(", ")}. After you apply this, ${HOW_TO_MIGRATE}. It says which options to add when only the person can decide something, such as whether a field has a new name, or what to put in the rows that are there. Never delete a table or a column to get there without their agreement.`,
-        ]
-      : []),
-    ...(related.length
-      ? [`Relations aren't implemented yet, so AdminX ignores the ones of ${related.join(", ")}.`]
-      : []),
+    `A table that already exists doesn't change with its definition, and requests can fail until it does. That may go for ${tables.map((table) => `"${table}"`).join(", ")}. After you apply this, ${HOW_TO_MIGRATE}. It says which options to add when only the person can decide something, such as whether a field has a new name, or what to put in the rows that are there. Never delete a table or a column to get there without their agreement.`,
   ];
 };
 
@@ -140,9 +142,11 @@ export const previewDefinitions = (project: Project, definitions: readonly unkno
   const others = found.filter((other) => !existing.includes(other));
   const proposed = definitions.map((definition): FoundDefinition => ({ definition }));
   const readable = others.filter(({ unreadable }) => !unreadable);
+  const all = [...readable, ...proposed];
   const problems = problemLines(
-    [...readable, ...proposed],
+    all,
     [...readable.map(nameOf), ...proposed.map((_, index) => `entities[${index}]`)],
+    readable.length < others.length,
   );
   const refuse = (lines: string[]) => {
     const count = lines.length === 1 ? "a problem" : `${lines.length} problems`;
@@ -151,6 +155,8 @@ export const previewDefinitions = (project: Project, definitions: readonly unkno
     );
   };
   if (problems.length) refuse(problems);
+  const entitiesBefore = found.flatMap(({ definition }) => resolveIfValid(definition) ?? []);
+  const entities = all.map(({ definition }) => resolveEntity(definition as EntityDefinition));
 
   const changes = definitions.map((given, index): EntityChange => {
     const { $schema, ...definition } = given as EntityDefinition;
@@ -167,7 +173,7 @@ export const previewDefinitions = (project: Project, definitions: readonly unkno
 
     const was = resolveIfValid(current?.definition);
     const compared = was
-      ? compare(was, entity)
+      ? compare({ entity: was, entities: entitiesBefore }, { entity, entities })
       : { differences: ["replaces a definition that AdminX couldn't read"], tableDiffers: true };
     const action = compared.differences.length ? "change" : "none";
     return { action, file, before, content, entity, ...compared };
@@ -182,11 +188,11 @@ export const previewDefinitions = (project: Project, definitions: readonly unkno
   const hash = createHash("sha256").update(
     JSON.stringify(changes.map(({ file, before, content }) => [file, before, content])),
   );
-  return { id: hash.digest("hex").slice(0, 12), changes, warnings: warningsAbout(changes) };
+  return { id: hash.digest("hex").slice(0, 12), changes, warnings: warningsAbout(changes), entities };
 };
 
 /** The preview as the agent gets it. */
-export const describePreview = ({ id, changes, warnings }: Preview, { paths }: Project) => ({
+export const describePreview = ({ id, changes, warnings, entities }: Preview, { paths }: Project) => ({
   preview: id,
   entities: changes.map(({ action, file, entity, differences }) => {
     const { tableName } = entity.dbConfig;
@@ -196,7 +202,7 @@ export const describePreview = ({ id, changes, warnings }: Preview, { paths }: P
       file: displayPath(file),
       table: tableName,
       ...(action === "change" && { differences }),
-      ...(action === "create" && { sql: generateTableDefinition(entity) }),
+      ...(action === "create" && { sql: generateTable(entity, entities) }),
       restPath: `${paths.api}/${tableName}`,
       ...(paths.admin && { adminPage: `${paths.admin}/${tableName}/list` }),
       ...(paths.mcp && { tools: ENTITY_ACTIONS.map((action) => `${tableName}_${action}`) }),
@@ -208,12 +214,16 @@ export const describePreview = ({ id, changes, warnings }: Preview, { paths }: P
 const MAX_NAMES = 12;
 
 /** What to ask the person. It's made of file names, column names and SQL, never of text the agent wrote. */
-export const approvalQuestion = ({ changes, warnings }: Preview): string => {
+export const approvalQuestion = ({ changes, warnings, entities }: Preview): string => {
   const toWrite = changes.filter(({ action }) => action !== "none");
+  const describeColumn = ({ dbConfig: { columnName, references, onDelete } }: IEntity["fields"][number]) => {
+    const target = references && entities.find(({ key }) => key === references)?.dbConfig.tableName;
+    return target ? `${columnName} → ${target}${onDelete === "cascade" ? " (deleted together)" : ""}` : columnName;
+  };
   const lines = toWrite.map(({ action, file, entity, differences }) => {
     const { tableName } = entity.dbConfig;
     if (action === "change") return `Change ${displayPath(file)}, table "${tableName}": ${differences.join("; ")}.`;
-    const names = entity.fields.map((field) => field.dbConfig.columnName);
+    const names = entity.fields.map(describeColumn);
     const more = names.length > MAX_NAMES ? ` and ${names.length - MAX_NAMES} more` : "";
     return `Create ${displayPath(file)}, table "${tableName}": ${names.slice(0, MAX_NAMES).join(", ")}${more}.`;
   });

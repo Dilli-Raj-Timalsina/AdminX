@@ -36,7 +36,7 @@ pnpm dev                                     # the playground's API on :8080, th
 | `e2e/` | Playwright tests that drive the admin panel against the built playground, and `readme/`, which takes the README's pictures |
 | `playground/entities/` | The sample entity definitions, one file each, in TypeScript or JSON |
 | `playground/adminx.config.ts` | Registers them in `entities`, and sets the titles |
-| `packages/adminx/src/entities/` | The definition format (`types.ts`, and `schema.ts` for JSON), its checks (`shape.ts`, `check.ts`), its rules (`rules.ts`), and `defineEntity` and its defaults (`define.ts`, `resolve.ts`) |
+| `packages/adminx/src/entities/` | The definition format (`types.ts`, and `schema.ts` for JSON), its checks (`shape.ts`, `check.ts`), its rules (`rules.ts`), what entities refer to (`references.ts`), and `defineEntity` and its defaults (`define.ts`, `resolve.ts`) |
 | `packages/adminx/entity.schema.json` | The format's JSON Schema. Generated: `pnpm --filter adminxjs test -u` updates it |
 | `packages/adminx/src/core/` | Table DDL, Zod schemas, and the SQL for each operation (`crud-service.ts`) |
 | `packages/adminx/src/http/`, `src/openapi/`, `src/mcp/` | Express routes, the OpenAPI docs and llms.txt, and the MCP server |
@@ -94,7 +94,7 @@ In this repository, the entities live in the playground. In a project that uses 
 
 ### Rules for definitions
 
-- **Names:** `key` is the plural table name, such as `blog_posts` or `blogPosts`; the table name is its snake_case form. Field keys may be camelCase; their column names are snake_case. Names use letters, digits and underscores, start with a letter or underscore, and have at most 63 characters. They appear in URLs (`/api/<table>`) and tool names (`<table>_list`), and AdminX refuses to start if one is invalid. Avoid the column names `page`, `sort`, `search`, `limit`, `sum`, `avg`, `min` and `max`: the list and aggregate endpoints' parameters use them, so such a column can't be filtered in their query strings.
+- **Names:** `key` is the plural table name, such as `blog_posts` or `blogPosts`; the table name is its snake_case form. Field keys may be camelCase; their column names are snake_case. Names use letters, digits and underscores, start with a letter or underscore, and have at most 63 characters. They appear in URLs (`/api/<table>`) and tool names (`<table>_list`), and AdminX refuses to start if one is invalid. Avoid the column names `page`, `sort`, `search`, `include`, `limit`, `sum`, `avg`, `min` and `max`: the list and aggregate endpoints' parameters use them, so such a column can't be filtered in their query strings.
 - **Primary key:** leave it out: AdminX adds an `id` uuid that Postgres generates. Define a field with `key: "id"` only for another type, such as `{ key: "id", dbConfig: { type: "integer" } }`.
 - **Types:** pick `dbConfig.type`. AdminX picks the matching `inputOptions.type`, so set it only to choose another input:
 
@@ -109,13 +109,13 @@ In this repository, the entities live in the playground. In a project that uses 
   | Decimal number, money | `float` | `number` |
   | Date, date and time | `date`, `timestamptz` | `date` |
   | Arbitrary JSON | `jsonb` | `json` |
-  | Reference to another record's id | `uuid` | `uuid` |
+  | The id of another entity's record | `uuid`, with `references` | `select`, which lists the records by name |
 
 - **Required or optional:** every column is required on create unless it's `nullable: true`. Add `inputOptions.required: true` to text fields that mustn't be empty.
 - **Column options:** `unique: true` for values that must not repeat, such as emails or slugs (duplicates get 409). `indexed: true` for columns that are often filtered.
 - **Rules**, in `saveOptions`: `trim: true` for user-typed text, `min` and `max` for numbers, and for text `minLength`, `maxLength`, `format: "email"` or `"url"`, and `pattern` with a `patternMessage`. Only for anything else, and only in TypeScript, `validate: (value) => (bad ? { error: "message" } : undefined)`.
 - **Timestamps:** set `dbConfig.timestamps: true` so each row gets `created_at` and `updated_at`, which the database fills in. Don't define fields with those column names as well.
-- **Relations:** keep `relations: []`. Relations aren't implemented yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)); store a referenced id in a `uuid` column instead.
+- **Relations:** a field that holds the id of another entity's record names that entity's key in `references`: `{ "key": "doctorId", "dbConfig": { "type": "uuid", "references": "doctors" } }`. The column becomes a foreign key, forms list the doctors by name, and `?include=doctor` returns the record. `onDelete` says what happens to this record when that one is deleted: `"restrict"`, the default, refuses to delete it; `"cascade"` deletes this one too, for records that belong to it; `"set-null"` empties the column, which has to be `nullable`. Define it on one side only. `unique: true` makes it one-to-one. For many-to-many, add an entity for the links, with two such fields and a unique index on both in `dbConfig.indexes`.
 - **Changing an existing entity** doesn't change its table until you migrate it. Run `pnpm db:migrate --dry-run` (in another project, `npx adminx migrate --dry-run`) and show the user what it would change. Once they agree, run it with `--yes` instead of `--dry-run`. When a change needs a decision, the output says which option to add: `--rename` for a field with a new name, `--fill` for what existing rows get in a required column. Never use `--drop`, drop a table or run `pnpm db:reset` without asking first: that deletes data. [docs/migrations.md](docs/migrations.md) has the details.
 
 [docs/entities.md](docs/entities.md) documents every option.

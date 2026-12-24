@@ -75,8 +75,9 @@ const addData = async () => {
   }
   for (let index = 0; index < 48; index++) {
     await post("orders", {
+      id: `c2a7f3d0-6b1e-4d85-a94c-7e0f1b8d25${10 + index}`,
       number: `ORD-${1001 + index}`,
-      customer_id: ids[(index * 3) % ids.length],
+      customer_id: ids[(index * 5 + Math.floor(index / 3)) % ids.length],
       status: statuses[index % statuses.length],
       total: products[(index * 7) % products.length][1] + products[(index * 3) % products.length][1],
       placed_on: `2026-${String(9 + Math.floor(index / 12)).padStart(2, "0")}-${String(1 + (index % 12) * 2).padStart(2, "0")}`,

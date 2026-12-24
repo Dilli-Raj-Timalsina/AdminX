@@ -10,8 +10,11 @@ type ApiBody = { success?: boolean; message?: string; responseObject?: any };
  */
 export type ActionResult = { data?: any; error?: string; status: number; fieldErrors?: Record<string, string> };
 
-/** The list endpoint's query parameters. `sort` is like "-created_at,name"; leave out `search` when there's none. */
-export type ListParams = { page: number; pageSize: number; sort?: string; search?: string };
+/**
+ * The list endpoint's query parameters. `sort` is like "-created_at,name", and `include` names the records to read
+ * along with the rows that refer to them, like "author,editor". Leave out `search` when there's none.
+ */
+export type ListParams = { page: number; pageSize: number; sort?: string; search?: string; include?: string };
 
 /** The API's errors about body properties, by column name: the first message for each. */
 const toFieldErrors = (errors: ApiFieldError[] | undefined) => {
@@ -53,11 +56,16 @@ export const getAllEntities = (table: string, params: ListParams) => {
   const query = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
   if (params.sort) query.set("sort", params.sort);
   if (params.search) query.set("search", params.search);
+  if (params.include) query.set("include", params.include);
   return request("GET", `${entityPath(table)}?${query}`);
 };
 
-/** One row, by id. On success, `data.responseObject` is the row; when there's none, `status` is 404. */
-export const getEntity = (id: string, table: string) => request("GET", entityPath(table, id));
+/**
+ * One row, by id. On success, `data.responseObject` is the row, with the records that `include` names; when there's
+ * none, `status` is 404.
+ */
+export const getEntity = (id: string, table: string, include?: string) =>
+  request("GET", `${entityPath(table, id)}${include ? `?${new URLSearchParams({ include })}` : ""}`);
 
 /** The number of rows of an entity, or undefined when the API can't say. */
 export const countEntities = async (table: string) => {

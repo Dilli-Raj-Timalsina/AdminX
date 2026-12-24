@@ -5,7 +5,8 @@ import { z } from "zod";
 import { MAX_GROUP_KEYS, aggregateResultSchema } from "@/core/aggregate-schema";
 import { generateCrudModels } from "@/core/crud-model";
 import { FieldErrorsSchema } from "@/core/service-response";
-import type { IEntity } from "@/entities";
+import { type IEntity, describeDeletion } from "@/entities";
+import { canRefuseDeletion } from "@/entities/references";
 import { withArticle } from "@/entities/utils";
 import { createApiResponse } from "@/openapi/responses";
 
@@ -29,8 +30,16 @@ const jsonBody = (schema: z.ZodType) => ({
   required: true,
 });
 
-/** Document the six endpoints of an entity (list, aggregate, get, create, update and delete), served under `apiPath`, in the registry. */
-export const registerCrudPaths = (registry: OpenAPIRegistry, entity: IEntity, apiPath: string) => {
+/**
+ * Document the six endpoints of one of these entities (list, aggregate, get, create, update and delete), served under
+ * `apiPath`, in the registry.
+ */
+export const registerCrudPaths = (
+  registry: OpenAPIRegistry,
+  entity: IEntity,
+  entities: readonly IEntity[],
+  apiPath: string,
+) => {
   const { dbConfig, display } = entity;
   const path = `${apiPath}/${dbConfig.tableName}`;
   const tags = [display.pluralName];
@@ -39,13 +48,16 @@ export const registerCrudPaths = (registry: OpenAPIRegistry, entity: IEntity, ap
   const operationId = (action: string) => `${dbConfig.tableName}_${action}`;
   const {
     EntitySchema,
+    ReadEntitySchema,
     EntityPageSchema,
     CreateEntitySchema,
     UpdateEntitySchema,
     ListQueryDocsSchema,
     AggregateQueryDocsSchema,
+    GetQuerySchema,
     IdParamsSchema,
-  } = generateCrudModels(entity);
+  } = generateCrudModels(entity, entities);
+  const onDelete = describeDeletion(entity, entities);
 
   registry.registerPath({
     method: "get",
@@ -82,9 +94,9 @@ export const registerCrudPaths = (registry: OpenAPIRegistry, entity: IEntity, ap
     tags,
     operationId: operationId("get"),
     summary: `Get ${withArticle(display.singularName)}`,
-    request: { params: IdParamsSchema },
+    request: { params: IdParamsSchema, query: GetQuerySchema },
     responses: {
-      ...createApiResponse(EntitySchema, display.singularName),
+      ...createApiResponse(ReadEntitySchema, display.singularName),
       ...errorResponses(StatusCodes.BAD_REQUEST, StatusCodes.NOT_FOUND),
     },
   });
@@ -121,10 +133,15 @@ export const registerCrudPaths = (registry: OpenAPIRegistry, entity: IEntity, ap
     tags,
     operationId: operationId("delete"),
     summary: `Delete ${withArticle(display.singularName)}`,
+    ...(onDelete.length > 0 && { description: onDelete.join(" ") }),
     request: { params: IdParamsSchema },
     responses: {
       ...createApiResponse(z.null(), `Deleted ${display.singularName}`),
-      ...errorResponses(StatusCodes.BAD_REQUEST, StatusCodes.NOT_FOUND),
+      ...errorResponses(
+        StatusCodes.BAD_REQUEST,
+        StatusCodes.NOT_FOUND,
+        ...(canRefuseDeletion(entity, entities) ? [StatusCodes.CONFLICT] : []),
+      ),
     },
   });
 };

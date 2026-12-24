@@ -54,9 +54,24 @@ describe("loadEntities", () => {
     // Some editors on Windows save files with a byte order mark.
     write("tasks.json", `\uFEFF${JSON.stringify({ $schema: "./entity.schema.json", ...definition("tasks") })}`);
     const [tasks] = loadEntities(["tasks.json"]);
-    expect(tasks).toMatchObject({ dbConfig: { tableName: "tasks" }, display: { singularName: "Task" }, relations: [] });
+    expect(tasks).toMatchObject({ dbConfig: { tableName: "tasks" }, display: { singularName: "Task" } });
     expect(tasks.fields.map(({ key }) => key)).toEqual(["id", "title"]);
     expect(tasks).not.toHaveProperty("$schema");
+  });
+
+  it("finds the entity that a field refers to, whatever file it's in", () => {
+    const comments = {
+      key: "comments",
+      fields: [{ key: "taskId", dbConfig: { type: "uuid", references: "tasks" } }],
+    };
+    write("entities/comments.json", comments);
+    expect(problems("entities")).toEqual([
+      'entities/comments.json, field "taskId", dbConfig.references: there\'s no entity "tasks". The only entity is comments.',
+    ]);
+    expect(problems("entities", definition("tasks") as EntitySource)).toEqual([]);
+    // When a file can't be read, that's the only problem: the entity may well be in it.
+    write("entities/tasks.json", "{");
+    expect(problems("entities")).toEqual([expect.stringMatching(/^entities\/tasks\.json: isn't valid JSON: /)]);
   });
 
   it("accepts a folder with no JSON files yet", () => {

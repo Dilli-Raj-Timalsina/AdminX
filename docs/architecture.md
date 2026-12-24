@@ -68,7 +68,7 @@ sequenceDiagram
 - **The router** ([`adminx.ts`](../packages/adminx/src/adminx.ts)): mounts the MCP endpoint first, because it reads request bodies itself, then the API with its own JSON body parser, the health check, the docs, llms.txt and the admin panel. Each is skipped when it's turned off. Requests that match none of them go on to the app's next handler.
 - **Routes** ([`crud-routes.ts`](../packages/adminx/src/http/crud-routes.ts)): one Express router per entity, mounted at `<api path>/<tableName>`.
 - **Validation** ([`http-handler.ts`](../packages/adminx/src/http/http-handler.ts)): `validateRequest` parses each part of the request with the entity's Zod schemas and stores the result in `res.locals.validated`. Handlers read only from there, never from `req.body` or `req.query`. It parses the query string itself ([`query.ts`](../packages/adminx/src/http/query.ts)), so filters such as `price[gte]=10` read the same whatever query parser the host app uses.
-- **Service** ([`crud-service.ts`](../packages/adminx/src/core/crud-service.ts)): builds the SQL, runs it on the database it was given and returns a `ServiceResponse`. Postgres errors become HTTP statuses: unique and foreign key violations are 409, invalid values 400, and anything else 500.
+- **Service** ([`crud-service.ts`](../packages/adminx/src/core/crud-service.ts)): builds the SQL, runs it on the database it was given and returns a `ServiceResponse`. When a request asks to `include` [related records](api.md#related-records), it reads them with one more query for each table. Postgres errors become HTTP statuses: unique and foreign key violations are 409, invalid values 400, and anything else 500.
 - **Errors** ([`error-handler.ts`](../packages/adminx/src/http/error-handler.ts)): unknown paths under the API get a JSON 404, and errors in AdminX's routes become JSON responses that hide details for 5xx statuses.
 
 ## MCP endpoint
@@ -88,8 +88,8 @@ The admin panel ([`packages/admin-ui/`](../packages/admin-ui/)) is a single-page
 The pages call the REST API with `fetch`:
 
 - `/` shows each entity with its record count.
-- `<table>/list` renders a data table that loads one page at a time, sorted and searched by the API, with editing and deleting.
-- `<table>/create`, and the edit dialog on the list page, render a form from the entity's fields, with an input for each `inputOptions.type`. An edit sends only the fields that changed. When the API names inputs in `responseObject.errors`, the form shows each message on its input.
+- `<table>/list` renders a data table that loads one page at a time, sorted and searched by the API, with editing and deleting. Where a record refers to another, it shows the other one's name.
+- `<table>/create`, and the edit dialog on the list page, render a form from the entity's fields, with an input for each `inputOptions.type`. A field that refers to another entity gets a list of its records, which the API pages and searches. An edit sends only the fields that changed. When the API names inputs in `responseObject.errors`, the form shows each message on its input.
 - `entities` shows the definitions, `designer` drafts a new one as code, and `connect` shows how to connect MCP clients.
 
 ## Keeping SQL safe
@@ -111,9 +111,9 @@ The [library guide](../packages/adminx/GUIDE.md) and the [admin panel guide](../
 | `config.ts` | `defineConfig`, the options and their defaults |
 | `server.ts` | `startServer()`: the standalone Express app the CLI runs |
 | `cli/` | The `adminx` command |
-| `entities/` | The `IEntity` type, `defineEntity` and its defaults, and the rules every part shares, such as which columns a list can sort, search and filter |
+| `entities/` | The `IEntity` type, `defineEntity` and its defaults, and the rules every part shares, such as which columns a list can sort, search and filter, and which entities refer to each other |
 | `core/database.ts` | The database: a connection string, pool options or your own pool |
-| `core/table-definition.ts`, `core/sync-tables.ts` | DDL for tables and indexes, and creating the missing ones at startup |
+| `core/table-definition.ts`, `core/sync-tables.ts` | DDL for tables, foreign keys and indexes, and creating the missing tables and indexes at startup |
 | `migrate/` | What it takes to change the tables to match the definitions, for the startup and `adminx migrate` |
 | `core/crud-schema.ts`, `core/aggregate-schema.ts`, `core/crud-model.ts` | Zod schemas for create, update, list and aggregate queries and rows |
 | `core/crud-service.ts` | SQL for each operation |
@@ -126,5 +126,5 @@ The [library guide](../packages/adminx/GUIDE.md) and the [admin panel guide](../
 
 These are tracked on the [roadmap](../ROADMAP.md):
 
-- Relations aren't created ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
+- A many-to-many relation needs an entity for the links ([Kinds of relations](entities.md#kinds-of-relations)). A field can't hold a list of records yet.
 - There's no authentication ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)): put your own in front of AdminX.

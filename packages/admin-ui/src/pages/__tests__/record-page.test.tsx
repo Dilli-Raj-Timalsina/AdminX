@@ -27,11 +27,28 @@ const gadgets = defineEntity({
   ],
 });
 
+const makers = defineEntity({
+  key: "makers",
+  fields: [
+    { key: "id", dbConfig: { type: "varchar", columnName: "code" } },
+    { key: "fullName", dbConfig: { type: "varchar" } },
+  ],
+});
+const counters = defineEntity({ key: "counters", fields: [{ key: "hits", dbConfig: { type: "integer" } }] });
+/** Refers to a maker, and to a counter, which has no name. It has no name of its own either. */
+const orders = defineEntity({
+  key: "orders",
+  fields: [
+    { key: "makerId", dbConfig: { type: "varchar", references: "makers", onDelete: "cascade" } },
+    { key: "counterId", dbConfig: { type: "uuid", references: "counters", nullable: true } },
+  ],
+});
+
 const config: AdminConfig = {
   title: "AdminX",
   version: "0.0.0-test",
   paths: { api: "/api", admin: "/admin", docs: null, mcp: null, health: null, llmsTxt: null },
-  entities: [gadgets],
+  entities: [gadgets, makers, counters, orders],
 };
 
 const sprocket = { id: "g1", name: "Sprocket", notes: "First line\nSecond line", size: "xl", specs: { teeth: 12 } };
@@ -66,7 +83,7 @@ describe("the record page", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading gadget…");
 
     expect(await screen.findByRole("heading", { name: "Sprocket" })).toBeInTheDocument();
-    expect(api.getEntity).toHaveBeenCalledWith("g1", "gadgets");
+    expect(api.getEntity).toHaveBeenCalledWith("g1", "gadgets", undefined);
     expect(shownFor("ID")).toHaveTextContent("g1");
     expect(shownFor("Notes").textContent).toBe("First line\nSecond line");
     expect(shownFor("Size")).toHaveTextContent("Extra large");
@@ -136,10 +153,47 @@ describe("the record page", () => {
     expect(location.history).toEqual(["/gadgets/list"]);
   });
 
+  it("shows the records it refers to by name, as links to their pages", async () => {
+    const maker = { code: "a/b", full_name: "Acme" };
+    api.getEntity.mockResolvedValue(
+      found({ id: "o1", maker_id: "a/b", maker, counter_id: "c1", counter: { id: "c1", hits: 5 } }),
+    );
+    renderRecord("/orders/o1");
+    expect(await screen.findByRole("link", { name: "5" })).toHaveAttribute("href", "/counters/c1");
+    expect(api.getEntity).toHaveBeenCalledWith("o1", "orders", "maker,counter");
+    // An order has no name, so its page is called after what it is.
+    expect(screen.getByRole("heading", { name: "Order" })).toBeInTheDocument();
+
+    api.getEntity.mockResolvedValue(found(maker));
+    await userEvent.click(within(shownFor("Maker")).getByRole("link", { name: "Acme" }));
+    expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument();
+    expect(api.getEntity).toHaveBeenLastCalledWith("a/b", "makers", undefined);
+  });
+
+  it("shows the id of a record that wasn't found, and that nothing is referred to", async () => {
+    api.getEntity.mockResolvedValue(
+      found({ id: "o1", maker_id: "gone", maker: null, counter_id: null, counter: null }),
+    );
+    renderRecord("/orders/o1");
+    await screen.findByText("gone");
+    expect(shownFor("Maker")).toHaveTextContent("gone");
+    expect(within(shownFor("Maker")).queryByRole("link")).not.toBeInTheDocument();
+    expect(shownFor("Counter")).toHaveTextContent("Empty");
+  });
+
+  it("says what deleting it does to the records that refer to it", async () => {
+    api.getEntity.mockResolvedValue(found({ code: "m1", full_name: "Acme" }));
+    renderRecord("/makers/m1");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("alertdialog", { name: "Delete Acme?" })).toHaveTextContent(
+      "This can't be undone. The orders that belong to it are deleted too.",
+    );
+  });
+
   it.each(["a/b", "50%", "a%2Fb", "what? #1", "naïve id"])("opens the record with the id %j", async (id) => {
     api.getEntity.mockResolvedValue(found({ ...sprocket, id }));
     renderRecord(recordHref("gadgets", id));
     await screen.findByRole("heading", { name: "Sprocket" });
-    expect(api.getEntity).toHaveBeenCalledWith(id, "gadgets");
+    expect(api.getEntity).toHaveBeenCalledWith(id, "gadgets", undefined);
   });
 });

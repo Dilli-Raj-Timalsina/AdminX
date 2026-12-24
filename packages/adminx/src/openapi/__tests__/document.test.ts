@@ -76,7 +76,45 @@ describe("OpenAPI document", () => {
     expect(books.sort()).toEqual(describeEntity(entityList.find((entity) => entity.key === "books")!).tools.sort());
   });
 
-  it("lists the paging, sort and search parameters after the filters", () => {
-    expect(parameters.slice(-4).map(({ name }) => name)).toEqual(["page", "pageSize", "sort", "search"]);
+  it("lists the paging, sort, search and include parameters after the filters", () => {
+    expect(parameters.slice(-5).map(({ name }) => name)).toEqual(["page", "pageSize", "sort", "search", "include"]);
+    expect(parameter("include")).toMatchObject({
+      style: "form",
+      explode: false,
+      schema: { type: "array", items: { type: "string", enum: ["author"] } },
+    });
+  });
+
+  it("documents the records that reads include, and not in what writes return", () => {
+    const operations = document.paths as Record<string, any>;
+    const rowOf = (operation: any, status = "200") =>
+      operation.responses[status].content["application/json"].schema.properties.responseObject;
+    const author = rowOf(operations["/api/books/{id}"].get).properties.author;
+    expect(author).toMatchObject({
+      type: "object",
+      nullable: true,
+      properties: { name: { type: "string" }, email: { type: "string" } },
+      description: "The user that author_id refers to, when include names it. Null when it refers to none.",
+    });
+    expect(rowOf(operations["/api/books"].get).properties.rows.items.properties.author).toEqual(author);
+    expect(rowOf(operations["/api/books/{id}"].get).required).not.toContain("author");
+    expect(rowOf(operations["/api/books"].post, "201").properties).not.toHaveProperty("author");
+    const [, include] = operations["/api/books/{id}"].get.parameters;
+    expect(include).toMatchObject({ name: "include", in: "query", required: false });
+    expect(operations["/api/users/{id}"].get.parameters).toHaveLength(1);
+  });
+
+  it("says whose id a column holds, and what deleting a record does to the others", () => {
+    const operations = document.paths as Record<string, any>;
+    const body = operations["/api/books"].post.requestBody.content["application/json"].schema;
+    expect(body.properties.author_id.description).toContain("The id of a record in users.");
+    const { description, responses } = operations["/api/users/{id}"].delete;
+    expect(description).toBe(
+      "It can't be deleted while insights refer to it. The posts that belong to it are deleted too. The books that refer to it stay, without it.",
+    );
+    expect(Object.keys(responses)).toEqual(["200", "400", "404", "409"]);
+    const books = operations["/api/books/{id}"].delete;
+    expect(books).not.toHaveProperty("description");
+    expect(Object.keys(books.responses)).toEqual(["200", "400", "404"]);
   });
 });

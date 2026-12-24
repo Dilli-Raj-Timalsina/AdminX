@@ -7,6 +7,8 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { describe, expect, it } from "vitest";
 
 import { createBuilderServer } from "@/builder/server";
+import { AGGREGATE_PARAMS } from "@/core/aggregate-schema";
+import { LIST_PARAMS } from "@/core/crud-schema";
 import { COLUMN_INPUT_TYPES, FILTER_OPERATORS } from "@/entities";
 import { ENTITY_ACTIONS, ENTITY_URI_TEMPLATE, OPENAPI_URI } from "@/mcp/server";
 
@@ -69,13 +71,18 @@ describe("the README", () => {
     expect(field).toContain("saveOptions.min");
     // The rules have a table of their own, whose names leave out saveOptions.
     const names = [...optionsIn(schema), ...field].filter((name) => !named.has(name.replace("saveOptions.", "")));
-    expect(missing(names.filter((name) => name !== "$schema"))).toEqual([]);
+    // The schema has `relations` only to say what to write instead.
+    expect(missing(names.filter((name) => name !== "$schema" && name !== "relations"))).toEqual([]);
   });
 
   it("names every column type, input and filter operator", () => {
     const types = Object.keys(COLUMN_INPUT_TYPES);
     const inputs = Object.values(COLUMN_INPUT_TYPES).flat();
     expect(missing([...types, ...inputs, ...FILTER_OPERATORS])).toEqual([]);
+  });
+
+  it("names every parameter of the list and aggregate endpoints", () => {
+    expect(missing([...LIST_PARAMS, ...AGGREGATE_PARAMS])).toEqual([]);
   });
 
   it("names every setting in the configuration guide's tables", () => {
@@ -88,8 +95,11 @@ describe("the README", () => {
     expect(missing(settings)).toEqual([]);
   });
 
-  it("shows the definition behind its pictures, and pictures that exist", () => {
+  it("shows the definitions behind its pictures, and pictures that exist", () => {
     expect(readme).toContain(read("e2e/readme/shop/entities/products.json"));
+    const reference = readme.match(/^\{ "key": "customerId".*\}$/m)?.[0];
+    expect(reference).toBeDefined();
+    expect(read("e2e/readme/shop/entities/orders.json")).toContain(reference);
     const pictures = [...readme.matchAll(/src="([^"]+)"/g)].map(([, file]) => file);
     expect(pictures).toContain("docs/images/hero.webp");
     expect(pictures.filter((file) => !existsSync(join(REPOSITORY, file)))).toEqual([]);

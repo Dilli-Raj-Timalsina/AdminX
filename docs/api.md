@@ -108,15 +108,16 @@ The last page is `Math.ceil(total / pageSize)`. A page past it has no rows.
 | --- | --- | --- |
 | `page` | `1` | The page to return, counting from 1. |
 | `pageSize` | `25` | How many rows a page holds, from 1 to 100. |
-| `sort` | the primary key | Columns to sort by, separated by commas, such as `?sort=-created_at,name`. A leading `-` sorts that column in descending order. Up to 5 columns. |
-| `search` | none | Text that at least one text column (`char`, `varchar` or `text`) must contain, ignoring case, such as `?search=ada`. Up to 200 characters, and an empty value matches every row. Entities without text columns don't accept it. |
+| `sort` | the primary key | Columns to sort by, separated by commas, such as `?sort=-created_at,name`. A leading `-` sorts that column in descending order. Up to 5 columns. A [related record](#related-records) can be one of them. |
+| `search` | none | Text that at least one text column (`char`, `varchar` or `text`), or the name of a [related record](#related-records), must contain, ignoring case, such as `?search=ada`. Up to 200 characters, and an empty value matches every row. Entities with neither don't accept it. |
+| `include` | none | [Related records](#related-records) to put into each row, separated by commas, such as `?include=author`. |
 | `<column>` | none | A [filter](#filters) on that column, such as `?role=admin` or `?price[lte]=50`. |
 
 - Filters and the search combine with AND.
 - Rows are ordered by the sort columns and then by primary key, so consecutive pages neither repeat nor skip rows.
 - Unknown parameters and unknown sort columns return 400, so a typo can't silently return everything.
 - `jsonb` columns can't be sorted.
-- The search matches `%` and `_` literally. It uses `ILIKE` on every text column, which reads the whole table. On large tables, filter on indexed columns as well, or add a [trigram index](https://www.postgresql.org/docs/current/pgtrgm.html) to the searched columns.
+- The search matches `%` and `_` literally. It uses `ILIKE` on every text column, and on the names of related records, which reads the whole tables. On large ones, filter on indexed columns as well, or add a [trigram index](https://www.postgresql.org/docs/current/pgtrgm.html) to the searched columns.
 
 ### Filters
 
@@ -141,8 +142,37 @@ GET /api/books?genre=fiction&price[lt]=20&published_on[gte]=2000-01-01
 - Values are converted by column type: `true` or `false` for booleans, numbers for numeric columns, and UUIDs, dates and a multi-select's options are checked.
 - `in` and `has` take up to 100 values. To match values that contain commas, repeat the parameter instead: `?title[in]=Dune&title[in]=Hello, World`.
 - `contains` matches `%` and `_` literally. Empty text matches every row.
-- A column named `page`, `pageSize`, `sort` or `search` can't be filtered in the query string, because the list parameter of that name takes precedence.
+- A column named `page`, `pageSize`, `sort`, `search` or `include` can't be filtered in the query string, because the list parameter of that name takes precedence.
 - The API docs at `/api-docs` list a parameter for each column and operator, named as it's sent, such as `price` and `price[gte]`, so Swagger UI and generated clients can send any of them. Over [MCP](mcp.md), `describe_entities` lists each field's operators.
+
+### Related records
+
+A column with [`references`](entities.md#relations) holds the id of another record. `include` returns that record too, next to the column:
+
+```sh
+curl 'http://localhost:8080/api/appointments?include=doctor&sort=doctor'
+```
+
+A row then has the doctor in it:
+
+```json
+{
+  "id": "0d5c2a7e-7a35-4a0c-9d0e-3f6f3c1b8a42",
+  "patient_id": "c7e1a5d2-4b3f-4e8a-9c16-2d8b5f0e7a94",
+  "doctor_id": "5b1f0c9a-2e8d-4c6b-8f27-9a4d7e6c1b30",
+  "starts_at": "2027-01-04T09:30:00.000Z",
+  "doctor": { "id": "5b1f0c9a-2e8d-4c6b-8f27-9a4d7e6c1b30", "name": "Asha Rao", "specialty": "Cardiology" }
+}
+```
+
+- **What it's called:** the column without its `_id`, so `doctor` for `doctor_id`. If there's a column with that name already, `_record` is added: `created_by` includes `created_by_record`. The API docs, `/llms.txt` and `describe_entities` list the names.
+- **Where it works:** in lists, in `GET /api/<table>/:id`, and in [aggregates](#aggregating) grouped by the column. Separate several names with commas, as in `?include=patient,doctor`.
+- **What you get:** the record as its own endpoint returns it, or `null` when the column is empty. The records that it refers to in turn aren't included.
+- **What it costs:** one more query for each table, however many rows there are.
+- **Sorting:** `?sort=doctor` puts the rows in the order of the doctors' [names](entities.md#a-records-name), and `?sort=-doctor` in the opposite one. Rows without a doctor come last, or first with `-`.
+- **Searching:** `?search=asha` also finds the appointments of doctors with that name, whether they're included or not.
+
+For the other direction, filter by the column: `GET /api/appointments?doctor_id=<id>` lists a doctor's appointments.
 
 ## Aggregating
 
@@ -178,14 +208,15 @@ curl 'http://localhost:8080/api/users/aggregate?groupBy=created_at:month'
 | `min`, `max` | none | Numeric and date columns whose lowest or highest value each group reports. |
 | `sort` | the grouped columns | `count`, a grouped column, or a function of a column such as `sum.price`, separated by commas, each prefixed with `-` to sort descending. Sorting by a function computes it even if you didn't ask for it. Groups are then ordered by the grouped columns. |
 | `limit` | `100` | The most groups to return, up to 1000. `hasMore` is `true` when there are more. |
+| `include` | none | [Related records](#related-records) that the grouped columns refer to, to put into each group, as in `?groupBy=doctor_id&include=doctor`. |
 | filters and `search` | none | As in the [list](#filters). |
 
-- Each group has `group`, the grouped columns and their values, and `count`, its number of rows. `sum`, `avg`, `min` and `max` appear when asked for, each an object of columns and values. A function of a column with no values in the group is `null`.
+- Each group has `group`, the grouped columns and their values, with the included records next to them, and `count`, its number of rows. `sum`, `avg`, `min` and `max` appear when asked for, each an object of columns and values. A function of a column with no values in the group is `null`.
 - Rows with an empty grouped column form a group of their own, whose value is `null`.
 - Date periods follow the database's time zone, which is UTC unless you change it. Weeks start on Monday.
 - An unknown column, a function of a column it doesn't apply to, or a period on a column that isn't a date returns 400 and says what would work: `Invalid input: sum.0: Invalid enum value. Expected 'price' | 'pages', received 'title'`.
 - Entities without numeric columns don't take `sum` or `avg`, and those without numeric or date columns don't take `min` or `max`.
-- A column named `groupBy`, `sum`, `avg`, `min`, `max`, `sort`, `limit` or `search` can't be filtered here, because the parameter of that name takes precedence.
+- A column named `groupBy`, `sum`, `avg`, `min`, `max`, `sort`, `limit`, `search` or `include` can't be filtered here, because the parameter of that name takes precedence.
 
 Over MCP, the same aggregate is the [`<table>_aggregate`](mcp.md#table_aggregate) tool.
 
@@ -193,7 +224,9 @@ Over MCP, the same aggregate is the [`<table>_aggregate`](mcp.md#table_aggregate
 
 - **`POST`** takes every column except a generated id and nullable columns. Properties that aren't columns are ignored. It returns 201 and the created row, including generated values.
 - **`PATCH`** takes at least one column and can't change the id. It returns 200 and the updated row.
-- **`DELETE`** returns 200 with `responseObject: null`.
+- **`DELETE`** returns 200 with `responseObject: null`. When records refer to this one, [`onDelete`](entities.md#when-a-record-is-deleted) in their definition says whether they're deleted too, are emptied, or keep it from being deleted with a 409.
+
+A column with [`references`](entities.md#relations) takes the id of a record that exists. Any other id is a 409.
 
 Entities with [timestamps](entities.md#timestamps) also return `created_at` and `updated_at`. The database sets them, so request bodies can't: `POST` and `PATCH` drop them like any other unknown property.
 
@@ -220,7 +253,7 @@ Dates and times are ISO 8601, in request bodies, filters and MCP tools alike. An
 | --- | --- |
 | 400 | The request failed validation, has an unknown filter or sort column, isn't valid JSON, or holds a value Postgres rejects |
 | 404 | No record has that id, or the route doesn't exist |
-| 409 | A unique constraint was violated (foreign key violations too, once relations exist) |
+| 409 | A unique value is taken, a column refers to a record that doesn't exist, or other records refer to the one to delete |
 | 413 | The JSON body is larger than 100 kB |
 | 429 | The client exceeded the [rate limit](#rate-limiting). Only the standalone server has one. |
 | 500 | Something unexpected failed. In production the message is generic. |
@@ -248,18 +281,21 @@ Error messages say what to fix. A 400 or 409 also lists the inputs at fault in `
 | `path` | The property, such as `["email"]`, or `["formats", 1]` for an item of a list. Empty when the problem is the whole part, such as an unknown query parameter. |
 | `message` | What's wrong with it |
 
-A duplicate value returns 409 with one item for each column of the unique constraint, and a value Postgres rejects returns 400 with its column, when Postgres names one. When an error isn't about particular inputs, `responseObject` is `null`.
+A duplicate value returns 409 with one item for each column of the unique constraint, an id that no record has returns 409 with its column, and a value Postgres rejects returns 400 with its column, when Postgres names one. When an error isn't about particular inputs, `responseObject` is `null`.
 
 Some other messages:
 
 | Request | Message |
 | --- | --- |
 | Duplicate unique value | `Key (email)=(ada@example.com) already exists.` |
+| Id that no record has | `doctor_id: No doctor has the id "9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b"` |
+| Deleting a record that others refer to | `Can't delete this doctor: appointments still refer to it. Change or delete those first.` |
 | Unknown filter | `Invalid input: Unrecognized key(s) in object: 'rol'` |
 | Operator the column doesn't take | `Invalid input: is_active: Can't filter with "gt" here. This column's operators: eq, ne` |
 | Malformed filter value | `Invalid input: price.gte: Expected a number` |
 | Date that isn't `YYYY-MM-DD` | `Invalid input: published_on: Invalid date. Use YYYY-MM-DD, such as 2025-01-31` |
 | Period on a column that isn't a date | `Invalid input: groupBy.0: Only date columns can be grouped by month. Date columns: published_on, created_at, updated_at` |
+| Record to include without its grouped column | `Invalid input: include.0: Can't include doctor without its column. Add doctor_id to groupBy` |
 | Unknown sort column | `Invalid input: sort: Can't sort by "age". Sortable columns: id, name, role, email, is_active` |
 | Page size over 100 | `Invalid input: pageSize: Too big: expected number to be <=100` |
 | Malformed id | `Invalid input: id: Invalid GUID` |

@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 
 import { resolveConfig } from "@/config";
 import { createDatabase, reasonOf } from "@/core/database";
-import { MigrationError, type Problem, type TableComparison } from "@/migrate/compare";
+import { MigrationError, type Problem, type TableComparison, inOrder } from "@/migrate/compare";
 import { type Migration, applyMigration, changesOf, planMigration } from "@/migrate/migration";
 import { type RequestOptions, readRequests } from "@/migrate/requests";
 import { toSql } from "@/migrate/statement";
@@ -67,9 +67,9 @@ const describe = (migration: Migration): string =>
 
 /** The migration as a file of SQL, with what each part does as a comment. */
 const toFile = ({ tables }: Migration): string =>
-  tables
-    .flatMap(({ table, changes }) =>
-      changes.map(({ summary, statements }) => [`-- ${table}: ${summary}`, ...statements.map(toSql), ""].join("\n")),
+  inOrder(tables)
+    .map(({ table, change: { summary, statements } }) =>
+      [`-- ${table}: ${summary}`, ...statements.map(toSql), ""].join("\n"),
     )
     .join("\n");
 

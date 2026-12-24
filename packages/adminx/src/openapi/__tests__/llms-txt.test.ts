@@ -33,6 +33,11 @@ describe("GET /llms.txt", () => {
       "- MCP tools: `users_list`, `users_aggregate`, `users_get`, `users_create`, `users_update`, `users_delete`",
     );
     expect(text).toContain("| `role` | Role | varchar | required | eq, ne, in, contains | one of admin, user, guest |");
+    expect(text).toContain("the id of a record in users, read with include=author");
+    expect(text).toContain(
+      "- Deleting one: It can't be deleted while insights refer to it. The posts that belong to it",
+    );
+    expect(text).toContain("`include` puts the records themselves into the rows of a list");
   });
 });
 
@@ -43,6 +48,7 @@ describe("generateLlmsTxt", () => {
     expect(text).toContain("| `price` | Price | float | optional | eq, ne, gt, gte, lt, lte, in, null | can be null |");
     expect(text).toContain("| `id` | ID | uuid | generated | eq, ne, in | primary key |");
     expect(text).not.toContain("MCP");
+    expect(text).not.toContain("include");
   });
 
   it("says each field's rules", () => {

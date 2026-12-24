@@ -91,12 +91,49 @@ describe("GET /api/<table>", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("reads records with the rows, the groups or the single record that refer to them", async () => {
+    const post = { id: "9b2f7a3e-1c4d-4e5f-8a6b-000000000001", title: "Notes", author_id: ada.id };
+    query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT * FROM "users"')) return { rows: [ada] };
+      return { rows: sql.startsWith("SELECT COUNT") ? [{ total: "1" }] : [{ ...post, g0: ada.id, count: "1" }] };
+    });
+    const list = await get("/api/posts?include=author&sort=author&search=ada");
+    expect(list.status).toBe(200);
+    expect(list.body.responseObject.rows[0]).toMatchObject({ ...post, author: ada });
+    expect(query.mock.calls.map(([sql]) => sql)).toContain('SELECT * FROM "users" WHERE "id" = ANY($1)');
+    const single = await get(`/api/posts/${post.id}?include=author&unknown=1`);
+    expect(single.body.responseObject).toMatchObject({ ...post, author: ada });
+    const groups = await get("/api/posts/aggregate?groupBy=author_id&include=author");
+    expect(groups.body.responseObject.groups).toEqual([{ group: { author_id: ada.id, author: ada }, count: 1 }]);
+
+    query.mockClear();
+    for (const path of ["/api/posts?include=editor", `/api/posts/${post.id}?include=editor`]) {
+      const { status, body } = await get(path);
+      expect(status).toBe(400);
+      expect(body.message).toContain("Expected 'author', received 'editor'");
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("lists each problem in responseObject.errors, with the request part and property it's about", async () => {
     const { body } = await get("/api/users?page=0&limit=10");
     expect(body.responseObject.errors).toEqual([
       { in: "query", path: ["page"], message: "Too small: expected number to be >=1" },
       { in: "query", path: [], message: "Unrecognized key(s) in object: 'limit'" },
     ]);
+  });
+});
+
+describe("DELETE /api/<table>/:id", () => {
+  it("says which records keep it from being deleted", async () => {
+    const error = { code: "23503", table: "insights", constraint: "insights_created_by_fkey" };
+    query.mockRejectedValueOnce(Object.assign(new Error("violates foreign key"), error));
+    const response = await fetch(`${baseUrl}/api/users/${ada.id}`, { method: "DELETE" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      message: "Can't delete this user: insights still refer to it. Change or delete those first.",
+      responseObject: null,
+    });
   });
 });
 
@@ -120,6 +157,25 @@ describe("POST /api/<table>", () => {
       { in: "body", path: ["role"], message: expect.stringMatching(/^Invalid enum value/) },
     ]);
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it("names the input that refers to a record that isn't there", async () => {
+    const error = {
+      code: "23503",
+      table: "posts",
+      detail: `Key (author_id)=(${ada.id}) is not present in table "users".`,
+    };
+    query.mockRejectedValueOnce(Object.assign(new Error("violates foreign key"), error));
+    const { status, body } = await post("/api/posts", {
+      title: "Notes",
+      content: "On the engine",
+      author_id: ada.id,
+      is_published: true,
+    });
+    expect(status).toBe(409);
+    expect(body.responseObject.errors).toEqual([
+      { in: "body", path: ["author_id"], message: `No user has the id "${ada.id}"` },
+    ]);
   });
 
   it("names the column of a duplicate value", async () => {

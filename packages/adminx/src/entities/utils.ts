@@ -1,4 +1,5 @@
 import { DATE_TIME_TYPES, NUMBER_TYPES, RANGE_TYPES, isSearchable, isSortable } from "./columns";
+import { namedReferencesOf } from "./references";
 import type { IDbColumnType, IEntity, IEntityField } from "./types";
 
 export type EntityField = IEntityField<IDbColumnType>;
@@ -22,13 +23,19 @@ export const isAutoTimestamp = (field: EntityField): boolean => field.dbConfig.a
 /** A multi-select keeps the chosen option values as a JSON array, in a jsonb column (checked at boot). */
 export const isMultiSelect = (field: EntityField): boolean => field.inputOptions.type === "multi-select";
 
-/** The columns a list's `search` looks in: the text columns. The admin panel shares the rule (see isSearchable). */
+/** The text columns, which a list's `search` looks in, besides names of records (see searchesOf). */
 export const searchableColumns = (entity: IEntity): string[] =>
   entity.fields.filter(isSearchable).map((field) => field.dbConfig.columnName);
 
 /** The columns a list can be sorted by: all but jsonb. The admin panel shares the rule (see isSortable). */
 export const sortableColumns = (entity: IEntity): string[] =>
   entity.fields.filter(isSortable).map((field) => field.dbConfig.columnName);
+
+/** What a list can be sorted by: its columns, and the records it refers to, such as author, which go by their names. */
+export const sortNames = (entity: IEntity, entities: readonly IEntity[]): string[] => [
+  ...sortableColumns(entity),
+  ...namedReferencesOf(entity, entities).map(({ name }) => name),
+];
 
 const columnsOfTypes = (entity: IEntity, types: ReadonlySet<IDbColumnType>): string[] =>
   entity.fields.filter((field) => types.has(field.dbConfig.type)).map((field) => field.dbConfig.columnName);

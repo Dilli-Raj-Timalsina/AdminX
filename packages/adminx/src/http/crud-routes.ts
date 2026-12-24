@@ -5,18 +5,25 @@ import { generateCrudModels } from "@/core/crud-model";
 import type { CrudService } from "@/core/crud-service";
 import { asyncHandler, handleServiceResponse, validateRequest } from "@/http/http-handler";
 
-/** Build the CRUD router for one entity; it is mounted at <api path>/<tableName>. */
-export const createCrudRouter = (entity: IEntity, crudService: CrudService): Router => {
+/** Build the CRUD router for one of these entities; it is mounted at <api path>/<tableName>. */
+export const createCrudRouter = (entity: IEntity, entities: readonly IEntity[], crudService: CrudService): Router => {
   const router = Router();
-  const { CreateEntitySchema, UpdateEntitySchema, ListQuerySchema, AggregateQuerySchema, IdParamsSchema } =
-    generateCrudModels(entity);
+  const {
+    CreateEntitySchema,
+    UpdateEntitySchema,
+    ListQuerySchema,
+    AggregateQuerySchema,
+    GetQuerySchema,
+    IdParamsSchema,
+  } = generateCrudModels(entity, entities);
 
   router.get(
     "/",
     validateRequest({ query: ListQuerySchema }),
     asyncHandler(async (_req, res) => {
-      const { page, pageSize, sort, search, ...filters } = res.locals.validated.query;
-      handleServiceResponse(await crudService.findPage(entity, { filters, search, sort, page, pageSize }), res);
+      const { page, pageSize, sort, search, include, ...filters } = res.locals.validated.query;
+      const query = { filters, search, sort, include, page, pageSize };
+      handleServiceResponse(await crudService.findPage(entity, query), res);
     }),
   );
 
@@ -25,18 +32,18 @@ export const createCrudRouter = (entity: IEntity, crudService: CrudService): Rou
     "/aggregate",
     validateRequest({ query: AggregateQuerySchema }),
     asyncHandler(async (_req, res) => {
-      const { groupBy, sum, avg, min, max, sort, limit, search, ...filters } = res.locals.validated.query;
-      const query = { filters, search, groupBy, sum, avg, min, max, sort, limit };
+      const { groupBy, sum, avg, min, max, sort, limit, search, include, ...filters } = res.locals.validated.query;
+      const query = { filters, search, include, groupBy, sum, avg, min, max, sort, limit };
       handleServiceResponse(await crudService.aggregate(entity, query), res);
     }),
   );
 
   router.get(
     "/:id",
-    validateRequest({ params: IdParamsSchema }),
+    validateRequest({ params: IdParamsSchema, query: GetQuerySchema }),
     asyncHandler(async (_req, res) => {
-      const { params } = res.locals.validated;
-      handleServiceResponse(await crudService.findById(entity, params.id), res);
+      const { params, query } = res.locals.validated;
+      handleServiceResponse(await crudService.findById(entity, params.id, query), res);
     }),
   );
 

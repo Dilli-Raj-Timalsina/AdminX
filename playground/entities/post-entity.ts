@@ -61,7 +61,22 @@ export const PostEntity: IEntity = {
         required: true,
       },
     },
-
+    {
+      key: "authorId",
+      dbConfig: {
+        columnName: "author_id",
+        type: "uuid",
+        nullable: true,
+        indexed: true,
+        references: "users",
+        onDelete: "cascade",
+      },
+      inputOptions: {
+        type: "select",
+        label: "Author",
+        helpText: "Deleting the user deletes their posts too.",
+      },
+    },
     {
       key: "isPublished",
       dbConfig: {
@@ -72,15 +87,6 @@ export const PostEntity: IEntity = {
         type: "checkbox",
         label: "Published Status",
       },
-    },
-  ],
-
-  relations: [
-    {
-      key: "author",
-      type: "many-to-one",
-      targetEntityKey: "users",
-      targetFieldKey: "id",
     },
   ],
 };

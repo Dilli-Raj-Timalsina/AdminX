@@ -5,7 +5,8 @@ import { EXAMPLE_DEFINITION } from "../schema";
 
 const names = ["key", "name", "fields", "dbConfig", "type", "inputOptions", "selectOptions", "saveOptions", "pattern"];
 const more = ["indexes", "timestamps", "relations", "display", "unique", "varchar", "string", "id", "[", "constructor"];
-const word = fc.constantFrom(...names, ...more);
+const references = ["references", "onDelete", "cascade", "titleFields", "users", "books", "uuid", "nullable"];
+const word = fc.constantFrom(...names, ...more, ...references);
 
 const { value } = fc.letrec((tie) => ({
   value: fc.oneof(

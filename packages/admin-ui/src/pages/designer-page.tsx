@@ -6,32 +6,36 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useConfig } from "@/lib/config";
 import {
   COLUMN_TYPE_LABELS,
   type EntityDraft,
   INPUT_TYPE_LABELS,
+  ON_DELETE_LABELS,
+  THIS_ENTITY,
   checkDraft,
   entityCode,
   inputTypeFor,
+  inputTypesFor,
+  referTo,
+  referToNothing,
 } from "@/lib/entity-draft";
-import {
-  COLUMN_INPUT_TYPES,
-  type IDbColumnType,
-  type IEntityField,
-  type IEntityRelation,
-  type IEntityRelationType,
-} from "adminxjs/entities";
+import type { IDbColumnType, IEntityField, OnDelete } from "adminxjs/entities";
 import { Code, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 const COLUMN_TYPES = Object.keys(COLUMN_TYPE_LABELS) as IDbColumnType[];
 
+/** Select items can't have an empty value, so the choice to refer to nothing uses this one. */
+const NOTHING = "(nothing)";
+
 /** A tab's name, in red with the number of problems on it once the draft has been checked. */
 const tabLabel = (name: string, problems: number) =>
   problems ? <span className="text-red-500">{`${name} (${problems})`}</span> : name;
 
 export default function EntityGeneratorForm() {
+  const { entities } = useConfig();
   const [entity, setEntity] = useState<EntityDraft>({
     key: "",
     dbConfig: {
@@ -44,13 +48,12 @@ export default function EntityGeneratorForm() {
       description: "",
     },
     fields: [],
-    relations: [],
   });
 
   const [showPreview, setShowPreview] = useState(false);
   // Problems show once the user first tries to copy the code, and then follow every change.
   const [showProblems, setShowProblems] = useState(false);
-  const check = useMemo(() => checkDraft(entity), [entity]);
+  const check = useMemo(() => checkDraft(entity, entities), [entity, entities]);
   const errors = showProblems ? check.errors : {};
   const general = showProblems ? check.general : [];
   const problemsOn = (prefix: string) => Object.keys(errors).filter((id) => id.startsWith(prefix)).length;
@@ -84,44 +87,18 @@ export default function EntityGeneratorForm() {
     });
   };
 
+  const updateReference = (index: number, field: IEntityField<IDbColumnType>, key: string) => {
+    if (key === NOTHING) return updateField(index, referToNothing(field));
+    const target = key === THIS_ENTITY ? entity : entities.find((other) => other.key === key);
+    if (target) updateField(index, referTo(field, key, target));
+  };
+
   const removeField = (index: number) => {
     const fields = [...(entity.fields || [])];
     fields.splice(index, 1);
     setEntity({
       ...entity,
       fields,
-    });
-  };
-
-  const addRelation = () => {
-    const newRelation: IEntityRelation = {
-      key: "",
-      type: "many-to-one",
-      targetEntityKey: "",
-      targetFieldKey: "",
-    };
-
-    setEntity({
-      ...entity,
-      relations: [...(entity.relations || []), newRelation],
-    });
-  };
-
-  const updateRelation = (index: number, relation: IEntityRelation) => {
-    const relations = [...(entity.relations || [])];
-    relations[index] = relation;
-    setEntity({
-      ...entity,
-      relations,
-    });
-  };
-
-  const removeRelation = (index: number) => {
-    const relations = [...(entity.relations || [])];
-    relations.splice(index, 1);
-    setEntity({
-      ...entity,
-      relations,
     });
   };
 
@@ -211,7 +188,6 @@ export default function EntityGeneratorForm() {
           <TabsList className="mb-4">
             <TabsTrigger value="basic">{tabLabel("Basic Info", basicProblems)}</TabsTrigger>
             <TabsTrigger value="fields">{tabLabel("Fields", problemsOn("field-"))}</TabsTrigger>
-            <TabsTrigger value="relations">{tabLabel("Relations", problemsOn("relation-"))}</TabsTrigger>
             {showPreview && <TabsTrigger value="preview">Preview</TabsTrigger>}
           </TabsList>
 
@@ -403,6 +379,73 @@ export default function EntityGeneratorForm() {
                     </div>
 
                     <div className="grid grid-cols-4 items-center gap-4">
+                      <Label htmlFor={`field-${index}-references`} className="text-right">
+                        Refers To
+                      </Label>
+                      <Select
+                        value={field.dbConfig.references ?? NOTHING}
+                        onValueChange={(key) => updateReference(index, field, key)}
+                      >
+                        <div className="col-span-3">
+                          <SelectTrigger
+                            id={`field-${index}-references`}
+                            className={errors[`field-${index}-references`] ? "border-red-500" : ""}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          {errors[`field-${index}-references`] && (
+                            <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-references`]}</p>
+                          )}
+                        </div>
+                        <SelectContent>
+                          <SelectItem value={NOTHING}>Nothing: it holds a value of its own</SelectItem>
+                          {entities.map((other) => (
+                            <SelectItem key={other.key} value={other.key}>
+                              {other.display.pluralName}
+                            </SelectItem>
+                          ))}
+                          <SelectItem value={THIS_ENTITY}>This entity</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {field.dbConfig.references && (
+                      <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor={`field-${index}-onDelete`} className="text-right">
+                          When That&apos;s Deleted
+                        </Label>
+                        <Select
+                          value={field.dbConfig.onDelete ?? "restrict"}
+                          onValueChange={(value) => {
+                            const onDelete = value as OnDelete;
+                            // Only a field that can be empty can be emptied.
+                            const nullable = onDelete === "set-null" || field.dbConfig.nullable;
+                            updateField(index, { ...field, dbConfig: { ...field.dbConfig, onDelete, nullable } });
+                          }}
+                        >
+                          <div className="col-span-3">
+                            <SelectTrigger
+                              id={`field-${index}-onDelete`}
+                              className={errors[`field-${index}-onDelete`] ? "border-red-500" : ""}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            {errors[`field-${index}-onDelete`] && (
+                              <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-onDelete`]}</p>
+                            )}
+                          </div>
+                          <SelectContent>
+                            {Object.entries(ON_DELETE_LABELS).map(([value, label]) => (
+                              <SelectItem key={value} value={value}>
+                                {label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-4 items-center gap-4">
                       <Label htmlFor={`field-${index}-type`} className="text-right">
                         DB Type <span className="text-red-500">*</span>
                       </Label>
@@ -476,9 +519,11 @@ export default function EntityGeneratorForm() {
                         </div>
                         <SelectContent>
                           {/* Only the inputs that can edit the column type. */}
-                          {COLUMN_INPUT_TYPES[field.dbConfig.type].map((type) => (
+                          {inputTypesFor(field).map((type) => (
                             <SelectItem key={type} value={type}>
-                              {INPUT_TYPE_LABELS[type]}
+                              {field.dbConfig.references && type === "select"
+                                ? "Record picker"
+                                : INPUT_TYPE_LABELS[type]}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -535,7 +580,7 @@ export default function EntityGeneratorForm() {
                     </div>
 
                     {/* Select Options section - only shown for select/multi-select fields */}
-                    {(field.inputOptions.type === "select" || field.inputOptions.type === "multi-select") && (
+                    {!field.dbConfig.references && ["select", "multi-select"].includes(field.inputOptions.type) && (
                       <div className="grid grid-cols-4 items-start gap-4 mt-2">
                         <Label className="text-right pt-2">
                           Select Options <span className="text-red-500">*</span>
@@ -605,6 +650,24 @@ export default function EntityGeneratorForm() {
 
                         <div className="flex items-center space-x-2">
                           <Checkbox
+                            id={`field-${index}-nullable`}
+                            checked={field.dbConfig.nullable || false}
+                            onCheckedChange={(checked) => {
+                              const updatedField = {
+                                ...field,
+                                dbConfig: {
+                                  ...field.dbConfig,
+                                  nullable: !!checked,
+                                },
+                              };
+                              updateField(index, updatedField);
+                            }}
+                          />
+                          <Label htmlFor={`field-${index}-nullable`}>Can Be Empty</Label>
+                        </div>
+
+                        <div className="flex items-center space-x-2">
+                          <Checkbox
                             id={`field-${index}-readOnly`}
                             checked={field.inputOptions.readOnly || false}
                             onCheckedChange={(checked) => {
@@ -664,126 +727,6 @@ export default function EntityGeneratorForm() {
 
               <Button variant="outline" className="w-full" onClick={addField}>
                 <Plus className="h-4 w-4 mr-2" /> Add Field
-              </Button>
-            </div>
-          </TabsContent>
-
-          <TabsContent value="relations">
-            <div className="space-y-6">
-              {entity.relations?.map((relation, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: items have no id while they are edited.
-                <Card key={index} className="p-4">
-                  <div className="flex justify-between items-center mb-4">
-                    <h3 className="text-lg font-medium">Relation #{index + 1}</h3>
-                    <Button variant="destructive" size="sm" onClick={() => removeRelation(index)}>
-                      <Trash2 className="h-4 w-4 mr-1" /> Remove
-                    </Button>
-                  </div>
-
-                  <div className="grid gap-4">
-                    <div className="grid grid-cols-4 items-center gap-4">
-                      <Label htmlFor={`relation-${index}-key`} className="text-right">
-                        Relation Key <span className="text-red-500">*</span>
-                      </Label>
-                      <div className="col-span-3">
-                        <Input
-                          id={`relation-${index}-key`}
-                          value={relation.key}
-                          onChange={(e) => {
-                            const updatedRelation = {
-                              ...relation,
-                              key: e.target.value,
-                            };
-                            updateRelation(index, updatedRelation);
-                          }}
-                          className={errors[`relation-${index}-key`] ? "border-red-500" : ""}
-                          placeholder="posts"
-                        />
-                        {errors[`relation-${index}-key`] && (
-                          <p className="text-red-500 text-sm mt-1">{errors[`relation-${index}-key`]}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-4 items-center gap-4">
-                      <Label htmlFor={`relation-${index}-type`} className="text-right">
-                        Relation Type <span className="text-red-500">*</span>
-                      </Label>
-                      <Select
-                        value={relation.type}
-                        onValueChange={(value) => {
-                          const updatedRelation = {
-                            ...relation,
-                            type: value as IEntityRelationType,
-                          };
-                          updateRelation(index, updatedRelation);
-                        }}
-                      >
-                        <SelectTrigger className="col-span-3">
-                          <SelectValue placeholder="Select Relation Type" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="many-to-one">Many-to-One</SelectItem>
-                          <SelectItem value="one-to-one">One-to-One</SelectItem>
-                          <SelectItem value="many-to-many">Many-to-Many</SelectItem>
-                          <SelectItem value="one-to-many">One-to-Many</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="grid grid-cols-4 items-center gap-4">
-                      <Label htmlFor={`relation-${index}-targetEntityKey`} className="text-right">
-                        Target Entity <span className="text-red-500">*</span>
-                      </Label>
-                      <div className="col-span-3">
-                        <Input
-                          id={`relation-${index}-targetEntityKey`}
-                          value={relation.targetEntityKey}
-                          onChange={(e) => {
-                            const updatedRelation = {
-                              ...relation,
-                              targetEntityKey: e.target.value,
-                            };
-                            updateRelation(index, updatedRelation);
-                          }}
-                          className={errors[`relation-${index}-targetEntityKey`] ? "border-red-500" : ""}
-                          placeholder="posts"
-                        />
-                        {errors[`relation-${index}-targetEntityKey`] && (
-                          <p className="text-red-500 text-sm mt-1">{errors[`relation-${index}-targetEntityKey`]}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-4 items-center gap-4">
-                      <Label htmlFor={`relation-${index}-targetFieldKey`} className="text-right">
-                        Target Field <span className="text-red-500">*</span>
-                      </Label>
-                      <div className="col-span-3">
-                        <Input
-                          id={`relation-${index}-targetFieldKey`}
-                          value={relation.targetFieldKey}
-                          onChange={(e) => {
-                            const updatedRelation = {
-                              ...relation,
-                              targetFieldKey: e.target.value,
-                            };
-                            updateRelation(index, updatedRelation);
-                          }}
-                          className={errors[`relation-${index}-targetFieldKey`] ? "border-red-500" : ""}
-                          placeholder="userId"
-                        />
-                        {errors[`relation-${index}-targetFieldKey`] && (
-                          <p className="text-red-500 text-sm mt-1">{errors[`relation-${index}-targetFieldKey`]}</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </Card>
-              ))}
-
-              <Button variant="outline" className="w-full" onClick={addRelation}>
-                <Plus className="h-4 w-4 mr-2" /> Add Relation
               </Button>
             </div>
           </TabsContent>

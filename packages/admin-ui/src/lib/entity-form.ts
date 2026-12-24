@@ -94,6 +94,10 @@ const valueSchema = (field: EntityField): z.ZodType => {
     }
 
     case "select":
+      if (field.dbConfig.references) {
+        // The input holds the id as text, and the API takes a number for a number column.
+        return z.string().transform((id, ctx) => (id ? (INTEGER_RANGES[type] ? Number(id) : id) : empty(ctx)));
+      }
       return z.string().transform((value, ctx) => {
         if (!value) return nullable ? null : fail(ctx, "Choose an option");
         if (options.length && !options.some((option) => option.value === value)) {

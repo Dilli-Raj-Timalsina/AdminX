@@ -47,12 +47,20 @@ export const keyOf = (definition: unknown): string | undefined => {
 export const nameOf = ({ definition, file }: FoundDefinition): string =>
   file ? displayPath(file) : `Entity "${keyOf(definition) ?? "?"}" in the project's code`;
 
-/** The problems in these definitions, one a line, with those of files that can't be read first. */
-export const problemLines = (found: readonly FoundDefinition[], names = found.map(nameOf)): string[] => {
+/**
+ * The problems in these definitions, one a line, with those of files that can't be read first. They're all of the
+ * project's, unless `partial` says that some may be missing.
+ */
+export const problemLines = (
+  found: readonly FoundDefinition[],
+  names = found.map(nameOf),
+  partial = found.some(({ unreadable }) => unreadable !== undefined),
+): string[] => {
   const readable = found.flatMap((definition, index) => (definition.unreadable ? [] : [index]));
   const problems: EntityProblem[] = findEntityProblems(
     readable.map((index) => found[index].definition),
     readable.map((index) => names[index]),
+    { partial },
   );
   return [
     ...found.flatMap(({ unreadable }, index) => (unreadable ? [`${names[index]}: ${unreadable}`] : [])),
@@ -60,6 +68,8 @@ export const problemLines = (found: readonly FoundDefinition[], names = found.ma
   ];
 };
 
-/** The complete entity, or undefined when the definition has mistakes. */
+/** The complete entity, or undefined when the definition has mistakes of its own. It may refer to any entity. */
 export const resolveIfValid = (definition: unknown): IEntity | undefined =>
-  findEntityProblems([definition]).length ? undefined : resolveEntity(definition as EntityDefinition);
+  findEntityProblems([definition], undefined, { partial: true }).length
+    ? undefined
+    : resolveEntity(definition as EntityDefinition);

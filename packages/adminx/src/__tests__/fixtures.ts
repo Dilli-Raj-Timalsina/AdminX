@@ -71,7 +71,6 @@ export const ProductEntity: IEntity = {
       inputOptions: { type: "date", label: "Launched at" },
     },
   ],
-  relations: [],
 };
 
 export const validProduct = {
@@ -123,6 +122,7 @@ export const EveryTypeEntity = defineEntity({
     { key: "happenedAt", dbConfig: { type: "timestamptz" } },
     { key: "details", dbConfig: { type: "jsonb", nullable: true } },
     { key: "ownerId", dbConfig: { type: "uuid", nullable: true } },
+    { key: "parentId", dbConfig: { type: "uuid", nullable: true, references: "everyTypes" } },
   ],
 });
 
@@ -148,6 +148,18 @@ export const CodeEntity = defineEntity({
   fields: [
     { key: "id", dbConfig: { type: "varchar" } },
     { key: "meaning", dbConfig: { type: "text" } },
+  ],
+});
+
+/** An entity whose name takes two fields, and that refers to itself and to an entity with a text id. Needs CodeEntity. */
+export const PersonEntity = defineEntity({
+  key: "people",
+  display: { singularName: "Person" },
+  fields: [
+    { key: "firstName", dbConfig: { type: "varchar" } },
+    { key: "lastName", dbConfig: { type: "varchar", nullable: true } },
+    { key: "managerId", dbConfig: { type: "uuid", nullable: true, references: "people", onDelete: "set-null" } },
+    { key: "badge", dbConfig: { type: "varchar", nullable: true, unique: true, references: "codes" } },
   ],
 });
 

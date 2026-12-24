@@ -9,6 +9,9 @@ import {
   defaultFilterOperator,
   fieldRules,
   filterOperators,
+  namedReferencesOf,
+  referencesOf,
+  searchesOf,
 } from "@/entities";
 import { TEXT_TYPES } from "@/entities/columns";
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
@@ -21,7 +24,7 @@ import {
   isAutoTimestamp,
   isMultiSelect,
   isOperatorObject,
-  searchableColumns,
+  sortNames,
   sortableColumns,
 } from "@/entities/utils";
 
@@ -43,18 +46,23 @@ const AUTO_TIMESTAMP_HINTS = {
 } as const;
 
 /**
- * How a field is described in the API docs and MCP tool schemas: its label, then its help text, whether the server
- * sets it, and its value format.
+ * How a field is described in the API docs and MCP tool schemas: its label, then its help text, which table's ids it
+ * takes, whether the server sets it, and its value format.
  */
-export const describeField = (field: EntityField): string => {
-  const { autoTimestamp, type } = field.dbConfig;
+export const describeField = (field: EntityField, entities: readonly IEntity[] = []): string => {
+  const { autoTimestamp, type, references } = field.dbConfig;
+  const target = references === undefined ? undefined : entities.find(({ key }) => key === references);
   const details = [
-    field.inputOptions.helpText,
+    field.inputOptions.helpText && sentence(field.inputOptions.helpText),
+    target && `The id of a record in ${target.dbConfig.tableName}.`,
     autoTimestamp && AUTO_TIMESTAMP_HINTS[autoTimestamp],
     isMultiSelect(field) ? "A list of the options, each at most once." : FORMAT_HINTS[type],
   ].filter(Boolean);
   return details.length ? `${field.inputOptions.label}: ${details.join(" ")}` : field.inputOptions.label;
 };
+
+/** The text, ending with a full stop. */
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 // ISO 8601 only, checked here rather than left to Postgres: it reads other formats, such as 01/02/2024, by its
 // DateStyle setting, and refuses some only after a query has run.
@@ -139,7 +147,7 @@ const ruleKeywords = (field: EntityField) => {
 };
 
 /** A column value in a create/update body, with the field's required/saveOptions rules applied. */
-const inputSchema = (field: EntityField): z.ZodType => {
+const inputSchema = (field: EntityField, entities: readonly IEntity[]): z.ZodType => {
   let schema = valueSchema(field);
 
   const { label, required } = field.inputOptions;
@@ -177,7 +185,7 @@ const inputSchema = (field: EntityField): z.ZodType => {
   if (field.dbConfig.nullable) {
     schema = schema.nullable().optional();
   }
-  return schema.describe(describeField(field)).openapi(ruleKeywords(field));
+  return schema.describe(describeField(field, entities)).openapi(ruleKeywords(field));
 };
 
 const queryBooleanSchema = () => z.enum(["true", "false"]).transform((value) => value === "true");
@@ -222,26 +230,41 @@ const responseValueSchema = (field: EntityField): z.ZodType => {
 };
 
 /** Shape of a stored row, used for response documentation. */
-export const generateEntitySchema = (entity: IEntity) => {
+export const generateEntitySchema = (entity: IEntity, entities: readonly IEntity[] = [entity]) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
     const schema = responseValueSchema(field);
-    const described = (field.dbConfig.nullable ? schema.nullable() : schema).describe(describeField(field));
+    const described = (field.dbConfig.nullable ? schema.nullable() : schema).describe(describeField(field, entities));
     shape[field.dbConfig.columnName] = isAutoTimestamp(field) ? described.openapi({ readOnly: true }) : described;
   }
   return z.object(shape);
+};
+
+/** Shape of a stored row where it's read: with the records it refers to that `include` names. For the docs too. */
+export const generateReadSchema = (entity: IEntity, entities: readonly IEntity[]) => {
+  const records = referencesOf(entity, entities).map(({ field, target, name }) => {
+    const what = `The ${target.display.singularName.toLowerCase()} that ${field.dbConfig.columnName} refers to`;
+    return [
+      name,
+      generateEntitySchema(target, entities)
+        .nullable()
+        .optional()
+        .describe(`${what}, when include names it. Null when it refers to none.`),
+    ];
+  });
+  return generateEntitySchema(entity, entities).extend(Object.fromEntries(records));
 };
 
 /**
  * POST body. Keys that aren't entity columns are stripped when parsing, and so are columns the database sets
  * (`autoTimestamp`). A uuid or integer primary key is optional because Postgres generates it.
  */
-export const generateCreateSchema = (entity: IEntity) => {
+export const generateCreateSchema = (entity: IEntity, entities: readonly IEntity[] = [entity]) => {
   const primaryKey = getPrimaryKeyField(entity);
   const shape: Shape = {};
   for (const field of entity.fields) {
     if (isAutoTimestamp(field)) continue;
-    const schema = inputSchema(field);
+    const schema = inputSchema(field, entities);
     shape[field.dbConfig.columnName] =
       field === primaryKey && hasGeneratedPrimaryKey(field) ? schema.optional() : schema;
   }
@@ -252,10 +275,13 @@ export const generateCreateSchema = (entity: IEntity) => {
  * PATCH body: any subset of the create fields. The primary key can't be changed. With `strict`, keys
  * that aren't columns are rejected instead of stripped.
  */
-export const generateUpdateSchema = (entity: IEntity, { strict = false } = {}) => {
+export const generateUpdateSchema = (
+  entity: IEntity,
+  { strict = false, entities = [entity] }: { strict?: boolean; entities?: readonly IEntity[] } = {},
+) => {
   const primaryKey = getPrimaryKeyField(entity).dbConfig.columnName;
   const shape: Shape = Object.fromEntries(
-    Object.entries(generateCreateSchema(entity).shape).filter(([column]) => column !== primaryKey),
+    Object.entries(generateCreateSchema(entity, entities).shape).filter(([column]) => column !== primaryKey),
   );
   const schema = z.object(shape).partial();
   return (strict ? schema.strict() : schema).refine(
@@ -268,7 +294,7 @@ export const generateUpdateSchema = (entity: IEntity, { strict = false } = {}) =
 export const LIST_PAGE_SIZE = { default: 25, max: 100 } as const;
 
 /** Query parameters of the REST list endpoint that aren't column filters. */
-export const LIST_PARAMS = ["page", "pageSize", "sort", "search"] as const;
+export const LIST_PARAMS = ["page", "pageSize", "sort", "search", "include"] as const;
 const RESERVED_LIST_PARAMS = new Set<string>(LIST_PARAMS);
 
 export const MAX_SORT_KEYS = 5;
@@ -289,9 +315,6 @@ const OPERATOR_HINTS: Record<FilterOperator, string> = {
   has: "The list includes every one of these options.",
   null: "true matches empty (NULL) values, false the others.",
 };
-
-/** The text, ending with a full stop. */
-const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 /** An option of a select or multi-select field. */
 const optionSchema = (field: EntityField) => {
@@ -379,13 +402,19 @@ const filterSchema = (
  * Express parses into objects. Unknown keys are rejected so typos don't silently match everything. A column named like
  * one of the endpoint's other parameters (`reserved`, the list's by default) can't be filtered in the query string.
  */
-export const generateFilterSchema = (entity: IEntity, reserved: ReadonlySet<string> = RESERVED_LIST_PARAMS) => {
+export const generateFilterSchema = (
+  entity: IEntity,
+  entities: readonly IEntity[] = [entity],
+  reserved: ReadonlySet<string> = RESERVED_LIST_PARAMS,
+) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
     const { columnName } = field.dbConfig;
     const operators = filterOperators(field);
     if (operators.length && !reserved.has(columnName)) {
-      shape[columnName] = filterSchema(field, operators, queryOperatorSchema).optional().describe(describeField(field));
+      shape[columnName] = filterSchema(field, operators, queryOperatorSchema)
+        .optional()
+        .describe(describeField(field, entities));
     }
   }
   return z.object(shape).strict();
@@ -399,6 +428,7 @@ export const generateFilterSchema = (entity: IEntity, reserved: ReadonlySet<stri
  */
 export const generateFilterDocsShape = (
   entity: IEntity,
+  entities: readonly IEntity[],
   reserved: ReadonlySet<string> = RESERVED_LIST_PARAMS,
 ): Shape => {
   const shape: Shape = {};
@@ -414,7 +444,9 @@ export const generateFilterDocsShape = (
       const described = queryOperatorSchema(field, operator)
         .optional()
         .describe(
-          operator === shorthand ? `${sentence(describeField(field))} ${hint}` : `${field.inputOptions.label}: ${hint}`,
+          operator === shorthand
+            ? `${sentence(describeField(field, entities))} ${hint}`
+            : `${field.inputOptions.label}: ${hint}`,
         );
       // A list goes in one parameter, as values separated by commas: price[in]=10,20.
       shape[name] = list ? described.openapi({ param: { style: "form", explode: false } }) : described;
@@ -423,12 +455,47 @@ export const generateFilterDocsShape = (
   return shape;
 };
 
+/** A list in the query string, as values separated by commas: `sum=price,pages`. */
+export const commaList = <Item extends z.ZodType>(item: Item, max: number) =>
+  z.preprocess(
+    (value) =>
+      typeof value === "string"
+        ? value
+            .split(",")
+            .map((part) => part.trim())
+            .filter(Boolean)
+        : value,
+    z.array(item).max(max),
+  );
+
+/** The records that a row can be read with, by name: `include=author` for a posts table with an author_id. */
+export const includeNames = (entity: IEntity, entities: readonly IEntity[]): string[] =>
+  referencesOf(entity, entities).map(({ name }) => name);
+
+/** `include` in the query string, for entities that refer to others. */
+export const includeShape = (entity: IEntity, entities: readonly IEntity[], hint: string): { include?: z.ZodType } => {
+  const names = includeNames(entity, entities);
+  if (!names.length) return {};
+  const include = commaList(z.enum(names as [string, ...string[]]), names.length)
+    .optional()
+    .describe(`${hint} Separate them with commas: ${names.join(", ")}.`)
+    .openapi({ param: { style: "form", explode: false } });
+  return { include };
+};
+
+/** What can be sorted by, in words. */
+export const describeSortNames = (entity: IEntity, entities: readonly IEntity[]): string => {
+  const records = namedReferencesOf(entity, entities).map(({ name }) => name);
+  const byName = records.length ? `. Records it refers to, which sort by their names: ${records.join(", ")}` : "";
+  return `Sortable columns: ${sortableColumns(entity).join(", ")}${byName}.`;
+};
+
 /** `sort` in the query string: column names separated by commas, each prefixed with `-` to sort descending. */
-const sortSchema = (entity: IEntity) => {
-  const sortable = sortableColumns(entity);
-  const allowed = new Set(sortable);
+const sortSchema = (entity: IEntity, entities: readonly IEntity[]) => {
+  const names = sortNames(entity, entities);
+  const allowed = new Set(names);
   const primaryKey = getPrimaryKeyField(entity).dbConfig.columnName;
-  const [first = primaryKey, second] = sortable.filter((column) => column !== primaryKey);
+  const [first = primaryKey, second] = names.filter((column) => column !== primaryKey);
   const example = second ? `-${first},${second}` : `-${first}`;
   return z
     .string()
@@ -442,7 +509,7 @@ const sortSchema = (entity: IEntity) => {
       if (unknown) {
         ctx.addIssue({
           code: "custom",
-          message: `Can't sort by "${unknown.column}". Sortable columns: ${sortable.join(", ")}`,
+          message: `Can't sort by "${unknown.column}". Sortable columns: ${names.join(", ")}`,
         });
         return z.NEVER;
       }
@@ -454,32 +521,42 @@ const sortSchema = (entity: IEntity) => {
     })
     .optional()
     .describe(
-      `Columns to sort by, separated by commas, such as ${example}. A leading - sorts that column in descending order. Rows are then ordered by primary key. Sortable columns: ${sortable.join(", ")}.`,
+      `Columns to sort by, separated by commas, such as ${example}. A leading - sorts that column in descending order. Rows are then ordered by primary key. ${describeSortNames(entity, entities)}`,
     );
 };
 
 /**
- * `search`, for entities with text columns: text that one of them must contain. Empty text, as an HTML form sends
- * for an empty box, searches for nothing, like an empty `sort`.
+ * `search`, for entities with something to search in: text that a column, or the name of a record it refers to, must
+ * contain. Empty text, as an HTML form sends for an empty box, searches for nothing, like an empty `sort`.
  */
-export const searchSchema = (entity: IEntity) =>
-  z
+export const searchShape = (entity: IEntity, entities: readonly IEntity[]): { search?: z.ZodType } => {
+  const names = searchesOf(entity, entities).map(({ name }) => name);
+  if (!names.length) return {};
+  const records = new Set(includeNames(entity, entities));
+  const [columns, others] = [names.filter((name) => !records.has(name)), names.filter((name) => records.has(name))];
+  const places = [
+    ...(columns.length ? [`one of these columns must contain: ${columns.join(", ")}`] : []),
+    ...(others.length
+      ? [`${columns.length ? "or " : ""}the name of one of these records must contain: ${others.join(", ")}`]
+      : []),
+  ];
+  const search = z
     .string()
     .trim()
     .max(MAX_SEARCH_LENGTH)
     .transform((text) => text || undefined)
     .optional()
-    .describe(
-      `Case-insensitive text that one of these columns must contain: ${searchableColumns(entity).join(", ")}. Empty text matches every row.`,
-    );
+    .describe(`Case-insensitive text that ${places.join("; ")}. Empty text matches every row.`);
+  return { search };
+};
 
 /**
- * GET list query: the column filters, plus `page`, `pageSize`, `sort` and, when the entity has text columns,
- * `search`. Unknown keys are rejected.
+ * GET list query: the column filters, plus `page`, `pageSize`, `sort`, `search` when the entity has text to search in,
+ * and `include` when it refers to others. Unknown keys are rejected.
  */
-export const generateListQuerySchema = (entity: IEntity) => {
+export const generateListQuerySchema = (entity: IEntity, entities: readonly IEntity[] = [entity]) => {
   const shape: Shape = {
-    ...generateFilterSchema(entity).shape,
+    ...generateFilterSchema(entity, entities).shape,
     page: z.coerce.number().int().min(1).default(1).describe("The page to return, counting from 1."),
     pageSize: z.coerce
       .number()
@@ -488,20 +565,37 @@ export const generateListQuerySchema = (entity: IEntity) => {
       .max(LIST_PAGE_SIZE.max)
       .default(LIST_PAGE_SIZE.default)
       .describe("How many rows a page holds."),
-    sort: sortSchema(entity),
+    sort: sortSchema(entity, entities),
+    ...searchShape(entity, entities),
+    ...includeShape(entity, entities, "Records to put into each row, next to the column that refers to them."),
   };
-  if (searchableColumns(entity).length) shape.search = searchSchema(entity);
   return z.object(shape).strict();
 };
+
+/** GET /:id query. It has always ignored unknown keys, so it takes them. */
+export const generateGetQuerySchema = (entity: IEntity, entities: readonly IEntity[] = [entity]) =>
+  z.object(includeShape(entity, entities, "Records to put into it, next to the column that refers to them."));
 
 /**
  * The list query string for the API docs: generateListQuerySchema's parameters, with each column filter's operators
  * listed one by one (see generateFilterDocsShape). It documents requests and never parses them.
  */
-export const generateListQueryDocsSchema = (entity: IEntity) => {
-  const { shape } = generateListQuerySchema(entity);
+export const generateListQueryDocsSchema = (entity: IEntity, entities: readonly IEntity[] = [entity]) => {
+  const { shape } = generateListQuerySchema(entity, entities);
   const listParams = Object.fromEntries(LIST_PARAMS.filter((name) => name in shape).map((name) => [name, shape[name]]));
-  return z.object({ ...generateFilterDocsShape(entity), ...listParams });
+  return z.object({ ...generateFilterDocsShape(entity, entities), ...listParams });
+};
+
+/** `include` as a JSON list, for the MCP tools of entities that refer to others. */
+export const generateIncludeSchema = (
+  entity: IEntity,
+  entities: readonly IEntity[],
+  hint: string,
+): { include?: z.ZodType } => {
+  const names = includeNames(entity, entities);
+  if (!names.length) return {};
+  const include = z.array(z.enum(names as [string, ...string[]]));
+  return { include: include.optional().describe(hint) };
 };
 
 /** The primary key as a JSON value, for MCP tools. REST reads it from the URL instead (see crud-model). */
@@ -514,14 +608,14 @@ export const generateIdSchema = (entity: IEntity) => {
  * Column filters as JSON values, for MCP list tools: `{ price: 10 }`, or operators such as `{ price: { gte: 10 } }`.
  * Numbers and booleans arrive typed, and `null` matches NULL. Unknown keys are rejected.
  */
-export const generateWhereSchema = (entity: IEntity) => {
+export const generateWhereSchema = (entity: IEntity, entities: readonly IEntity[] = [entity]) => {
   const shape: Shape = {};
   for (const field of entity.fields) {
     const operators = filterOperators(field);
     if (operators.length) {
       shape[field.dbConfig.columnName] = filterSchema(field, operators, whereOperatorSchema)
         .optional()
-        .describe(`${sentence(describeField(field))} Operators: ${operators.join(", ")}.`);
+        .describe(`${sentence(describeField(field, entities))} Operators: ${operators.join(", ")}.`);
     }
   }
   return z.object(shape).strict();

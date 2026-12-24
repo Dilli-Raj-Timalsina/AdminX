@@ -45,8 +45,10 @@ The agent previews the definitions and corrects any mistakes AdminX finds in the
 ```text
 - Create entities/patients.json, table "patients": id, name, born_on, created_at, updated_at.
 - Create entities/doctors.json, table "doctors": id, name, specialty, created_at, updated_at.
-- Create entities/appointments.json, table "appointments": id, patient_id, doctor_id, starts_at, status, created_at, updated_at.
+- Create entities/appointments.json, table "appointments": id, patient_id → patients (deleted together), doctor_id → doctors, starts_at, status, created_at, updated_at.
 ```
+
+An arrow shows whose id a column holds ([Relations](entities.md#relations)). "Deleted together" means that deleting a patient deletes their appointments too.
 
 Once you accept, AdminX writes the three files. `adminx dev` restarts by itself and creates the tables, and the admin panel shows the new entities. Review the files and commit them like any other code.
 
@@ -71,7 +73,7 @@ Nothing was previewed, because of 2 problems:
 - entities[1], field "name", dbConfig.type: "string" isn't a column type. Did you mean varchar?
 ```
 
-The new definitions are checked together with the ones the project has, so two entities can't end up with the same table.
+The new definitions are checked together with the ones the project has. So they can refer to those, and two entities can't end up with the same table.
 
 ## Your approval
 

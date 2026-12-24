@@ -32,7 +32,7 @@ const renderTable = ({ rowCount = rows.length, pageSize = 25 } = {}) => {
   const Page = () => {
     const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize });
     const [sorting, setSorting] = useState<SortingState>([]);
-    const columns = useMemo(() => generateColumns(letters, { onUpdated: () => {}, onDelete }), []);
+    const columns = useMemo(() => generateColumns(letters, [letters], { onUpdated: () => {}, onDelete }), []);
     seen({ pagination, sorting });
     return (
       <DataTable
