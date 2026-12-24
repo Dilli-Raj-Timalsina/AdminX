@@ -3,6 +3,7 @@ import { join, posix } from "node:path";
 import express, { type Request, type Router } from "express";
 
 import { swaggerUiDir } from "@/assets";
+import { setHeaders } from "@/http/security-headers";
 import { type OpenApiDocument, documentAt } from "./document";
 
 /** The Swagger UI files a docs page needs, from swagger-ui-dist. */
@@ -54,9 +55,21 @@ const mountPath = (req: Request, docsPath: string) =>
  */
 export const createDocsRouter = (
   document: OpenApiDocument,
-  { docsPath, title }: { docsPath: string; title: string },
+  {
+    docsPath,
+    title,
+    headers,
+  }: {
+    docsPath: string;
+    title: string;
+    /** Security headers for every response, from docsSecurityHeaders. */
+    headers: Record<string, string>;
+  },
 ) => {
   const router: Router = express.Router();
+  // The page, its files and the document, replacing what the app may have set before.
+  router.use(setHeaders(headers));
+
   const assets = swaggerUiDir();
   const page = docsPageHtml(title);
 
