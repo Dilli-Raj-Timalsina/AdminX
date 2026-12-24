@@ -6,8 +6,8 @@
   "fields": [
     {
       "key": "bookId",
-      "dbConfig": { "type": "uuid", "indexed": true },
-      "inputOptions": { "helpText": "The id of the book it's about." }
+      "dbConfig": { "type": "uuid", "references": "books", "onDelete": "cascade" },
+      "inputOptions": { "helpText": "Deleting the book deletes its reviews too." }
     },
     {
       "key": "reviewer",

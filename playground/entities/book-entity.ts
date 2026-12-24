@@ -102,14 +102,19 @@ export const BookEntity: IEntity = {
     },
     {
       key: "authorId",
-      dbConfig: { columnName: "author_id", type: "uuid", nullable: true, indexed: true },
-      inputOptions: {
+      dbConfig: {
+        columnName: "author_id",
         type: "uuid",
-        label: "Author ID",
-        helpText: "The id of the user who wrote it. Relations aren't implemented yet, so it isn't checked.",
+        nullable: true,
+        indexed: true,
+        references: "users",
+        onDelete: "set-null",
+      },
+      inputOptions: {
+        type: "select",
+        label: "Author",
+        helpText: "The user who wrote it. The book stays when they're deleted.",
       },
     },
   ],
-
-  relations: [],
 };

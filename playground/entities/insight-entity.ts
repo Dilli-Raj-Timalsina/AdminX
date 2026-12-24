@@ -67,11 +67,12 @@ export const InsightEntity: IEntity = {
         columnName: "created_by",
         type: "uuid",
         indexed: true,
+        references: "users",
       },
       inputOptions: {
-        type: "text",
-        label: "Created By",
-        readOnly: false,
+        type: "select",
+        label: "Created by",
+        helpText: "A user with insights can't be deleted.",
       },
     },
     {
@@ -84,15 +85,6 @@ export const InsightEntity: IEntity = {
         type: "checkbox",
         label: "Published Status",
       },
-    },
-  ],
-
-  relations: [
-    {
-      key: "creator",
-      type: "many-to-one",
-      targetEntityKey: "users",
-      targetFieldKey: "id",
     },
   ],
 };
