@@ -8,6 +8,7 @@ import AdminDashboard from "@/pages/dashboard-page";
 import DesignerPage from "@/pages/designer-page";
 import ManageEntitiesPage from "@/pages/entities-page";
 import ListPage from "@/pages/list-page";
+import RecordPage from "@/pages/record-page";
 import { Toaster } from "sonner";
 
 /** The admin panel's own path, such as "/admin": the server puts it in the page's `<base href>`. */
@@ -27,6 +28,7 @@ export function App({ config }: { config: AdminConfig }) {
             <Route path="/connect" component={ConnectPage} />
             <Route path="/:table/list" component={ListPage} />
             <Route path="/:table/create" component={CreatePage} />
+            <Route path="/:table/:id" component={RecordPage} />
             <Route component={NotFound} />
           </Switch>
         </Layout>

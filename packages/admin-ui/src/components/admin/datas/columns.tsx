@@ -1,9 +1,11 @@
 import { EditDialog } from "@/components/edit-dialog";
 import { Button } from "@/components/ui/button";
 import { type EntityField, takesTime } from "@/lib/entity-form";
+import { recordHref } from "@/lib/utils";
 import type { ColumnDef } from "@tanstack/react-table";
 import { type IEntity, isSortable } from "adminxjs/entities";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { Link } from "wouter";
 
 type RowActions = {
   /** Called after a row was saved in the edit dialog, so the page can refetch. */
@@ -28,7 +30,8 @@ const formatDate = (field: EntityField, value: string) => {
 const optionLabel = (field: EntityField, value: unknown) =>
   field.inputOptions.selectOptions?.find((option) => option.value === value)?.label ?? String(value);
 
-const formatValue = (field: EntityField, value: unknown) => {
+/** A field's value as text, as the list and the record page show it: options by label, dates in the reader's locale. */
+export const formatValue = (field: EntityField, value: unknown) => {
   if (value === null || value === undefined) return "";
   const { type } = field.inputOptions;
   if (type === "multi-select" && Array.isArray(value)) {
@@ -85,6 +88,9 @@ export function generateColumns(entity: IEntity, { onUpdated, onDelete }: RowAct
     cell: ({ row }) => {
       return (
         <div className="flex flex-row gap-2">
+          <Button asChild variant="outline">
+            <Link href={recordHref(entity.dbConfig.tableName, row.original.id)}>View</Link>
+          </Button>
           <EditDialog entity={entity} initialData={row.original} onSaved={onUpdated} />
           <Button variant="destructive" size="sm" onClick={() => onDelete(row.original)}>
             Delete
