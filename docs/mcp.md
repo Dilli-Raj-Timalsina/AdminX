@@ -62,7 +62,7 @@ Once connected, ask the agent something like *"List the inactive users"* or *"Cr
 
 | Tool | Does |
 | --- | --- |
-| `describe_entities` | Lists every entity with its fields, their types and rules, what they refer to, its REST path and its tools |
+| `describe_entities` | Lists every entity with its fields, their types and rules, what they refer to, its REST path (including the path AdminX is mounted at, such as `/backoffice/api/users`) and its tools |
 | `<table>_list` | Lists records, with optional filters, search, sorting and paging |
 | `<table>_aggregate` | Counts records, and sums, averages or finds the lowest and highest values of their columns, in groups |
 | `<table>_get` | Gets one record by id |

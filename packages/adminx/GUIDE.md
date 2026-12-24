@@ -131,6 +131,7 @@ src/
     error-handler.ts     the JSON 404 and the JSON error handler
     health.ts            the health check, and its OpenAPI path
     admin-ui.ts          serves the admin panel and its config.json
+    per-mount.ts         perMountPath: builds and caches what depends on the mount path
     security-headers.ts  the admin panel's Content Security Policy and other security headers
   openapi/
     document.ts          generateOpenApiDocument
@@ -180,7 +181,7 @@ Every path AdminX serves is relative to where the handler is mounted: `app.use("
 
 - The OpenAPI document's `servers` URL is the mount path ([`docs-ui.ts`](src/openapi/docs-ui.ts)).
 - The admin panel's `config.json` gives absolute paths, and its `index.html` gets a matching `<base href>` ([`admin-ui.ts`](src/http/admin-ui.ts)).
-- `/llms.txt` is built once for each mount path, the first time it's asked for there ([`llms-txt.ts`](src/openapi/llms-txt.ts)). A mount path with parameters, such as `/:tenant`, has many, so the cache is cleared when it holds 100.
+- `/llms.txt` ([`llms-txt.ts`](src/openapi/llms-txt.ts)) and the result of `describe_entities` ([`server.ts`](src/mcp/server.ts)) are built once for each mount path, the first time they're asked for there, with `perMountPath` ([`per-mount.ts`](src/http/per-mount.ts)). A mount path with parameters, such as `/:tenant`, has many, so the cache is cleared when it holds 100.
 
 `resolveConfig` strips trailing slashes from the paths. It refuses a path that is `/`, that doesn't start with `/`, or that contains `?`, `#`, `*` or `:`, and two parts at the same path.
 
@@ -327,7 +328,8 @@ The MCP tools use the same builders, plus `generateIdSchema` for the id as a JSO
 | `smallint`, `integer` | a whole number within the column's range |
 | `float` | a number |
 | `boolean` | `true` or `false` |
-| `date`, `timestamp`, `timestamptz` | a string that `Date.parse` understands |
+| `date` | an ISO 8601 date, `YYYY-MM-DD` |
+| `timestamp`, `timestamptz` | an ISO 8601 date-time, with an optional offset, or a date |
 | `uuid` | a UUID |
 | `jsonb` | any JSON value |
 
@@ -462,7 +464,7 @@ The list and aggregate endpoints are the exception: their query strings are docu
 
 Each operation's `operationId` is the name of its MCP tool, such as `users_list` or `users_aggregate`, and the health check's is `health_check`. A test checks that they're unique and match the tools.
 
-[`llms-txt.ts`](src/openapi/llms-txt.ts) serves `/llms.txt`, a markdown summary of the API for language models ([llms.txt](https://llmstxt.org)). `generateLlmsTxt` builds it from `describeEntity`, the same description of each entity that the MCP tool `describe_entities` returns, so the two can't disagree. Its links are paths on the server, mount path included, so it never echoes a request's `Host` header. It leaves out the docs and MCP links when those parts are off.
+[`llms-txt.ts`](src/openapi/llms-txt.ts) serves `/llms.txt`, a markdown summary of the API for language models ([llms.txt](https://llmstxt.org)). `generateLlmsTxt` builds it from `describeEntity`, the same description of each entity that the MCP tool `describe_entities` returns, so the two can't disagree. Both give REST paths with the mount path included. Its links are paths on the server, mount path included, so it never echoes a request's `Host` header. It leaves out the docs and MCP links when those parts are off.
 
 `adminx generate docs` writes a static copy: the Swagger UI page with the document inlined, so it also works opened from disk, `openapi.json`, and a Markdown reference from `generateReference` in [`reference.ts`](src/openapi/reference.ts).
 

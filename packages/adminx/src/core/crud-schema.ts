@@ -64,7 +64,21 @@ export const describeField = (field: EntityField, entities: readonly IEntity[] =
 /** The text, ending with a full stop. */
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
-const dateString = () => z.string().refine((value) => !Number.isNaN(Date.parse(value)), { message: "Invalid date" });
+// ISO 8601 only, checked here rather than left to Postgres: it reads other formats, such as 01/02/2024, by its
+// DateStyle setting, and refuses some only after a query has run.
+const isoDate = () => z.iso.date({ error: "Invalid date. Use YYYY-MM-DD, such as 2025-01-31" });
+
+/** A date and time, with or without seconds and an offset, or a date alone (midnight). */
+const ISO_DATE_TIME = z.union([
+  z.iso.date(),
+  z.iso.datetime({ local: true, offset: true }),
+  // Without it, Zod takes minutes without seconds only when there's no offset: 09:30, but not 09:30Z.
+  z.iso.datetime({ local: true, offset: true, precision: -1 }),
+]);
+const isoDateTime = () =>
+  z.string().refine((value) => ISO_DATE_TIME.safeParse(value).success, {
+    error: "Invalid date-time. Use ISO 8601, such as 2025-01-31T09:30:00Z, 2025-01-31T09:30:00+05:45 or 2025-01-31",
+  });
 
 /** The values a select or multi-select field offers. */
 const optionValues = (field: EntityField): [string, ...string[]] | undefined => {
@@ -106,9 +120,10 @@ const valueSchema = (field: EntityField): z.ZodType => {
     case "boolean":
       return z.boolean();
     case "date":
+      return isoDate();
     case "timestamp":
     case "timestamptz":
-      return dateString();
+      return isoDateTime();
     case "uuid":
       return z.guid().openapi({ format: "uuid" });
     case "jsonb":
@@ -196,9 +211,10 @@ const queryValueSchema = (field: EntityField): z.ZodType => {
     case "uuid":
       return z.guid().openapi({ format: "uuid" });
     case "date":
+      return isoDate();
     case "timestamp":
     case "timestamptz":
-      return dateString();
+      return isoDateTime();
     case "jsonb":
       return z.never(); // compared with `has` and `null` only, which take their own values
     default:

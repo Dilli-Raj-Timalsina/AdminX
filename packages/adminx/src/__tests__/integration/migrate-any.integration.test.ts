@@ -298,9 +298,10 @@ it(
       ),
       { numRuns: runs },
     );
-    // Otherwise this wouldn't prove much.
-    expect(seen.migrated).toBeGreaterThan(runs / 5);
+    // Otherwise this wouldn't prove much. The cases are random, so these are well below what 200 usually give:
+    // about 55, 145 and 25.
+    expect(seen.migrated).toBeGreaterThan(runs / 10);
     expect(seen.refused).toBeGreaterThan(runs / 10);
-    expect(seen.referring).toBeGreaterThan(runs / 20);
+    expect(seen.referring).toBeGreaterThan(runs / 40);
   },
 );

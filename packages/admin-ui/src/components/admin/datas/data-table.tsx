@@ -1,12 +1,10 @@
 import {
-  type ColumnDef,
+  type ColumnVisibilityState,
+  FlexRender,
   type OnChangeFn,
   type PaginationState,
   type SortingState,
-  type VisibilityState,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
+  useTable,
 } from "@tanstack/react-table";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -22,7 +20,8 @@ import { Input } from "@/components/ui/input";
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { MAX_SORT_COLUMNS } from "@/lib/records";
+import { MAX_SORT_COLUMNS, type Row } from "@/lib/records";
+import { type EntityColumn, features } from "./table-features";
 
 /** The page sizes on offer. The API accepts up to 100. */
 const PAGE_SIZES = [10, 25, 50, 100];
@@ -35,10 +34,10 @@ export type SearchBox = {
   hint: string;
 };
 
-interface DataTableProps<TData, TValue> {
-  columns: ColumnDef<TData, TValue>[];
+interface DataTableProps {
+  columns: EntityColumn[];
   /** The rows of the current page. */
-  data: TData[];
+  data: Row[];
   /** How many rows match, on all pages. */
   rowCount: number;
   pagination: PaginationState;
@@ -57,7 +56,7 @@ interface DataTableProps<TData, TValue> {
  * A table that shows one page of rows from the API. It reports page, page size and sort changes, and the page
  * that renders it fetches the matching rows.
  */
-export function DataTable<TData, TValue>({
+export function DataTable({
   columns,
   data,
   rowCount,
@@ -68,13 +67,13 @@ export function DataTable<TData, TValue>({
   search,
   loading = false,
   empty,
-}: DataTableProps<TData, TValue>) {
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+}: DataTableProps) {
+  const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>({});
 
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data,
     columns,
-    getCoreRowModel: getCoreRowModel(),
     manualPagination: true,
     manualSorting: true,
     rowCount,
@@ -150,7 +149,7 @@ export function DataTable<TData, TValue>({
                       className="border"
                       aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                     >
-                      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                      <FlexRender header={header} />
                     </TableHead>
                   );
                 })}
@@ -159,10 +158,10 @@ export function DataTable<TData, TValue>({
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+              <TableRow key={row.id}>
                 {row.getVisibleCells().map((cell) => (
                   <TableCell key={cell.id} className="border">
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    <FlexRender cell={cell} />
                   </TableCell>
                 ))}
               </TableRow>
