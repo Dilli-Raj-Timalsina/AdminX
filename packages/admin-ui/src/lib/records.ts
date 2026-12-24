@@ -1,4 +1,4 @@
-import { type IEntity, isSortable, namedReferencesOf, titleFieldsOf, titleOf } from "adminxjs/entities";
+import { type IEntity, isSortable, namedReferencesOf, referencesOf, titleFieldsOf, titleOf } from "adminxjs/entities";
 
 import type { EntityField } from "@/lib/entity-form";
 import { formatValue } from "@/lib/format-value";
@@ -78,7 +78,13 @@ export const defaultSort = (entity: IEntity): string | undefined => {
   return created && `-${created.dbConfig.columnName}`;
 };
 
-/** The `include` that reads the records with a name that an entity's records refer to. */
+/** The `include` that reads every record that an entity's records refer to. */
+export const includeAllOf = (entity: IEntity, entities: readonly IEntity[]): string | undefined =>
+  referencesOf(entity, entities)
+    .map(({ name }) => name)
+    .join(",") || undefined;
+
+/** The same for those with a name only. */
 export const includeOf = (entity: IEntity, entities: readonly IEntity[]): string | undefined =>
   namedReferencesOf(entity, entities)
     .map(({ name }) => name)

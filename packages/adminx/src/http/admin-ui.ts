@@ -4,6 +4,7 @@ import express, { type Request, type Router } from "express";
 
 import { adminUiDir } from "@/assets";
 import type { IEntity } from "@/entities";
+import { setHeaders } from "@/http/security-headers";
 import { VERSION } from "@/version";
 
 /** Where each part of AdminX is served, relative to where it's mounted; null when turned off. */
@@ -52,10 +53,7 @@ export const createAdminRouter = ({
   const entitiesJson: IEntity[] = JSON.parse(JSON.stringify(entities));
 
   // Set on every response, the page, its files and config.json, replacing what the app may have set before.
-  router.use((_req, res, next) => {
-    for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
-    next();
-  });
+  router.use(setHeaders(headers));
 
   // The path AdminX is mounted at, such as "" or "/backoffice".
   const mountPath = (req: Request) =>

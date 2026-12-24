@@ -132,7 +132,7 @@ src/
     health.ts            the health check, and its OpenAPI path
     admin-ui.ts          serves the admin panel and its config.json
     per-mount.ts         perMountPath: builds and caches what depends on the mount path
-    security-headers.ts  the admin panel's Content Security Policy and other security headers
+    security-headers.ts  the Content Security Policies and other security headers of the admin panel and the docs
   openapi/
     document.ts          generateOpenApiDocument
     paths.ts             the OpenAPI paths for one entity
@@ -460,7 +460,7 @@ The request and response schemas are the Zod schemas above, converted by [zod-to
 
 The list and aggregate endpoints are the exception: their query strings are documented by `ListQueryDocsSchema` and `AggregateQueryDocsSchema`, which list every filter operator as its own parameter, such as `price` and `price[gte]`. OpenAPI can't describe operators that take lists inside one object parameter (its `deepObject` style), and Swagger UI would fill such a parameter with an example of every operator. The docs schemas are built from `filterOperators` and the same value schemas, and a test checks the document's parameters.
 
-[`docs-ui.ts`](src/openapi/docs-ui.ts) serves Swagger UI at `/api-docs/`, and redirects `/api-docs` there so the page's relative links resolve. The redirect is relative and never repeats the request's path, which could name another site. It serves the document at `/api-docs/openapi.json`, with the mount path as its `servers` URL. The page has no inline scripts, so it works under a strict Content Security Policy: `swagger-initializer.js` starts Swagger UI. Swagger UI's own files come from `swaggerUiDir()` in [`assets.ts`](src/assets.ts), are read once, and are served with a one-day cache.
+[`docs-ui.ts`](src/openapi/docs-ui.ts) serves Swagger UI at `/api-docs/`, and redirects `/api-docs` there so the page's relative links resolve. The redirect is relative and never repeats the request's path, which could name another site. It serves the document at `/api-docs/openapi.json`, with the mount path as its `servers` URL. The page has no inline scripts, so it works under a strict Content Security Policy: `swagger-initializer.js` starts Swagger UI. Swagger UI's own files come from `swaggerUiDir()` in [`assets.ts`](src/assets.ts), are read once, and are served with a one-day cache. Every response, the document included, gets the headers that `docsSecurityHeaders` in [`security-headers.ts`](src/http/security-headers.ts) builds, as the admin panel's do; `docs.contentSecurityPolicy` adds sources to the policy, or turns it off. An e2e test runs **Try it out** under the policy, and fails on any violation.
 
 Each operation's `operationId` is the name of its MCP tool, such as `users_list` or `users_aggregate`, and the health check's is `health_check`. A test checks that they're unique and match the tools.
 

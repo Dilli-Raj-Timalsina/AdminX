@@ -6,9 +6,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { type ListParams, getAllEntities } from "@/lib/api";
 import { deleteEntity } from "@/lib/api";
 import { useConfig, useEntity } from "@/lib/config";
-import { type Row, idOf, nameOf } from "@/lib/records";
+import { type Row, idOf, includeAllOf, nameOf } from "@/lib/records";
 import type { OnChangeFn, PaginationState, SortingState } from "@tanstack/react-table";
-import { type IEntity, describeDeletion, namedReferencesOf, referencesOf, searchesOf } from "adminxjs/entities";
+import { type IEntity, describeDeletion, namedReferencesOf, searchesOf } from "adminxjs/entities";
 import { Plus, SearchX } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -85,7 +85,7 @@ function EntityList({ entity }: { entity: IEntity }) {
     const named = namedReferencesOf(entity, entities);
     const sortName = (column: string) =>
       named.find(({ field }) => field.dbConfig.columnName === column)?.name ?? column;
-    const include = referencesOf(entity, entities).map(({ name }) => name);
+    const include = includeAllOf(entity, entities);
     return {
       page: pagination.pageIndex + 1,
       pageSize: pagination.pageSize,
@@ -93,7 +93,7 @@ function EntityList({ entity }: { entity: IEntity }) {
         sort: sorting.map(({ id, desc }) => `${desc ? "-" : ""}${sortName(id)}`).join(","),
       }),
       ...(search && { search }),
-      ...(include.length > 0 && { include: include.join(",") }),
+      ...(include && { include }),
     };
   }, [entity, entities, pagination, sorting, search]);
   // Identifies the request for the rows to show, so the table can tell when the rows on screen are out of date.

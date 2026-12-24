@@ -13,6 +13,7 @@ This guide explains how the admin panel works and how to change it. The [library
 - [Routing under a base path](#routing-under-a-base-path)
 - [The dashboard](#the-dashboard)
 - [The list page](#the-list-page)
+- [The record page](#the-record-page)
 - [Forms](#forms)
 - [The entity viewer and designer](#the-entity-viewer-and-designer)
 - [Connect an AI client](#connect-an-ai-client)
@@ -59,6 +60,7 @@ Run these scripts from `packages/admin-ui/`, or from the root with `pnpm --filte
 | `/` | `src/pages/dashboard-page.tsx` | The dashboard: a card for each entity with its record count, and links to the API docs, the Connect page and the entity viewer |
 | `/<table>/list` | `src/pages/list-page.tsx` | An entity's records, with search, sorting, pages, column choice, editing and deleting |
 | `/<table>/create` | `src/pages/create-page.tsx` | The form for a new record |
+| `/<table>/<id>` | `src/pages/record-page.tsx` | One record, whole, with a URL to share |
 | `/entities` | `src/pages/entities-page.tsx` | The entity viewer: every entity's definition |
 | `/designer` | `src/pages/designer-page.tsx` | The entity designer, which drafts a new definition |
 | `/connect` | `src/pages/connect-page.tsx` | How to connect an AI client to the MCP endpoint |
@@ -81,6 +83,7 @@ src/
     dashboard-page.tsx             the dashboard
     list-page.tsx                  the list page, for any entity
     create-page.tsx                the create page, for any entity
+    record-page.tsx                one record's page, for any entity
     entities-page.tsx              the entity viewer
     designer-page.tsx              the entity designer
     connect-page.tsx               Connect an AI client
@@ -94,6 +97,7 @@ src/
     admin/form/record-select.tsx   the record picker, for fields that refer to another entity
     admin/datas/data-table.tsx     the table: pages, sorting, the search box and the column menu
     admin/datas/columns.tsx        an entity's columns, and what's in their cells
+    admin/datas/record-link.tsx    a related record's name, which links to its page
     admin/datas/table-features.ts  the parts of TanStack Table the tables use, and their types
     ui/                            shadcn/ui components
   lib/
@@ -103,7 +107,7 @@ src/
     format-value.ts                how a stored value is shown, such as a date in the reader's locale
     records.ts                     a record's id and name, and how to look for one in a list
     entity-draft.ts                the designer's draft, its checks, and the code it copies
-    utils.ts                       cn(), which merges class names
+    utils.ts                       cn(), which merges class names, and the paths of record pages
   hooks/use-mobile.tsx             whether the window is narrower than 768 pixels, for the sidebar
 ```
 
@@ -145,7 +149,7 @@ sequenceDiagram
 | Function | Request |
 | --- | --- |
 | `getAllEntities(table, { page, pageSize, sort?, search?, include? })` | `GET /api/<table>`, with those query parameters |
-| `getEntity(id, table)` | `GET /api/<table>/<id>` |
+| `getEntity(id, table, include?)` | `GET /api/<table>/<id>`, with the related records that `include` names |
 | `countEntities(table)` | `GET /api/<table>?page=1&pageSize=1`. It resolves to the response's `total`, or `undefined` when the request fails. |
 | `createEntity(table, data)` | `POST /api/<table>` |
 | `editEntity(id, table, changes)` | `PATCH /api/<table>/<id>` |
@@ -200,7 +204,7 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
 - a search box, for entities with text columns or related records that have a name. Its tooltip names the columns it looks in.
 - a menu to hide and show columns
 
-[`generateColumns`](src/components/admin/datas/columns.tsx) makes a column for each field, plus an Actions column with Edit and Delete buttons. A column's header sorts only when the API can sort by it (`isSortable` from `adminxjs/entities`). A column that refers to a record shows the record's name and sorts by it, when it has one. [`formatValue`](src/lib/format-value.ts) shows values like this:
+[`generateColumns`](src/components/admin/datas/columns.tsx) makes a column for each field, plus an Actions column with a link to the record's page, and Edit and Delete buttons. A column's header sorts only when the API can sort by it (`isSortable` from `adminxjs/entities`). A column that refers to a record shows the record's name as a link to its page ([`RecordLink`](src/components/admin/datas/record-link.tsx)), and sorts by the name, when it has one. [`formatValue`](src/lib/format-value.ts) shows other values like this:
 
 | Value | Shown as |
 | --- | --- |
@@ -213,6 +217,15 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
 | object or array | JSON |
 | `null` | nothing |
 
+## The record page
+
+[`record-page.tsx`](src/pages/record-page.tsx) shows one record at `/<table>/<id>`, so it can be bookmarked, reloaded and sent to someone. The list's View links lead to it, and so do the names of related records, here and in lists.
+
+- **Values** are shown as the list shows them, but whole: text keeps its line breaks, JSON is indented, and an empty value is a dash. The heading is the [record's name](../../docs/entities.md#a-records-name), or the entity's when its records have none.
+- **Edit** opens the same dialog as the list, and loads the record again once it's saved. **Delete** asks first and says what happens to the records that refer to this one, as the list does, and then returns to the list.
+- **A record that doesn't exist**, or an id its column can't hold, shows "not found" with a link to the list. Any other error shows its message and a button to try again.
+- **Ids** can be any text, so build links with `recordHref(table, id)` from [`utils.ts`](src/lib/utils.ts), which encodes them. A record whose id is `list` or `create` has no page, since those paths are the entity's own.
+
 ## Forms
 
 The create page and the edit dialog both render [`FormBuilder`](src/components/admin/form/form-builder.tsx), which builds the form from the entity's fields with [react-hook-form](https://react-hook-form.com) and Zod:
@@ -222,7 +235,7 @@ The create page and the edit dialog both render [`FormBuilder`](src/components/a
 3. On submit, the schema from `buildFormSchema(entity)` checks every value and converts it to what the API takes. The Zod resolver hands the converted values to the form.
 4. An edit sends only the fields that changed. If nothing changed, the dialog says so and closes without a request.
 5. `onSubmit` returns the `ActionResult` from `lib/api.ts`. Each message in its `fieldErrors` appears under its input, and the first of those inputs gets focus.
-6. After a create, the page goes to the entity's list. After an edit, the dialog closes and the list loads again.
+6. After a create, the page goes to the entity's list. After an edit, the dialog closes and the list, or the record's page, loads again.
 
 The Save button stays disabled from the click until the save finishes, so a double click can't save twice.
 

@@ -371,7 +371,7 @@ CREATE INDEX IF NOT EXISTS "idx_appointments_doctor_id" ON "appointments" ("doct
 
 Everything else follows from the definition:
 
-- **The admin panel** shows the doctor's name in lists instead of an id. Forms have a searchable list of doctors to choose from.
+- **The admin panel** shows the doctor's name instead of an id, as a link to the doctor's page. Forms have a searchable list of doctors to choose from.
 - **The API** returns the doctor with the appointment when you ask for it, with [`?include=doctor`](api.md#related-records). Lists sort by the doctor's name with `?sort=doctor`, and `search` looks in it.
 - **AI agents** do the same over MCP, where `describe_entities` tells them which entities refer to which.
 

@@ -60,8 +60,12 @@ export const getAllEntities = (table: string, params: ListParams) => {
   return request("GET", `${entityPath(table)}?${query}`);
 };
 
-/** One record, in `data.responseObject`. */
-export const getEntity = (id: string, table: string) => request("GET", entityPath(table, id));
+/**
+ * One row, by id. On success, `data.responseObject` is the row, with the records that `include` names; when there's
+ * none, `status` is 404.
+ */
+export const getEntity = (id: string, table: string, include?: string) =>
+  request("GET", `${entityPath(table, id)}${include ? `?${new URLSearchParams({ include })}` : ""}`);
 
 /** The number of rows of an entity, or undefined when the API can't say. */
 export const countEntities = async (table: string) => {

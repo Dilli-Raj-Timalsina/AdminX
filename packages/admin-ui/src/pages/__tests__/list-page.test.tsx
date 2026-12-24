@@ -81,6 +81,12 @@ describe("the list page", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it("links each row to its record's page", async () => {
+    api.getAllEntities.mockResolvedValue(page([{ id: "1", name: "Sprocket" }]));
+    renderList();
+    expect(await screen.findByRole("link", { name: "View" })).toHaveAttribute("href", "/gadgets/1");
+  });
+
   it("invites a first record when there are none", async () => {
     api.getAllEntities.mockResolvedValue(page([]));
     renderList();
@@ -123,11 +129,16 @@ describe("the list page", () => {
     it("shows their names, and sorts by them where they have one", async () => {
       api.getAllEntities.mockResolvedValue(page(rows));
       renderList("parts");
-      expect(await screen.findByRole("cell", { name: "Acme" })).toBeInTheDocument();
+      const maker = await screen.findByRole("link", { name: "Acme" });
+      expect(maker).toHaveAttribute("href", "/makers/m1");
       expect(screen.queryByRole("cell", { name: "m1" })).not.toBeInTheDocument();
       // An id that no record has, and a record without a name, which its values stand for.
       expect(screen.getByRole("cell", { name: "gone" })).toBeInTheDocument();
-      expect(screen.getByRole("cell", { name: "5" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "gone" })).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "5" })).toHaveAttribute("href", "/counters/c1");
+      // The parts' own links, by the ids in their code column.
+      const views = screen.getAllByRole("link", { name: "View" });
+      expect(views.map((link) => link.getAttribute("href"))).toEqual(["/parts/P-1", "/parts/P-2"]);
       expect(lastParams()).toEqual({ page: 1, pageSize: 25, include: "maker,counter" });
 
       await userEvent.click(screen.getByRole("button", { name: "Maker" }));

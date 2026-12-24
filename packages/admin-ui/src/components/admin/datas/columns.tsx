@@ -1,10 +1,12 @@
+import { RecordLink } from "@/components/admin/datas/record-link";
 import { EditDialog } from "@/components/edit-dialog";
 import { Button } from "@/components/ui/button";
-import type { EntityField } from "@/lib/entity-form";
 import { formatValue } from "@/lib/format-value";
-import { type Row, labelOf } from "@/lib/records";
-import { type IEntity, type Reference, isSortable, referencesOf } from "adminxjs/entities";
+import { type Row, idOf } from "@/lib/records";
+import { recordHref } from "@/lib/utils";
+import { type IEntity, isSortable, referencesOf } from "adminxjs/entities";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { Link } from "wouter";
 import type { EntityColumn } from "./table-features";
 
 type RowActions = {
@@ -12,12 +14,6 @@ type RowActions = {
   onUpdated: () => void;
   /** Called when the user asks to delete a row; the page owns the confirmation dialog. */
   onDelete: (row: Row) => void;
-};
-
-/** A cell's text. A column that refers to a record shows its name, or the id when the record wasn't read with the row. */
-const cellText = (field: EntityField, row: Row, reference?: Reference) => {
-  const record = reference && row[reference.name];
-  return record ? labelOf(reference.target, record) : formatValue(field, row[field.dbConfig.columnName]);
 };
 
 export function generateColumns(
@@ -52,7 +48,16 @@ export function generateColumns(
     cell: ({ row }) => {
       // displayOptions.format is a function, so it stays on the server and isn't applied here.
       const reference = references.find((candidate) => candidate.field === field);
-      return <div className="text-left">{cellText(field, row.original, reference)}</div>;
+      const record = reference && row.original[reference.name];
+      return (
+        <div className="text-left">
+          {record ? (
+            <RecordLink entity={reference.target} row={record} />
+          ) : (
+            formatValue(field, row.original[field.dbConfig.columnName])
+          )}
+        </div>
+      );
     },
   }));
 
@@ -70,6 +75,9 @@ export function generateColumns(
     cell: ({ row }) => {
       return (
         <div className="flex flex-row gap-2">
+          <Button asChild variant="outline">
+            <Link href={recordHref(entity.dbConfig.tableName, idOf(entity, row.original))}>View</Link>
+          </Button>
           <EditDialog entity={entity} initialData={row.original} onSaved={onUpdated} />
           <Button variant="destructive" size="sm" onClick={() => onDelete(row.original)}>
             Delete

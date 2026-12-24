@@ -27,6 +27,13 @@ test("chooses a related record by its name, and finds the new record by that nam
   await expect(bookRows(page)).toHaveCount(1);
   await expect(bookRows(page)).toContainText(title);
   expect(await findBooks(request, title)).toMatchObject([{ title, author_id: author.id }]);
+
+  // So does the book's page, and the name leads to the author's.
+  await bookRows(page).getByRole("link", { name: "View" }).click();
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await page.getByRole("link", { name: author.name }).click();
+  await expect(page.getByRole("heading", { name: author.name })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/admin/users/${author.id}$`));
 });
 
 test("changes a related record in the edit dialog with the keyboard, and lets go of it", async ({ page, request }) => {

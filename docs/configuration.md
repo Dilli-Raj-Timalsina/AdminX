@@ -32,6 +32,7 @@ export default defineConfig({
 | `docs.title` | `"AdminX API"` | The API's title in the docs and in llms.txt. |
 | `docs.version` | `"1.0.0"` | Your API's version, shown in the docs. |
 | `docs.description` | a sentence about AdminX | Shown at the top of the docs. |
+| `docs.contentSecurityPolicy` | the docs' own policy | More sources for the docs' [Content Security Policy](#the-api-docs-security-headers), as `admin.contentSecurityPolicy` for the panel. `false` sends no policy, for an app that sends its own. |
 | `admin` | on | The admin panel. `false` turns it off. |
 | `admin.path` | `"/admin"` | Where the admin panel is served. |
 | `admin.title` | `"AdminX"` | Shown in the sidebar and the browser tab. |
@@ -130,7 +131,24 @@ export default defineConfig({
 });
 ```
 
-If your app sets a Content Security Policy of its own for the panel, set `contentSecurityPolicy: false`. The other headers are still sent. Directive names and sources are checked when AdminX starts. The API, the docs and the MCP endpoint don't get these headers; the [standalone server](#the-standalone-server) sends Helmet's to everything.
+If your app sets a Content Security Policy of its own for the panel, set `contentSecurityPolicy: false`. The other headers are still sent. Directive names and sources are checked when AdminX starts. The API and the MCP endpoint don't get these headers; the [standalone server](#the-standalone-server) sends Helmet's to everything else.
+
+### The API docs' security headers
+
+The docs page, its files and `openapi.json` carry the same headers as the admin panel, wherever AdminX is mounted. Their Content Security Policy is stricter: `style-src` is `'self'` alone, since Swagger UI needs no inline styles. So Swagger UI runs only its own scripts, **Try it out** calls only the server the docs come from, and no other site can frame the page.
+
+`docs.contentSecurityPolicy` adds sources to it, or turns it off, just as `admin.contentSecurityPolicy` does for the panel:
+
+```ts
+export default defineConfig({
+  entities: [products],
+  docs: {
+    contentSecurityPolicy: {
+      "frame-ancestors": ["https://portal.example.com"], // let your developer portal frame the docs
+    },
+  },
+});
+```
 
 AdminX has no authentication of its own yet ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can reach it can read and change every record, so put your own authentication middleware in front of it before you expose it.
 
