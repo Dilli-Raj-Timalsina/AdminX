@@ -125,7 +125,10 @@ export function createHandler(options: ResolvedConfig): AdminxHandler {
 
   if (paths.health) router.get(paths.health, healthCheck(db));
   if (paths.docs)
-    router.use(paths.docs, createDocsRouter(openapi, { docsPath: paths.docs, title: options.docs.title }));
+    router.use(
+      paths.docs,
+      createDocsRouter(openapi, { docsPath: paths.docs, title: options.docs.title, headers: options.docs.headers }),
+    );
   if (paths.llmsTxt) {
     router.use(
       createLlmsTxtRouter(entities, {

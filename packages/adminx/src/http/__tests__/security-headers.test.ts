@@ -144,3 +144,56 @@ describe("security headers on admin panel responses", () => {
     expect((await fetch(`${url}/health-check`)).headers.get("content-security-policy")).toContain("default-src 'self'");
   });
 });
+
+describe("security headers on the API docs", () => {
+  const DOCS_POLICY = DEFAULT_POLICY.replace(" 'unsafe-inline'", "");
+  const DOCS_URLS = [
+    "/api-docs/",
+    "/api-docs/swagger-ui-bundle.js",
+    "/api-docs/swagger-ui.css",
+    "/api-docs/openapi.json",
+  ];
+
+  it.each(DOCS_URLS)("sends them with %s, in an app with no security middleware", async (path) => {
+    const url = await mount();
+    const response = await fetch(`${url}/backoffice${path}`);
+    expect(response.status).toBe(200);
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "content-security-policy": DOCS_POLICY,
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "permissions-policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
+      "referrer-policy": "same-origin",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+    });
+  });
+
+  it("sends the app's extra sources, or no policy when it's turned off, apart from the panel's", async () => {
+    const extended = await mount({
+      docs: { contentSecurityPolicy: { "frame-ancestors": ["https://portal.example.com"] } },
+    });
+    const docs = await fetch(`${extended}/backoffice/api-docs/`);
+    expect(docs.headers.get("content-security-policy")).toContain("frame-ancestors https://portal.example.com;");
+    expect(docs.headers.get("x-frame-options")).toBeNull();
+    const panel = await fetch(`${extended}/backoffice/admin/`);
+    expect(panel.headers.get("content-security-policy")).toBe(DEFAULT_POLICY);
+
+    const off = await mount({ docs: { contentSecurityPolicy: false } });
+    const response = await fetch(`${off}/backoffice/api-docs/`);
+    expect(response.headers.get("content-security-policy")).toBeNull();
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("names its own option when a source is invalid", () => {
+    expect(() => adminx({ ...base, docs: { contentSecurityPolicy: { "img-src": ["a b"] } } })).toThrow(
+      "docs.contentSecurityPolicy gives img-src",
+    );
+  });
+
+  it("sends the docs' policy from the standalone server, in place of helmet's", async () => {
+    const { app } = createApp(resolveConfig(base));
+    const url = await serve(app);
+    expect((await fetch(`${url}/api-docs/`)).headers.get("content-security-policy")).toBe(DOCS_POLICY);
+  });
+});

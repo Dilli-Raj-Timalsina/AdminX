@@ -60,3 +60,37 @@ test("every admin page works under the Content Security Policy", async ({ page, 
 
   expect(violations).toEqual([]);
 });
+
+test("the API docs work under their Content Security Policy", async ({ page, request }) => {
+  const violations = await recordViolations(page);
+  const title = uniqueName("csp-docs");
+  await createBook(request, { title });
+
+  const response = await page.goto("/api-docs/");
+  const policy = response?.headers()["content-security-policy"];
+  expect(policy).toContain("script-src 'self';");
+  expect(policy).toContain("frame-ancestors 'none';");
+
+  // Expand an operation, and send a request with Try it out.
+  const list = page.locator('[id$="-books_list"]');
+  await list.locator(".opblock-summary-control").click();
+  await list.getByRole("button", { name: "Try it out" }).click();
+  await list
+    .getByRole("row", { name: /^search/ })
+    .getByRole("textbox")
+    .fill(title);
+  await list.getByRole("button", { name: "Execute" }).click();
+  const answer = list.locator(".live-responses-table");
+  await expect(answer.locator(".response-col_status").last()).toContainText("200");
+  await expect(answer).toContainText(title);
+  expect(violations).toEqual([]);
+
+  // The policy is enforced, and a violation would have been recorded.
+  await page.evaluate(() => {
+    const script = document.createElement("script");
+    script.textContent = "document.title = 'inline script ran'";
+    document.body.append(script);
+  });
+  await expect.poll(() => violations.length).toBeGreaterThan(0);
+  await expect(page).not.toHaveTitle("inline script ran");
+});

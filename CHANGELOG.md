@@ -38,6 +38,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 ### Security
 
 - The admin panel sends a Content Security Policy and other security headers with every response, wherever AdminX is mounted: scripts only from the panel's own files, no `eval`, requests only to its own server, no framing by other sites (`frame-ancestors 'none'` and `X-Frame-Options: DENY`), plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and a restrictive `Permissions-Policy`. `admin.contentSecurityPolicy` adds sources to its directives, or `false` turns the policy off for an app that sends its own ([#64](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/64)).
+- The API docs send a Content Security Policy and the same security headers with every response, `openapi.json` included, wherever AdminX is mounted. Only the standalone server protected them before, through Helmet. `docs.contentSecurityPolicy` adds sources to the policy, or `false` turns it off ([#98](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/98)).
 
 ## [0.4.0] - 2026-12-20
 

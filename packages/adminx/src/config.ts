@@ -1,5 +1,5 @@
 import type { DatabaseOption } from "@/core/database";
-import { type ContentSecurityPolicySources, adminSecurityHeaders } from "@/http/security-headers";
+import { type ContentSecurityPolicySources, adminSecurityHeaders, docsSecurityHeaders } from "@/http/security-headers";
 import { type EntitySource, loadEntities } from "@/load-entities";
 import { type Logger, toLogger } from "@/logger";
 
@@ -61,6 +61,12 @@ export interface AdminxConfig {
         /** Your API's version, shown in the docs. Default: "1.0.0". */
         version?: string;
         description?: string;
+        /**
+         * More sources for the docs' Content Security Policy, by directive, such as
+         * { "connect-src": ["https://api.example.com"] }, or false to send none, when your app sends its own. The
+         * docs' responses always carry X-Content-Type-Options, Referrer-Policy and the other security headers.
+         */
+        contentSecurityPolicy?: ContentSecurityPolicySources | false;
       };
   /** The admin panel. false turns it off. */
   admin?:
@@ -175,7 +181,12 @@ export const resolveConfig = (config: AdminxConfig) => {
     syncTables: config.syncTables ?? true,
     paths,
     bodyLimit: parseByteSize(config.api?.bodyLimit ?? "100kb"),
-    docs: { title: docs.title ?? "AdminX API", version: docs.version, description: docs.description },
+    docs: {
+      title: docs.title ?? "AdminX API",
+      version: docs.version,
+      description: docs.description,
+      headers: docsSecurityHeaders(docs.contentSecurityPolicy),
+    },
     admin: { title: admin.title ?? "AdminX", headers: adminSecurityHeaders(admin.contentSecurityPolicy) },
     mcp: { allowedHosts: mcp.allowedHosts ?? list(process.env.MCP_ALLOWED_HOSTS) ?? DEFAULT_ALLOWED_HOSTS },
     logger: toLogger(config.logger),
