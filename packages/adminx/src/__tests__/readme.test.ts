@@ -69,7 +69,8 @@ describe("the README", () => {
     expect(field).toContain("saveOptions.min");
     // The rules have a table of their own, whose names leave out saveOptions.
     const names = [...optionsIn(schema), ...field].filter((name) => !named.has(name.replace("saveOptions.", "")));
-    expect(missing(names.filter((name) => name !== "$schema"))).toEqual([]);
+    // The schema has `relations` only to say what to write instead.
+    expect(missing(names.filter((name) => name !== "$schema" && name !== "relations"))).toEqual([]);
   });
 
   it("names every column type, input and filter operator", () => {

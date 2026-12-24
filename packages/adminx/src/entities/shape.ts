@@ -77,6 +77,7 @@ const OTHER_FIELD_PROPERTIES: OtherNames = [
   ["dbConfig.columnName", "column dbConfig.name dbConfig.column"],
   ["dbConfig.nullable", "optional"],
   ["dbConfig.indexed", "index"],
+  ["dbConfig.references", "foreignkey ref relation relatedto relationto belongsto targetentitykey target"],
   ["inputOptions.type", "input inputtype widget"],
   ["inputOptions.label", "title displayname"],
   ["inputOptions.helpText", "description help hint comment"],
@@ -93,6 +94,7 @@ const OTHER_ENTITY_PROPERTIES: OtherNames = [
   ["dbConfig.tableName", "table dbConfig.name dbConfig.table"],
   ["display.singularName", "label title singular display.name"],
   ["display.pluralName", "plural"],
+  ["display.titleFields", "titlefield display.title recordtitle useastitle labelfield mainfield displayfield"],
   ["fields", "columns properties attributes"],
 ];
 
@@ -111,7 +113,14 @@ const NOT_SUPPORTED: OtherNames = [
   ],
   ["Columns can't be empty unless dbConfig.nullable is true, so leave it out.", "notnull"],
   ["There are no default values yet: leave it out, and send a value on create.", "default defaultvalue"],
-  ["Relations aren't implemented yet: store the other record's id in a uuid field.", "references foreignkey ref"],
+  [
+    "The other entity has a field that references this one, and that's all it takes, so leave it out.",
+    "hasmany hasone onetomany backref inverse mappedby",
+  ],
+  [
+    "For any number of records on both sides, add an entity for the links between them, with a field that references each side.",
+    "manytomany belongstomany through jointable",
+  ],
 ];
 
 /** Letters and digits only, so "read_only", "ReadOnly" and "readOnly" are the same name. */
@@ -174,8 +183,8 @@ const propertiesAt = (path: Path): string[] => {
 const valueAt = (root: unknown, path: Path): unknown =>
   path.reduce<any>((value, part) => (value === null || value === undefined ? undefined : value[part]), root);
 
-/** The start of the path of the field, relation or entity that a path is in: ["fields", 0], ["relations", 0] or []. */
-const ownerOf = (path: Path): Path => (path[0] === "fields" || path[0] === "relations" ? path.slice(0, 2) : []);
+/** The start of the path of the field or entity that a path is in: ["fields", 0] or []. */
+const ownerOf = (path: Path): Path => (path[0] === "fields" ? path.slice(0, 2) : []);
 
 /**
  * Where a property that isn't in the format belongs, as a path within its field or entity such as "dbConfig.type": the
@@ -200,7 +209,7 @@ const meantProperty = (owner: Path, group: string | undefined, name: string): st
   );
 };
 
-/** The property of an option, an index or a relation that a name which isn't in the format is meant to be. */
+/** The property of an option or an index that a name which isn't in the format is meant to be. */
 const meantItemProperty = (item: Path, name: string): string | undefined => {
   const properties = propertiesAt(item);
   const other = findOther(OTHER_ITEM_PROPERTIES, squash(name));
@@ -219,7 +228,7 @@ const explainUnknown = (root: unknown, path: Path): { message: string; use?: Pat
 
   const owner = ownerOf(parent);
   const inside = parent.slice(owner.length);
-  const isInGroup = inside.length <= 1 && owner[0] !== "relations";
+  const isInGroup = inside.length <= 1;
   const meant = isInGroup
     ? meantProperty(owner, inside[0] as string | undefined, name)
     : meantItemProperty(parent, name);
@@ -279,7 +288,9 @@ const explain = (definition: unknown, issue: Issue): Finding => {
   switch (issue.code) {
     case "invalid_type": {
       const message = `must be ${KINDS[issue.expected] ?? issue.expected}, not ${describeValue(value)}`;
-      return { path, message: issue.expected === "array" || issue.expected === "object" ? withHelp(message) : message };
+      // Whoever mixes up text and an object needs to know what goes there, as in references: { entity: "users" }.
+      const isMixedUp = issue.expected === "array" || issue.expected === "object" || isObject(value);
+      return { path, message: isMixedUp ? withHelp(message) : message };
     }
     case "invalid_value":
       return { path, message: explainChoice(path, issue.values, value) };

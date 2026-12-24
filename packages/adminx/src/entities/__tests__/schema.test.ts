@@ -56,10 +56,14 @@ describe("entity.schema.json", () => {
     expect(checkShape(definition).problems).not.toEqual([]);
   });
 
-  it("refuses exactly the JSON whose shape AdminX refuses", () => {
+  it("refuses exactly the JSON whose shape AdminX refuses, and relations", () => {
+    expect(accepts({ key: "things", fields: [], relations: [] })).toBe(true);
+    expect(accepts({ key: "things", fields: [], relations: [{}] })).toBe(false);
+    // findEntityProblems says what to write instead of each one, so they aren't a matter of the shape.
+    const hasRelations = (definition: any) => Array.isArray(definition?.relations) && definition.relations.length > 0;
     fc.assert(
       fc.property(arbitraryDefinition, (definition) => {
-        expect(validate(definition)).toBe(checkShape(definition).problems.length === 0);
+        expect(validate(definition)).toBe(!checkShape(definition).problems.length && !hasRelations(definition));
       }),
       { numRuns: 500 },
     );

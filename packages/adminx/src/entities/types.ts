@@ -28,6 +28,9 @@ type IEntityInputFieldType<ColType extends IDbColumnType> = ColType extends "boo
               ? "uuid"
               : never;
 
+/** What happens to a record when the one it refers to is deleted. */
+export type OnDelete = "restrict" | "cascade" | "set-null";
+
 export interface IEntityField<
   ColType extends IDbColumnType,
   InputType extends IEntityInputFieldType<ColType> = IEntityInputFieldType<ColType>,
@@ -42,6 +45,17 @@ export interface IEntityField<
     nullable?: boolean;
     unique?: boolean;
     indexed?: boolean;
+    /**
+     * The key of another entity, or of this one, when the column holds the id of one of its records: "users" for the
+     * author of a post. Postgres then refuses ids that no record has. The type is that of the other entity's id, which
+     * is uuid unless it has its own. The column gets an index, unless `indexed` is false.
+     */
+    references?: string;
+    /**
+     * What happens to this record when the one it refers to is deleted. "restrict", the default, refuses to delete that
+     * one. "cascade" deletes this record too. "set-null" empties this column, which has to be nullable.
+     */
+    onDelete?: OnDelete;
     /**
      * The database fills this column with the current time, and clients can't set it: "create" when the
      * row is inserted, "update" on insert and on every update. Needs a date or time column type.
@@ -102,27 +116,6 @@ export interface IEntityField<
   };
 }
 
-// Relations aren't implemented yet (https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8).
-export type IEntityRelationType =
-  // a column with _id suffix is created in the source entity
-  | "many-to-one"
-
-  // similar to many-to-one, but with unique constraint on the column
-  | "one-to-one"
-
-  // a new table with mm_source_entity_key_target_entity_key is created
-  | "many-to-many"
-
-  // similar to many-to-many, but with unique constraint on the columns
-  | "one-to-many";
-
-export interface IEntityRelation {
-  key: string;
-  type: IEntityRelationType;
-  targetEntityKey: string;
-  targetFieldKey: string;
-}
-
 export interface IEntity {
   key: string;
 
@@ -144,18 +137,29 @@ export interface IEntity {
     singularName: string;
     pluralName: string;
     description?: string;
+    /**
+     * The keys of the fields that name a record, such as ["firstName", "lastName"]. The admin panel shows them where
+     * another record refers to this one. Default: name, title or fullName, or firstName and lastName, or else the first
+     * text field.
+     */
+    titleFields?: string[];
   };
 
   fields: Array<IEntityField<IDbColumnType>>;
 
-  relations: Array<IEntityRelation>;
+  /**
+   * @deprecated This never did anything, and now has to be empty. A field with `dbConfig.references` refers to another
+   * entity.
+   */
+  relations?: [];
 }
 
 type Field = IEntityField<IDbColumnType>;
 
 /**
  * A field as you write it. `defineEntity` fills in what's left out: the column name (the key in snake_case), the
- * label (the key in words) and the input type (from the column type, or a select when there are `selectOptions`).
+ * label (the key in words) and the input type (from the column type, or a select when there are `selectOptions` or the
+ * field `references` another entity). A field that refers to another entity is `indexed` unless it says it isn't.
  */
 export type FieldDefinition = Omit<Field, "dbConfig" | "inputOptions"> & {
   dbConfig: Omit<Field["dbConfig"], "columnName"> & { columnName?: string };
@@ -167,7 +171,7 @@ export type FieldDefinition = Omit<Field, "dbConfig" | "inputOptions"> & {
  * (the key in snake_case), the display names (from the key), an `id` uuid primary key when no field has the key "id",
  * and the field defaults described on `FieldDefinition`. A complete `IEntity` is a valid definition too.
  */
-export type EntityDefinition = Omit<IEntity, "dbConfig" | "display" | "fields" | "relations"> & {
+export type EntityDefinition = Omit<IEntity, "dbConfig" | "display" | "fields"> & {
   /** Where a JSON file's editor finds this format's JSON Schema. AdminX ignores it. */
   $schema?: string;
   dbConfig?: Omit<IEntity["dbConfig"], "tableName" | "indexes"> & {
@@ -176,5 +180,4 @@ export type EntityDefinition = Omit<IEntity, "dbConfig" | "display" | "fields" |
   };
   display?: Partial<IEntity["display"]>;
   fields: FieldDefinition[];
-  relations?: IEntityRelation[];
 };

@@ -75,6 +75,15 @@
         "description": {
           "description": "What the entity is for. The API docs and AI agents get it too.",
           "type": "string"
+        },
+        "titleFields": {
+          "description": "The keys of the fields that name a record, such as [\"firstName\", \"lastName\"]. The admin panel shows them where another record refers to this one. Default: name, title or fullName, or firstName and lastName, or else the first text field.",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "additionalProperties": false
@@ -109,7 +118,7 @@
                   "jsonb",
                   "uuid"
                 ],
-                "description": "The column's type: varchar for short text (up to 255 characters) and for one of a list of options, text for long text, integer or smallint for whole numbers, float for decimals and money, boolean for yes or no, date, timestamptz for a date and time, jsonb for JSON and for any number of a list of options, uuid for another record's id."
+                "description": "The column's type: varchar for short text (up to 255 characters) and for one of a list of options, text for long text, integer or smallint for whole numbers, float for decimals and money, boolean for yes or no, date, timestamptz for a date and time, jsonb for JSON and for any number of a list of options, uuid with references for another entity's record."
               },
               "columnName": {
                 "description": "The column's name. Default: the key in snake_case.",
@@ -126,8 +135,22 @@
                 "type": "boolean"
               },
               "indexed": {
-                "description": "Add an index, for a column that lists are often filtered by.",
+                "description": "Add an index, for a column that lists are often filtered by. Default: true with references.",
                 "type": "boolean"
+              },
+              "references": {
+                "description": "The key of another entity, or of this one, when the column holds the id of one of its records: \"users\" for the author of a post. The type is that of its id: uuid, unless it has its own. For any number of records on both sides, add an entity for the links, with a field that references each side.",
+                "type": "string",
+                "minLength": 1
+              },
+              "onDelete": {
+                "description": "What happens to this record when the one it refers to is deleted: restrict refuses to delete that one, cascade deletes this record too, and set-null empties the column, which has to be nullable. Default: restrict.",
+                "type": "string",
+                "enum": [
+                  "restrict",
+                  "cascade",
+                  "set-null"
+                ]
               },
               "autoTimestamp": {
                 "description": "The database fills this date or time column in, when the row is created or on every update. The entity's dbConfig.timestamps adds one of each.",
@@ -149,7 +172,7 @@
             "type": "object",
             "properties": {
               "type": {
-                "description": "The admin panel's input. Default: the one that suits the column type, or a select with options.",
+                "description": "The admin panel's input. Default: the one that suits the column type, or a select with options or references.",
                 "type": "string",
                 "enum": [
                   "checkbox",
@@ -276,41 +299,10 @@
       "description": "The columns of the table, such as [{ \"key\": \"title\", \"dbConfig\": { \"type\": \"varchar\" } }]. AdminX adds the id."
     },
     "relations": {
-      "description": "Not implemented yet: AdminX lists relations in the entity viewer and creates nothing for them. Store another record's id in a uuid field instead.",
       "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "minLength": 1
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "many-to-one",
-              "one-to-one",
-              "many-to-many",
-              "one-to-many"
-            ]
-          },
-          "targetEntityKey": {
-            "type": "string",
-            "minLength": 1
-          },
-          "targetFieldKey": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "key",
-          "type",
-          "targetEntityKey",
-          "targetFieldKey"
-        ],
-        "additionalProperties": false
-      }
+      "items": {},
+      "maxItems": 0,
+      "description": "Leave this out. To refer to another entity, set references in a field's dbConfig."
     }
   },
   "required": [
@@ -377,6 +369,15 @@
           "dbConfig": {
             "type": "date",
             "nullable": true
+          }
+        },
+        {
+          "key": "parentId",
+          "dbConfig": {
+            "type": "uuid",
+            "references": "tasks",
+            "nullable": true,
+            "onDelete": "cascade"
           }
         }
       ]

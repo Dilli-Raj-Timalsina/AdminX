@@ -69,14 +69,14 @@ const start = async (entities: IEntity[]) => {
 describe("a table that AdminX made", () => {
   const all = [...exampleEntities, CodeEntity, CounterEntity, EveryTypeEntity, ProductEntity, TicketEntity];
 
-  it.each([...all, WidgetEntity])("matches the definition of $key", async (definition) => {
-    const entity = resolveEntity(definition);
-    const { app, warnings } = await start([entity]);
+  it("matches its definition", async () => {
+    const entities = [...all, WidgetEntity].map((definition) => resolveEntity(definition));
+    const { app, warnings } = await start(entities);
     await app.close();
     expect(warnings).toEqual([]);
     // The unit tests compare definitions with what this helper returns.
-    expect(await tableOf(entity)).toEqual(liveTable(entity));
-    expect(await migrate([entity])).toEqual({ problems: [], summaries: [] });
+    for (const entity of entities) expect(await tableOf(entity)).toEqual(liveTable(entity, entities));
+    expect(await migrate(entities)).toEqual({ problems: [], summaries: [] });
   });
 });
 

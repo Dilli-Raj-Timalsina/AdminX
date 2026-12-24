@@ -71,7 +71,6 @@ export const ProductEntity: IEntity = {
       inputOptions: { type: "date", label: "Launched at" },
     },
   ],
-  relations: [],
 };
 
 export const validProduct = {

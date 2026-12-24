@@ -85,6 +85,14 @@ const patients = {
   ],
 };
 const doctors = { key: "doctors", fields: [{ key: "name", dbConfig: { type: "varchar", indexed: true } }] };
+const visits = {
+  key: "visits",
+  fields: [
+    { key: "patientId", dbConfig: { type: "uuid", references: "patients", onDelete: "cascade" } },
+    { key: "doctorId", dbConfig: { type: "uuid", references: "doctors" } },
+    { key: "day", dbConfig: { type: "date" } },
+  ],
+};
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "adminx-builder-"));
@@ -297,6 +305,67 @@ describe("preview_entities", () => {
     expect(entities[0].action).toBe("none");
     expect(next).toContain("nothing to apply");
     expect(await refusal("apply_preview", { preview })).toContain("There's no preview");
+  });
+
+  it("adds entities that refer to each other and to those the project has, in any order", async () => {
+    write("entities/doctors.json", doctors);
+    const { call, questions } = await connect({ answer: () => ({ action: "accept" }) });
+    const { entities, preview } = await call("preview_entities", { entities: [visits, patients] });
+    expect(entities[0].sql).toContain('"patient_id" UUID NOT NULL REFERENCES "patients" ("id") ON DELETE CASCADE');
+    expect(entities[0].sql).toContain('"doctor_id" UUID NOT NULL REFERENCES "doctors" ("id"),');
+    expect(entities[0].sql).toContain('CREATE INDEX IF NOT EXISTS "idx_visits_patient_id"');
+
+    await call("apply_preview", { preview });
+    expect(questions[0]).toContain(
+      'table "visits": id, patient_id → patients (deleted together), doctor_id → doctors, day.',
+    );
+    expect((await call("describe_project")).entities[3]).toMatchObject({
+      key: "visits",
+      columns: {
+        id: "uuid",
+        patient_id: "uuid references patients",
+        doctor_id: "uuid references doctors",
+        day: "date",
+      },
+    });
+  });
+
+  it("says which entity is missing when one refers to it, unless a file can't be read", async () => {
+    write("entities/doctors.json", doctors);
+    const { refusal } = await connect();
+    expect(await refusal("preview_entities", { entities: [visits] })).toBe(
+      `Nothing was previewed, because of a problem:
+- entities[0], field "patientId", dbConfig.references: there's no entity "patients". The entities are products, doctors, visits.`,
+    );
+    // It may be in that file, so the file is the only thing to put right.
+    write("entities/patients.json", "{ broken");
+    const text = await refusal("preview_entities", { entities: [visits] });
+    expect(text).toContain("entities/patients.json: isn't valid JSON");
+    expect(text).not.toContain("there's no entity");
+  });
+
+  it("says when a change makes a column refer to another entity, or stop", async () => {
+    write("entities/doctors.json", doctors);
+    write("entities/patients.json", patients);
+    write("entities/visits.json", visits);
+    const { call } = await connect();
+    const [patientId, doctorId, day] = visits.fields;
+    const { entities } = await call("preview_entities", {
+      entities: [
+        {
+          ...visits,
+          fields: [
+            { ...patientId, dbConfig: { type: "uuid", indexed: true } },
+            { ...doctorId, dbConfig: { ...doctorId.dbConfig, nullable: true, onDelete: "set-null" } },
+            day,
+          ],
+        },
+      ],
+    });
+    expect(entities[0].differences).toEqual([
+      'changes the column patient_id from UUID NOT NULL REFERENCES "patients" ("id") ON DELETE CASCADE to UUID NOT NULL',
+      'changes the column doctor_id from UUID NOT NULL REFERENCES "doctors" ("id") to UUID REFERENCES "doctors" ("id") ON DELETE SET NULL',
+    ]);
   });
 
   it("doesn't replace a file that holds another entity", async () => {

@@ -9,7 +9,7 @@ import {
   generateUpdateSchema,
 } from "@/core/crud-schema";
 import { CrudService } from "@/core/crud-service";
-import { generateTableDefinition } from "@/core/table-definition";
+import { generateTable } from "@/core/table-definition";
 import { describeEntity } from "@/mcp/server";
 import { toJsonSchema } from "@/mcp/tool-schema";
 import { ProductEntity, validProduct } from "./fixtures";
@@ -39,7 +39,7 @@ describe("dbConfig.timestamps", () => {
 
   it("leaves entities without the option untouched", () => {
     expect(resolveEntity(ProductEntity)).toEqual(ProductEntity);
-    expect(generateTableDefinition(ProductEntity)).not.toContain("created_at");
+    expect(generateTable(ProductEntity)).not.toContain("created_at");
   });
 
   it("refuses an entity that defines one of the columns itself", () => {
@@ -69,7 +69,7 @@ describe("dbConfig.timestamps", () => {
   });
 
   it("creates both columns with a database default", () => {
-    const sql = generateTableDefinition(Stamped);
+    const sql = generateTable(Stamped);
     expect(sql).toContain('"created_at" TIMESTAMPTZ NOT NULL DEFAULT now()');
     expect(sql).toContain('"updated_at" TIMESTAMPTZ NOT NULL DEFAULT now()');
   });

@@ -24,13 +24,33 @@ export type LiveIndex = {
   plain: boolean;
 };
 
+export type LiveForeignKey = {
+  name: string;
+  columns: string[];
+  /** The table it refers to, with its schema when that's another one: "users" or "auth.users". */
+  table: string;
+  /** The columns of that table, in the same order. */
+  targets: string[];
+  /** Its pg_constraint.confdeltype: "a" for NO ACTION, "r" for RESTRICT, "c" for CASCADE, "n" for SET NULL… */
+  onDelete: string;
+};
+
 export type LiveTable = {
   name: string;
   /** Its pg_class.relkind: "r" for a table, "p" for a partitioned one, "v" for a view, "i" for an index… */
   kind: string;
   columns: LiveColumn[];
   indexes: LiveIndex[];
+  foreignKeys: LiveForeignKey[];
 };
+
+/** The names of a constraint's columns, in their order. */
+const columnsOf = (table: string, numbers: string) => `ARRAY(
+        SELECT a.attname
+        FROM unnest(${numbers}) WITH ORDINALITY AS u (attnum, place)
+        JOIN pg_attribute a ON a.attrelid = ${table} AND a.attnum = u.attnum
+        ORDER BY u.place
+      )`;
 
 const LIVE_TABLES = `
 SELECT c.relname AS name, c.relkind AS kind,
@@ -67,7 +87,22 @@ SELECT c.relname AS name, c.relkind AS kind,
     JOIN pg_class i ON i.oid = x.indexrelid
     JOIN pg_am m ON m.oid = i.relam
     WHERE x.indrelid = c.oid
-  ), '[]') AS indexes
+  ), '[]') AS indexes,
+  COALESCE((
+    SELECT json_agg(json_build_object(
+      'name', k.conname,
+      'columns', ${columnsOf("k.conrelid", "k.conkey")},
+      'table', CASE WHEN r.relnamespace = c.relnamespace THEN r.relname ELSE rn.nspname || '.' || r.relname END,
+      'targets', ${columnsOf("k.confrelid", "k.confkey")},
+      'onDelete', k.confdeltype
+    ) ORDER BY k.conname)
+    FROM pg_constraint k
+    JOIN pg_class r ON r.oid = k.confrelid
+    JOIN pg_namespace rn ON rn.oid = r.relnamespace
+    WHERE k.conrelid = c.oid AND k.contype = 'f'
+      -- One that refers to a partitioned table has another for each of its partitions.
+      AND NOT EXISTS (SELECT FROM pg_constraint p WHERE p.oid = k.conparentid AND p.conrelid = k.conrelid)
+  ), '[]') AS "foreignKeys"
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = current_schema() AND c.relname = ANY($1::text[])

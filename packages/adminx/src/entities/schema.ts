@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { IDENTIFIER, MAX_IDENTIFIER_LENGTH } from "../core/sql";
 import { COLUMN_INPUT_TYPES } from "./resolve";
-import type { IDbColumnType, IEntityField } from "./types";
+import type { IDbColumnType, IEntityField, OnDelete } from "./types";
 
 // The format of an entity definition as a Zod schema. findEntityProblems checks definitions against it, and
 // entity.schema.json is made from it. The descriptions appear in editors, and in the messages about missing properties.
@@ -11,6 +11,7 @@ type InputType = IEntityField<IDbColumnType>["inputOptions"]["type"];
 
 export const COLUMN_TYPES = Object.keys(COLUMN_INPUT_TYPES) as [IDbColumnType, ...IDbColumnType[]];
 export const INPUT_TYPES = [...new Set(Object.values(COLUMN_INPUT_TYPES).flat())] as [InputType, ...InputType[]];
+const ON_DELETE = ["restrict", "cascade", "set-null"] as const satisfies readonly OnDelete[];
 
 /** A complete definition in JSON, which the published schema carries as its example. */
 export const EXAMPLE_DEFINITION = {
@@ -36,6 +37,7 @@ export const EXAMPLE_DEFINITION = {
     },
     { key: "priority", dbConfig: { type: "smallint" }, saveOptions: { min: 1, max: 5 } },
     { key: "dueOn", dbConfig: { type: "date", nullable: true } },
+    { key: "parentId", dbConfig: { type: "uuid", references: "tasks", nullable: true, onDelete: "cascade" } },
   ],
 };
 
@@ -77,14 +79,27 @@ const fieldShape = () => ({
       type: z
         .enum(COLUMN_TYPES)
         .describe(
-          "The column's type: varchar for short text (up to 255 characters) and for one of a list of options, text for long text, integer or smallint for whole numbers, float for decimals and money, boolean for yes or no, date, timestamptz for a date and time, jsonb for JSON and for any number of a list of options, uuid for another record's id.",
+          "The column's type: varchar for short text (up to 255 characters) and for one of a list of options, text for long text, integer or smallint for whole numbers, float for decimals and money, boolean for yes or no, date, timestamptz for a date and time, jsonb for JSON and for any number of a list of options, uuid with references for another entity's record.",
         ),
       columnName: name().optional().describe("The column's name. Default: the key in snake_case."),
       nullable: flag()
         .optional()
         .describe("Whether the column can be empty. Other columns must be given on create. Default: false."),
       unique: flag().optional().describe("Whether no two rows can have the same value. Default: false."),
-      indexed: flag().optional().describe("Add an index, for a column that lists are often filtered by."),
+      indexed: flag()
+        .optional()
+        .describe("Add an index, for a column that lists are often filtered by. Default: true with references."),
+      references: text()
+        .optional()
+        .describe(
+          'The key of another entity, or of this one, when the column holds the id of one of its records: "users" for the author of a post. The type is that of its id: uuid, unless it has its own. For any number of records on both sides, add an entity for the links, with a field that references each side.',
+        ),
+      onDelete: z
+        .enum(ON_DELETE)
+        .optional()
+        .describe(
+          "What happens to this record when the one it refers to is deleted: restrict refuses to delete that one, cascade deletes this record too, and set-null empties the column, which has to be nullable. Default: restrict.",
+        ),
       autoTimestamp: z
         .enum(["create", "update"])
         .optional()
@@ -98,7 +113,9 @@ const fieldShape = () => ({
       type: z
         .enum(INPUT_TYPES)
         .optional()
-        .describe("The admin panel's input. Default: the one that suits the column type, or a select with options."),
+        .describe(
+          "The admin panel's input. Default: the one that suits the column type, or a select with options or references.",
+        ),
       label: text().optional().describe("Default: the key in words."),
       placeholder: z.string().optional().describe("Shown in the empty input."),
       helpText: z.string().optional().describe("Shown under the input, in the API docs and to AI agents."),
@@ -157,6 +174,13 @@ const entityShape = <Field extends z.ZodType>(field: Field) => ({
       singularName: text().optional().describe('One record\'s name, such as "Task". Default: from the key.'),
       pluralName: text().optional().describe('Several records\' name, such as "Tasks". Default: from the key.'),
       description: z.string().optional().describe("What the entity is for. The API docs and AI agents get it too."),
+      titleFields: z
+        .array(text())
+        .min(1)
+        .optional()
+        .describe(
+          'The keys of the fields that name a record, such as ["firstName", "lastName"]. The admin panel shows them where another record refers to this one. Default: name, title or fullName, or firstName and lastName, or else the first text field.',
+        ),
     })
     .optional()
     .describe("How people and AI agents see the entity."),
@@ -165,19 +189,14 @@ const entityShape = <Field extends z.ZodType>(field: Field) => ({
     .describe(
       'The columns of the table, such as [{ "key": "title", "dbConfig": { "type": "varchar" } }]. AdminX adds the id.',
     ),
+  // findEntityProblems says what to write instead of each one.
   relations: z
-    .array(
-      z.strictObject({
-        key: text(),
-        type: z.enum(["many-to-one", "one-to-one", "many-to-many", "one-to-many"]),
-        targetEntityKey: text(),
-        targetFieldKey: text(),
-      }),
-    )
-    .optional()
-    .describe(
-      "Not implemented yet: AdminX lists relations in the entity viewer and creates nothing for them. Store another record's id in a uuid field instead.",
-    ),
+    .array(z.unknown())
+    .meta({
+      maxItems: 0,
+      description: "Leave this out. To refer to another entity, set references in a field's dbConfig.",
+    })
+    .optional(),
 });
 
 const FIELD_HELP = 'A field, such as { "key": "title", "dbConfig": { "type": "varchar" } }.';

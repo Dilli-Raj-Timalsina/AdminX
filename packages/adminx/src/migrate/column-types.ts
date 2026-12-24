@@ -1,6 +1,6 @@
 import { mapTypeToPostgres } from "@/core/table-definition";
 import type { IDbColumnType } from "@/entities";
-import { DATE_TIME_TYPES, MAX_LENGTHS, TEXT_TYPES } from "@/entities/columns";
+import { DATE_TIME_TYPES, MAX_LENGTHS, NUMBER_TYPES, TEXT_TYPES } from "@/entities/columns";
 import { type EntityField, isMultiSelect } from "@/entities/utils";
 
 /** AdminX's column types, by the names Postgres reports for them, without a length or precision. */
@@ -54,6 +54,10 @@ export const holds = (live: LiveType, wanted: IDbColumnType): boolean => {
   }
   return live.type === wanted;
 };
+
+/** Whether Postgres can compare the values of two types, so that a column of one can refer to one of the other. */
+export const isComparable = (a: IDbColumnType, b: IDbColumnType): boolean =>
+  a === b || [TEXT_TYPES, NUMBER_TYPES].some((types) => types.has(a) && types.has(b));
 
 /** How a column's values become another type. */
 export type Conversion = {

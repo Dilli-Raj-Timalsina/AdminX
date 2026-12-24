@@ -522,7 +522,7 @@ const SAMPLES: Record<IDbColumnType, unknown> = {
 const optionsOf = (field: EntityField) => field.inputOptions.selectOptions?.map(({ value }) => value) ?? [];
 
 const sample = (field: EntityField): unknown => {
-  if (field.inputOptions.type === "select") return optionsOf(field)[0];
+  if (field.inputOptions.type === "select" && !field.dbConfig.references) return optionsOf(field)[0];
   if (isMultiSelect(field)) return [optionsOf(field)[0]];
   return SAMPLES[field.dbConfig.type];
 };

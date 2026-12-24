@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BookEntity, exampleEntities } from "@/__tests__/example-entities";
+import { exampleEntities } from "@/__tests__/example-entities";
 import { SignupEntity } from "@/__tests__/fixtures";
 import { generateReference } from "../reference";
 
@@ -37,10 +37,10 @@ describe("generateReference", () => {
 
   it("names the MCP tools, or leaves them out when MCP is off", () => {
     expect(books).toContain("`books_list`, `books_aggregate`, `books_get`");
-    expect(generateReference([BookEntity], { mcpPath: null })).not.toContain("books_list");
+    expect(generateReference(exampleEntities, { mcpPath: null })).not.toContain("books_list");
   });
 
   it("uses the API path it's given", () => {
-    expect(generateReference([BookEntity], { apiPath: "/rest" })).toContain("| GET | `/rest/books/aggregate` |");
+    expect(generateReference(exampleEntities, { apiPath: "/rest" })).toContain("| GET | `/rest/books/aggregate` |");
   });
 });

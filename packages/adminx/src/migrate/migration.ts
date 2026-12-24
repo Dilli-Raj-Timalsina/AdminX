@@ -8,6 +8,7 @@ import {
   type TableComparison,
   type TableRequests,
   compareTables,
+  inOrder,
   namesOf,
 } from "./compare";
 import { type LiveTable, readLiveTables } from "./live-tables";
@@ -57,7 +58,8 @@ export const planMigration = async (
   return { tables, live, names };
 };
 
-export const changesOf = ({ tables }: Migration): Change[] => tables.flatMap(({ changes }) => changes);
+/** Every change, in the order they're made in. */
+export const changesOf = ({ tables }: Migration): Change[] => inOrder(tables).map(({ change }) => change);
 
 type Transaction = NonNullable<Database["transaction"]>;
 

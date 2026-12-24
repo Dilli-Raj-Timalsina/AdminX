@@ -305,7 +305,7 @@ Every entity has an `id`, a UUID that Postgres generates. Define a field with th
 | `dbConfig.indexes` | Indexes on several columns, such as `{ "fields": ["category", "name"], "unique": true }`. |
 | `display.singularName`, `display.pluralName` | The names in the admin panel and the docs. Default: the key in words. |
 | `display.description` | A sentence for the dashboard and the docs. |
-| `relations` | Links to other entities, which AdminX [doesn't create yet](#whats-next). |
+| `display.titleFields` | The fields that name a record where another one refers to it, such as `["firstName", "lastName"]`. Default: the ones that look like a name. |
 
 </details>
 
@@ -320,6 +320,8 @@ Every entity has an `id`, a UUID that Postgres generates. Define a field with th
 | `dbConfig.nullable` | Lets the value be left out or `null`. Without it, a value is required. |
 | `dbConfig.unique` | Refuses a value that another record has, with a 409. |
 | `dbConfig.indexed` | Adds an index, for columns that are often filtered. |
+| `dbConfig.references` | The key of the entity whose record this column holds the id of. |
+| `dbConfig.onDelete` | What happens to this record when that one is deleted: `restrict` refuses to delete it, `cascade` deletes this one too, and `set-null` empties the column. |
 | `dbConfig.autoTimestamp` | `"create"` or `"update"`: the database writes the time into the column. |
 | `inputOptions.type` | The input: `text`, `textarea`, `number`, `checkbox`, `select`, `multi-select`, `date`, `json` or `uuid`. Default: the one for the column type. |
 | `inputOptions.selectOptions` | The choices, each `{ "label", "value" }`. The API takes only these. |

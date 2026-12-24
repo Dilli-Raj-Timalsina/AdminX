@@ -96,15 +96,6 @@ export const UserEntity: IEntity = {
       },
     },
   ],
-
-  relations: [
-    {
-      key: "posts",
-      type: "one-to-many",
-      targetEntityKey: "posts",
-      targetFieldKey: "userId",
-    },
-  ],
 };
 
 export const PostEntity: IEntity = {
@@ -168,7 +159,22 @@ export const PostEntity: IEntity = {
         required: true,
       },
     },
-
+    {
+      key: "authorId",
+      dbConfig: {
+        columnName: "author_id",
+        type: "uuid",
+        nullable: true,
+        indexed: true,
+        references: "users",
+        onDelete: "cascade",
+      },
+      inputOptions: {
+        type: "select",
+        label: "Author",
+        helpText: "Deleting the user deletes their posts too.",
+      },
+    },
     {
       key: "isPublished",
       dbConfig: {
@@ -179,15 +185,6 @@ export const PostEntity: IEntity = {
         type: "checkbox",
         label: "Published Status",
       },
-    },
-  ],
-
-  relations: [
-    {
-      key: "author",
-      type: "many-to-one",
-      targetEntityKey: "users",
-      targetFieldKey: "id",
     },
   ],
 };
@@ -259,11 +256,12 @@ export const InsightEntity: IEntity = {
         columnName: "created_by",
         type: "uuid",
         indexed: true,
+        references: "users",
       },
       inputOptions: {
-        type: "text",
-        label: "Created By",
-        readOnly: false,
+        type: "select",
+        label: "Created by",
+        helpText: "A user with insights can't be deleted.",
       },
     },
     {
@@ -276,15 +274,6 @@ export const InsightEntity: IEntity = {
         type: "checkbox",
         label: "Published Status",
       },
-    },
-  ],
-
-  relations: [
-    {
-      key: "creator",
-      type: "many-to-one",
-      targetEntityKey: "users",
-      targetFieldKey: "id",
     },
   ],
 };
@@ -391,16 +380,21 @@ export const BookEntity: IEntity = {
     },
     {
       key: "authorId",
-      dbConfig: { columnName: "author_id", type: "uuid", nullable: true, indexed: true },
-      inputOptions: {
+      dbConfig: {
+        columnName: "author_id",
         type: "uuid",
-        label: "Author ID",
-        helpText: "The id of the user who wrote it. Relations aren't implemented yet, so it isn't checked.",
+        nullable: true,
+        indexed: true,
+        references: "users",
+        onDelete: "set-null",
+      },
+      inputOptions: {
+        type: "select",
+        label: "Author",
+        helpText: "The user who wrote it. The book stays when they're deleted.",
       },
     },
   ],
-
-  relations: [],
 };
 
 export const exampleEntities: IEntity[] = [UserEntity, PostEntity, InsightEntity, BookEntity];

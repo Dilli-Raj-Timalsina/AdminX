@@ -57,7 +57,39 @@ describe("defineEntity", () => {
 
   it("names the entity from its key", () => {
     expect(products.display).toEqual({ pluralName: "Blog posts", singularName: "Blog post" });
-    expect(products.relations).toEqual([]);
+  });
+
+  it("picks a record's name, a list of records and an index for a field that refers to another entity", () => {
+    const posts = defineEntity({
+      key: "posts",
+      fields: [
+        { key: "authorId", dbConfig: { type: "uuid", references: "users" } },
+        { key: "created_by", dbConfig: { type: "uuid", references: "users" } },
+        { key: "threadID", dbConfig: { type: "uuid", references: "posts", unique: true } },
+        {
+          key: "editorId",
+          dbConfig: { type: "integer", references: "editors", indexed: false },
+          inputOptions: { type: "number", label: "Editor number" },
+        },
+      ],
+    });
+    expect(posts.fields.slice(1).map(({ dbConfig, inputOptions }) => ({ ...dbConfig, ...inputOptions }))).toEqual([
+      { columnName: "author_id", type: "select", references: "users", indexed: true, label: "Author" },
+      { columnName: "created_by", type: "select", references: "users", indexed: true, label: "Created by" },
+      // A unique column has an index already.
+      { columnName: "thread_id", type: "select", references: "posts", unique: true, label: "Thread" },
+      { columnName: "editor_id", type: "number", references: "editors", indexed: false, label: "Editor number" },
+    ]);
+    expect(posts.fields[1].dbConfig.type).toBe("uuid");
+  });
+
+  it("leaves whether the other entity exists to whoever has all of them", () => {
+    const comment = { key: "postId", dbConfig: { type: "uuid" as const, references: "posts" } };
+    expect(defineEntity({ key: "comments", fields: [comment] }).fields[1].dbConfig.references).toBe("posts");
+  });
+
+  it("takes the empty list of relations that complete entities used to need", () => {
+    expect(defineEntity({ key: "tasks", fields: [], relations: [] })).not.toHaveProperty("relations");
   });
 
   it("keeps what the definition sets", () => {

@@ -87,7 +87,7 @@ describe("findEntityProblems on the shape of a definition", () => {
       'field "sku", inputOptions.read_only: unknown property. Did you mean "readOnly"?',
     ]);
     expect(fieldProblems({ key: "sku", dbConfig: { ...varchar, collation: "C" } })).toEqual([
-      'field "sku", dbConfig.collation: unknown property. The properties here are type, columnName, nullable, unique, indexed, autoTimestamp.',
+      'field "sku", dbConfig.collation: unknown property. The properties here are type, columnName, nullable, unique, indexed, references, onDelete, autoTimestamp.',
     ]);
   });
 
@@ -148,11 +148,33 @@ describe("findEntityProblems on the shape of a definition", () => {
   });
 
   it("explains what this format doesn't have", () => {
-    const field = { key: "id", dbConfig: { type: "uuid", primaryKey: true, default: "x", references: "users" } };
+    const field = { key: "id", dbConfig: { type: "uuid", primaryKey: true, default: "x" } };
     expect(fieldProblems(field)).toEqual([
       'field "id", dbConfig.primaryKey: unknown property. The primary key is the field with the key "id". AdminX adds a uuid one when no field has it.',
       'field "id", dbConfig.default: unknown property. There are no default values yet: leave it out, and send a value on create.',
-      "field \"id\", dbConfig.references: unknown property. Relations aren't implemented yet: store the other record's id in a uuid field.",
+    ]);
+    const entity = { key: "posts", fields: [], hasMany: ["comments"], manyToMany: { tags: "post_tags" } };
+    expect(problems(entity)).toEqual([
+      'Entity "posts", hasMany: unknown property. The other entity has a field that references this one, and that\'s all it takes, so leave it out.',
+      'Entity "posts", manyToMany: unknown property. For any number of records on both sides, add an entity for the links between them, with a field that references each side.',
+    ]);
+  });
+
+  it("knows what other tools call a reference, and a record's name", () => {
+    for (const name of ["foreignKey", "ref", "relation", "belongsTo"]) {
+      expect(fieldProblems({ key: "parentId", dbConfig: { type: "uuid", [name]: "things" } }), name).toEqual([
+        `field "parentId", dbConfig.${name}: unknown property. Did you mean "references"?`,
+      ]);
+    }
+    expect(fieldProblems({ key: "parentId", dbConfig: { type: "uuid" }, references: { entity: "things" } })).toEqual([
+      'field "parentId", references: unknown property. Use dbConfig.references instead.',
+      expect.stringMatching(
+        /^field "parentId", references: must be text, not an object\. The key of another entity, or /,
+      ),
+    ]);
+    const title = { key: "tasks", fields: [{ key: "name", dbConfig: varchar }], display: { titleField: ["name"] } };
+    expect(problems(title)).toEqual([
+      'Entity "tasks", display.titleField: unknown property. Did you mean "titleFields"?',
     ]);
   });
 
@@ -379,6 +401,129 @@ describe("findEntityProblems on a field's settings", () => {
     expect(rules("varchar", { patternMessage: "Use a code" })).toEqual([
       "saveOptions.patternMessage: does nothing without a pattern",
     ]);
+  });
+});
+
+describe("findEntityProblems on references", () => {
+  const users = { key: "users", fields: [{ key: "name", dbConfig: varchar }] };
+  const counters = { key: "counters", fields: [{ key: "id", dbConfig: { type: "integer" } }] };
+  const people = { key: "people", dbConfig: { tableName: "persons" }, fields: [] };
+  /** The problems of a field of posts, among these other entities. */
+  const reference = (dbConfig: object, more: object = {}) =>
+    problems({ key: "posts", fields: [{ key: "authorId", dbConfig, ...more }] }, users, counters, people).map((text) =>
+      text.replace('Entity "posts", field "authorId", ', ""),
+    );
+
+  it("accepts one to another entity, or to its own, with the type of that one's id", () => {
+    expect(reference({ type: "uuid", references: "users" })).toEqual([]);
+    expect(reference({ type: "uuid", references: "posts", nullable: true, onDelete: "set-null" })).toEqual([]);
+    expect(reference({ type: "integer", references: "counters", unique: true, onDelete: "cascade" })).toEqual([]);
+    // With any input that sends the id, and the list of records whatever type the id has.
+    expect(reference({ type: "integer", references: "counters" }, { inputOptions: { type: "select" } })).toEqual([]);
+    expect(reference({ type: "integer", references: "counters" }, { inputOptions: { type: "number" } })).toEqual([]);
+    expect(reference({ type: "uuid", references: "users" }, { inputOptions: { type: "text" } })).toEqual([]);
+  });
+
+  it("refuses an entity that isn't there, and finds the one that's meant", () => {
+    expect(reference({ type: "uuid", references: "user" })).toEqual([
+      'dbConfig.references: there\'s no entity "user". Did you mean "users"?',
+    ]);
+    // The name of its table, which other tools ask for.
+    expect(reference({ type: "uuid", references: "persons" })).toEqual([
+      'dbConfig.references: there\'s no entity "persons". Did you mean "people"?',
+    ]);
+    expect(reference({ type: "uuid", references: "categories" })).toEqual([
+      'dbConfig.references: there\'s no entity "categories". The entities are posts, users, counters, people.',
+    ]);
+  });
+
+  it("doesn't look for entities that may be somewhere else", () => {
+    const posts = { key: "posts", fields: [{ key: "authorId", dbConfig: { type: "uuid", references: "users" } }] };
+    expect(findEntityProblems([posts])).toHaveLength(1);
+    expect(findEntityProblems([posts], undefined, { partial: true })).toEqual([]);
+    // What it can see still has to be right.
+    expect(findEntityProblems([posts, { ...counters, key: "users" }], undefined, { partial: true })).toHaveLength(1);
+  });
+
+  it("refuses a type that the other entity's id doesn't have", () => {
+    expect(reference({ type: "varchar", references: "users" })).toEqual([
+      'dbConfig.type: holds the id of a record of "users", which is a uuid, not a varchar. Use uuid.',
+    ]);
+    expect(reference({ type: "uuid", references: "counters" })).toEqual([
+      'dbConfig.type: holds the id of a record of "counters", which is an integer, not a uuid. Use integer.',
+    ]);
+    // Not an id at all: one problem, about the type.
+    expect(reference({ type: "jsonb", references: "users" })).toEqual([
+      "dbConfig.type: a field with references holds the id of a record, which can be uuid, integer, smallint, varchar, text or char, not jsonb",
+    ]);
+    // When the other id has a mistake, that's the one to report.
+    const broken = { key: "teams", fields: [{ key: "id", dbConfig: { type: "string" } }] };
+    const member = { key: "members", fields: [{ key: "teamId", dbConfig: { type: "uuid", references: "teams" } }] };
+    expect(problems(member, broken)).toEqual([
+      'Entity "teams", field "id", dbConfig.type: "string" isn\'t a column type. Did you mean varchar?',
+    ]);
+  });
+
+  it("refuses settings that contradict each other", () => {
+    expect(reference({ type: "uuid", references: "users", onDelete: "set-null" })).toEqual([
+      "dbConfig.onDelete: set-null empties the column, so it needs nullable set to true",
+    ]);
+    expect(reference({ type: "uuid", onDelete: "cascade" })).toEqual([
+      "dbConfig.onDelete: does nothing without references, the entity that the field refers to",
+    ]);
+    expect(reference({ type: "uuid", references: "users", onDelete: "SET NULL", nullable: true })).toEqual([
+      'dbConfig.onDelete: must be "restrict", "cascade" or "set-null", not the text "SET NULL"',
+    ]);
+    expect(reference({ type: "uuid", references: "users" }, { inputOptions: { selectOptions: options } })).toEqual([
+      'inputOptions.selectOptions: do nothing with references: the choices are the records of "users"',
+    ]);
+    expect(reference({ type: "uuid", references: "users" }, { inputOptions: { type: "checkbox" } })).toEqual([
+      "inputOptions.type: a checkbox input sends true or false, and a uuid column takes text. Use select or uuid.",
+    ]);
+    expect(
+      problems({ key: "posts", fields: [{ key: "id", dbConfig: { type: "uuid", references: "posts" } }] }),
+    ).toEqual([
+      'Entity "posts", field "id", dbConfig.references: the id is this record\'s own. Refer to another one in another field, such as "userId".',
+    ]);
+  });
+
+  it("refuses a title made of fields the entity doesn't have", () => {
+    const display = { titleFields: ["name", "surname"] };
+    expect(problems({ ...users, display })).toEqual([
+      'Entity "users", display.titleFields[1]: there\'s no field "surname"',
+    ]);
+    expect(problems({ ...users, display: { titleFields: [] } })).toEqual([
+      'Entity "users", display.titleFields: can\'t be empty',
+    ]);
+  });
+
+  it("says what to write instead of the relations that never did anything", () => {
+    const relation = (key: string, type: string, targetEntityKey: string) => ({
+      key,
+      type,
+      targetEntityKey,
+      targetFieldKey: "id",
+    });
+    const posts = {
+      key: "posts",
+      fields: [{ key: "authorId", dbConfig: { type: "uuid" } }],
+      relations: [
+        relation("author", "many-to-one", "users"),
+        relation("cover", "one-to-one", "images"),
+        relation("comments", "one-to-many", "comments"),
+        relation("tags", "many-to-many", "tags"),
+        { entity: "users" },
+      ],
+    };
+    const why = "relations aren't used any more. Remove it";
+    expect(problems(posts)).toEqual([
+      `Entity "posts", relation "author": ${why}, and add "references": "users" to the dbConfig of the field "authorId".`,
+      `Entity "posts", relation "cover": ${why}, and add a field: { "key": "coverId", "dbConfig": { "type": "uuid", "references": "images", "unique": true } }`,
+      `Entity "posts", relation "comments": ${why}: a field of "comments" with references to "posts" is all it takes.`,
+      `Entity "posts", relation "tags": ${why}, and add an entity for the links, with a field that references "posts" and one that references "tags".`,
+      `Entity "posts", relations[4]: ${why}, and set references in the dbConfig of a field that holds the other record's id, as in { "type": "uuid", "references": "users" }.`,
+    ]);
+    expect(problems({ ...posts, relations: [] })).toEqual([]);
   });
 });
 

@@ -30,7 +30,7 @@ import { BuilderError, type Project, keyOf, problemLines, readProject, resolveIf
 const INSTRUCTIONS = `AdminX turns entity definitions into Postgres tables, a REST API, API docs, an admin panel and MCP tools. These tools add entities to the project in this folder, and change them. They write definition files, and never touch the database.
 
 1. Call describe_project to see the entities it has.
-2. Work out the entities the person needs. Name them in the plural, such as "patients". Leave out what AdminX adds: the id, the column names and the labels. Set dbConfig.timestamps unless the rows don't need them. Refer to another entity with a uuid field, such as doctorId.
+2. Work out the entities the person needs. Name them in the plural, such as "patients". Leave out what AdminX adds: the id, the column names and the labels. Set dbConfig.timestamps unless the rows don't need them. When a record belongs to one of another entity, give it a field with references, such as { "key": "doctorId", "dbConfig": { "type": "uuid", "references": "doctors" } }: the database then keeps the ids right, and people pick the record by its name.
 3. Call preview_entities with all of them at once. Fix every problem it lists, and call it again.
 4. Tell the person in a few words what would be created, and call apply_preview. AdminX asks them to approve it.
 
@@ -140,7 +140,12 @@ export const createBuilderServer = ({ load, approve = false }: BuilderOptions) =
               definedIn: file ? displayPath(file) : "code",
               ...(entity && {
                 table: entity.dbConfig.tableName,
-                columns: Object.fromEntries(entity.fields.map(({ dbConfig }) => [dbConfig.columnName, dbConfig.type])),
+                columns: Object.fromEntries(
+                  entity.fields.map(({ dbConfig: { columnName, type, references } }) => [
+                    columnName,
+                    references ? `${type} references ${references}` : type,
+                  ]),
+                ),
               }),
             };
           }),
