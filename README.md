@@ -650,6 +650,7 @@ export default defineConfig({
 | `docs` | on | The API docs. `false` turns them off, as it does for the parts below. |
 | `docs.path` | `"/api-docs"` | Where they are |
 | `docs.title`, `docs.version`, `docs.description` | `"AdminX API"`, `"1.0.0"` | What they say about your API |
+| `docs.contentSecurityPolicy` | the docs' own | More sources for the docs' Content Security Policy, or `false` to send none |
 | `admin` | on | The admin panel |
 | `admin.path` | `"/admin"` | Where it is |
 | `admin.title` | `"AdminX"` | The title in the sidebar and the browser tab |
