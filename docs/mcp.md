@@ -62,7 +62,7 @@ Once connected, ask the agent something like *"List the inactive users"* or *"Cr
 
 | Tool | Does |
 | --- | --- |
-| `describe_entities` | Lists every entity with its fields, their types and rules, its REST path and its tools |
+| `describe_entities` | Lists every entity with its fields, their types and rules, what they refer to, its REST path and its tools |
 | `<table>_list` | Lists records, with optional filters, search, sorting and paging |
 | `<table>_aggregate` | Counts records, and sums, averages or finds the lowest and highest values of their columns, in groups |
 | `<table>_get` | Gets one record by id |
@@ -74,13 +74,20 @@ The `users` entity, for example, gets `users_list`, `users_aggregate`, `users_ge
 
 Each tool's input schema is generated from the entity, so the agent sees which fields are required, their types, the allowed values of select fields, the [rules](entities.md#rules) such as `min` and `pattern`, and each field's label and help text before it makes a call. `describe_entities` lists the rules too, as each field's `rules`. A [multi-select](entities.md#multi-select) field takes an array of its options, and `describe_entities` lists its `options` with `multiple: true`. Columns the database fills in, such as generated ids and [timestamps](entities.md#timestamps), are marked `generated` in `describe_entities`, and the create and update tools don't accept timestamps.
 
+Entities that [refer to each other](entities.md#relations) say so in `describe_entities`. A field that holds the id of another record has `references`: the other table, what happens when that record is deleted, and the name to `include` it by. The entity on the other side lists those fields in `referencedBy`:
+
+```json
+{ "column": "doctor_id", "references": { "table": "doctors", "onDelete": "restrict", "include": "doctor" } }
+```
+
 ### `<table>_list`
 
 | Argument | Default | Description |
 | --- | --- | --- |
 | `where` | none | Conditions on columns that every row must meet. A value matches exactly, such as `{ "is_active": true }`, and `null` matches NULL, in any nullable column. A multi-select is the exception: its value is a list of options, and it matches rows that have all of them. Other JSON columns can only be matched against NULL. An object applies [operators](api.md#filters), such as `{ "price": { "gte": 10, "lt": 20 } }` or `{ "role": { "in": ["admin", "user"] } }`. |
-| `search` | none | Text that at least one text column must contain, ignoring case, such as `"ada"`. Only entities with text columns have it. |
-| `sort` | none | Columns to sort by, most important first, such as `[{ "column": "created_at", "descending": true }]`. Up to 5. jsonb columns can't be sorted. |
+| `search` | none | Text that at least one text column, or the name of a [related record](api.md#related-records), must contain, ignoring case, such as `"ada"`. Only entities with either of them have it. |
+| `sort` | none | Columns to sort by, most important first, such as `[{ "column": "created_at", "descending": true }]`. Up to 5. jsonb columns can't be sorted. A related record sorts by its name, as in `[{ "column": "doctor" }]`. |
+| `include` | none | [Related records](api.md#related-records) to put into each row, such as `["doctor"]`, so the agent needn't get them one by one. Only entities that refer to others have it. |
 | `limit` | 50 | The most rows to return, from 1 to 200. |
 | `offset` | 0 | Rows to skip. Pass the previous result's `nextOffset` to get the next page. |
 
@@ -112,6 +119,7 @@ Counts the rows that match `where` and `search`, as `<table>_list` takes them, a
 | `sum`, `avg` | none | Numeric columns to add up or average. |
 | `min`, `max` | none | Numeric and date columns whose lowest or highest value to report. |
 | `sort` | the grouped columns | Up to 5 keys, each `{ "by": …, "descending": … }`, where `by` is `count`, a grouped column, or a function of a column such as `sum.price`. |
+| `include` | none | Related records of the grouped columns, to put into each group: `["doctor"]` when grouped by `doctor_id` |
 | `limit` | 100 | The most groups to return, up to 1000. |
 
 The result is `{ groups, hasMore }`. Each group has `group`, the grouped columns and their values (a period is its first day, such as `"2026-12-01"`), `count`, and `sum`, `avg`, `min` and `max` when asked for. [Aggregating](api.md#aggregating) in the API guide has the details.
@@ -130,7 +138,7 @@ The arguments are the record's fields, named by column, as in a REST `POST` body
 
 ### `<table>_get` and `<table>_delete`
 
-Both take `{ "id": … }`, checked against the primary key's type. `<table>_delete` returns `{ "id": …, "deleted": true }`.
+Both take `{ "id": … }`, checked against the primary key's type. `<table>_get` also takes `include`, as the list does. `<table>_delete` returns `{ "id": …, "deleted": true }`, and its description says what deleting does to the records that refer to this one, such as "The appointments that belong to it are deleted too."
 
 ### Annotations
 
@@ -161,6 +169,8 @@ A failed call returns a tool error whose text says what went wrong, so the agent
 | An argument isn't a column | `… changes: Unrecognized key(s) in object: 'id'` |
 | A unique value is taken | `Key (email)=(ada@example.com) already exists.` |
 | No record has the id | `Record not found` |
+| A field refers to a record that doesn't exist | `doctor_id: No doctor has the id "9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b"` |
+| Other records refer to the one to delete | `Can't delete this doctor: appointments still refer to it. Change or delete those first.` |
 
 MCP tools reject unknown fields. REST `POST` and `PATCH` bodies drop them instead. An agent that misspells a field gets an error instead of a silently ignored value.
 

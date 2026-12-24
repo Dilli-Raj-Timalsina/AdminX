@@ -19,7 +19,7 @@ Find where the entities are registered: the `adminx.config.ts` (or `.js`, `.mjs`
 - **Key and table name:** plural, such as `products` or `blogPosts`; the table is its snake_case form. Check the config so it isn't already taken.
 - **Names:** a one-line `display.description`. AdminX derives `display.pluralName` and `singularName` from the key; set them only when the guess is wrong, such as "People" and "Person".
 - **Timestamps:** `dbConfig.timestamps: true`, unless the user says the rows don't need them.
-- **Fields:** one field per piece of data, each with a key (camelCase or snake_case) and a column type. AdminX adds the `id` uuid primary key, the snake_case column names, the labels and the input types. Don't name a column `page`, `sort`, `search`, `limit`, `sum`, `avg`, `min` or `max`, which are list and aggregate parameters.
+- **Fields:** one field per piece of data, each with a key (camelCase or snake_case) and a column type. AdminX adds the `id` uuid primary key, the snake_case column names, the labels and the input types. Don't name a column `page`, `sort`, `search`, `include`, `limit`, `sum`, `avg`, `min` or `max`, which are list and aggregate parameters.
 
 Infer what the domain obviously needs, and no more:
 
@@ -37,7 +37,8 @@ Infer what the domain obviously needs, and no more:
 | a flag such as active or published | `boolean` |
 | a description, body or notes | `text`, `nullable: true` unless it's essential |
 | a date or time | `date`, or `timestamptz` for a moment in time, `nullable: true` unless it's essential |
-| another entity, such as an author | a `uuid` field keyed `<entity>Id`; relations aren't implemented yet |
+| a record of another entity, such as a post's author | a `uuid` field keyed `<entity>Id`, with `references` set to that entity's key, such as `"users"`. Add `onDelete: "cascade"` when it can't exist without that record, such as an order's lines, or `nullable: true` and `onDelete: "set-null"` when it can. If there's no such entity yet, add it too. |
+| many of each other, such as students and courses | an entity for the links, such as `enrollments`, with a field like that for each of the two, and a unique index on both in `dbConfig.indexes` |
 
 When the request is ambiguous, for example about which values a status takes, choose sensible defaults and list them in your report instead of stopping. Ask first only when a wrong guess would destroy data, such as changing a table that already holds rows.
 
@@ -94,7 +95,7 @@ When the request is ambiguous, for example about which values a status takes, ch
    - Its log should list the new table in `Database tables ready: …`. If it warns that the table doesn't match its definition, the table existed before. Run `npx adminx migrate --dry-run` (in the AdminX repository, `pnpm db:migrate --dry-run`), show the user what it would change, and run it with `--yes` instead only once they agree.
 3. Exercise the API:
    - `curl -s localhost:8080/api/<table>` returns `"success":true`.
-   - `POST` a realistic record and expect 201. `POST` one with a missing required field and expect 400 naming the field.
+   - `POST` a realistic record and expect 201. `POST` one with a missing required field and expect 400 naming the field. A field that refers to another entity needs the id of one of its records, and any other id is a 409.
    - Delete the records you created, unless the user asked for sample data.
 4. When the MCP server is connected, `describe_entities` lists the new entity and its `<table>_*` tools. Clients may need to reconnect to see new tools.
 

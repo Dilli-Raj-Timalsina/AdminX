@@ -91,13 +91,16 @@ src/
     delete-confirmation-dialog.tsx asks before deleting
     admin/form/form-builder.tsx    the create or edit form for any entity
     admin/form/field-input.tsx     the input for each field type
+    admin/form/record-select.tsx   the record picker, for fields that refer to another entity
     admin/datas/data-table.tsx     the table: pages, sorting, the search box and the column menu
-    admin/datas/columns.tsx        an entity's columns, and how values are shown
+    admin/datas/columns.tsx        an entity's columns, and what's in their cells
     ui/                            shadcn/ui components
   lib/
     config.ts                      loads config.json, and useConfig() and useEntity() to read it
     api.ts                         the API client: fetch calls that resolve to an ActionResult
     entity-form.ts                 a form's starting values and its Zod schema, from an entity's fields
+    format-value.ts                how a stored value is shown, such as a date in the reader's locale
+    records.ts                     a record's id and name, and how to look for one in a list
     entity-draft.ts                the designer's draft, its checks, and the code it copies
     utils.ts                       cn(), which merges class names
   hooks/use-mobile.tsx             whether the window is narrower than 768 pixels, for the sidebar
@@ -111,7 +114,7 @@ The configuration files alongside are:
 - `tailwind.config.ts` and `postcss.config.mjs`
 - `components.json`, for shadcn/ui
 
-The entity types, and rules the server also uses such as `isSortable` and `isSearchable`, come from `adminxjs/entities`. The alias compiles them from the library's source, which doesn't depend on Node.js, so the panel always matches the server it's built with. The package doesn't list `adminxjs` as a dependency.
+The entity types, and rules the server also uses such as `isSortable`, `searchesOf` and `referencesOf`, come from `adminxjs/entities`. The alias compiles them from the library's source, which doesn't depend on Node.js, so the panel always matches the server it's built with. The package doesn't list `adminxjs` as a dependency.
 
 ## How data flows
 
@@ -140,7 +143,8 @@ sequenceDiagram
 
 | Function | Request |
 | --- | --- |
-| `getAllEntities(table, { page, pageSize, sort?, search? })` | `GET /api/<table>`, with those query parameters |
+| `getAllEntities(table, { page, pageSize, sort?, search?, include? })` | `GET /api/<table>`, with those query parameters |
+| `getEntity(id, table)` | `GET /api/<table>/<id>` |
 | `countEntities(table)` | `GET /api/<table>?page=1&pageSize=1`. It resolves to the response's `total`, or `undefined` when the request fails. |
 | `createEntity(table, data)` | `POST /api/<table>` |
 | `editEntity(id, table, changes)` | `PATCH /api/<table>/<id>` |
@@ -179,26 +183,27 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
 [`list-page.tsx`](src/pages/list-page.tsx) renders `EntityList`, under a header with the entity's plural name, its `display.description` and a button for a new record. It's keyed by the table name, so switching entities starts fresh on the first page.
 
 - **State:** the page and page size (25 rows by default), the sort, the search box's text and the search that's running, the record waiting for delete confirmation, and a reload counter.
-- **Requests:** the state becomes the list endpoint's parameters: `page`, `pageSize`, `sort` (such as `-created_at,name`) and `search`. When they change, the page calls `getAllEntities`.
+- **Requests:** the state becomes the list endpoint's parameters: `page`, `pageSize`, `sort` (such as `-created_at,name`) and `search`. `include` asks for the [related records](../../docs/api.md#related-records) of every column that refers to another entity. When the parameters change, the page calls `getAllEntities`.
   - A response to an older request is ignored, so fast clicking or typing never shows the wrong rows.
   - The first load shows the header and placeholder rows. While a later page loads, the current rows stay on screen, dimmed.
 - **Search** runs once typing has paused for 300 ms, and goes back to the first page, as a new sort does.
 - **Empty states:** an entity with no records says so, with a button for the first one. A search that matches nothing names the search, with a button that clears it. Each is keyed to the search that ran, not the text being typed.
 - **Past the last page:** if a page comes back empty while earlier pages have rows, as after deleting the last record on the last page, the table shows the last page instead.
-- **Deleting** asks first, in a dialog named after the record's `name` or `title`. Its Delete button sends one request and reads "Deleting…" until the API answers; the buttons are disabled meanwhile, and Escape doesn't close the dialog. It closes once the record is deleted. If the API refuses, an error toast shows and the dialog stays open, so you can try again or cancel.
+- **Deleting** asks first, in a dialog with the [record's name](../../docs/entities.md#a-records-name). When other entities refer to this one, the dialog also says what happens to their records (`describeDeletion` from `adminxjs/entities`). Its Delete button sends one request and reads "Deleting…" until the API answers; the buttons are disabled meanwhile, and Escape doesn't close the dialog. It closes once the record is deleted. If the API refuses, an error toast shows and the dialog stays open, so you can try again or cancel.
 - **Reloading:** after an edit or a delete, the reload counter changes, and the page loads again.
 
 [`DataTable`](src/components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) in manual mode. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
 
 - page sizes of 10, 25, 50 and 100, and a count such as "1–25 of 120"
 - sorting by up to five columns; shift-click adds a column to the sort
-- a search box, for entities with text columns. Its tooltip names the columns it looks in.
+- a search box, for entities with text columns or related records that have a name. Its tooltip names the columns it looks in.
 - a menu to hide and show columns
 
-[`generateColumns`](src/components/admin/datas/columns.tsx) makes a column for each field, plus an Actions column with Edit and Delete buttons. A column's header sorts only when the API can sort by it (`isSortable` from `adminxjs/entities`). Values are shown like this:
+[`generateColumns`](src/components/admin/datas/columns.tsx) makes a column for each field, plus an Actions column with Edit and Delete buttons. A column's header sorts only when the API can sort by it (`isSortable` from `adminxjs/entities`). A column that refers to a record shows the record's name and sorts by it, when it has one. [`formatValue`](src/lib/format-value.ts) shows values like this:
 
 | Value | Shown as |
 | --- | --- |
+| a field that refers to a record | the record's name, or a few of its values when nothing names it (`labelOf` in [`records.ts`](src/lib/records.ts)) |
 | `select` field | the option's label |
 | `multi-select` field | the options' labels, separated by commas |
 | `date` column | the day in the reader's locale, such as Sep 13, 2019. It's a calendar day, so it's read in UTC. |
@@ -231,12 +236,25 @@ A field with `inputOptions.hidden` never appears. A field with `inputOptions.rea
 | `number` | a number box. For `smallint` and `integer` it takes whole numbers in the column's range | a number |
 | `checkbox` | a checkbox, with its label after it | `true` or `false` |
 | `select` | a menu of the `selectOptions`, plus "None" when the column is nullable | the chosen value, or `null` for None |
+| `select`, on a field with `references` | the [record picker](#the-record-picker) | the chosen record's id, or `null` for None |
 | `multi-select` | a checkbox for each option | the list of chosen values |
 | `date` | a date picker for a `date` column, and a date and time picker for `timestamp` and `timestamptz` | `YYYY-MM-DD`, or the date and time in UTC as ISO 8601, converted from the browser's time zone |
 | `json` | a monospaced text box | the parsed JSON |
 | `uuid` | a monospaced text box | the UUID |
 
-A definition that leaves out `inputOptions.type` gets one from its column type, or a select when it has `selectOptions` ([Entity definitions](../../docs/entities.md)). The panel receives the resolved type.
+A definition that leaves out `inputOptions.type` gets one from its column type, or a select when it has `selectOptions` or `references` ([Entity definitions](../../docs/entities.md)). The panel receives the resolved type.
+
+### The record picker
+
+[`RecordSelect`](src/components/admin/form/record-select.tsx) chooses a record of the entity that a field [refers to](../../docs/entities.md#relations). It shows the chosen record's name, and opens a list of records with a search box above it.
+
+- **The records** come from the list endpoint, 20 at a time and in the order of their names, or the latest first when nothing names them. "Show more" loads the next 20, as the down arrow does at the end of the list. So it works the same with ten records or a million.
+- **The search** is the API's own. It runs once typing has paused for 300 ms, and also finds records by the names of those they refer to, such as books by their author. An entity with nothing to search in has no search box.
+- **Each option** shows the record's name, and below it up to three other values that tell it from others with the same name. Unique values come first. An entity without a name shows only such values.
+- **The chosen record's name** comes with the row in the edit dialog, because the list page includes related records. Otherwise the picker reads the record with `getEntity`. Until it has it, and when it can't, it shows the id.
+- **The keyboard** stays in the search box: the arrow keys move through the list, Enter chooses, and Escape closes the list but not the dialog around it. It follows the [combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/), so screen readers hear the options and how many there are.
+
+With `inputOptions.type` set to `uuid`, or to `number` or `text` for other kinds of ids, the form has a plain input for the id instead.
 
 ### What the form checks
 
@@ -244,7 +262,7 @@ The form checks values before sending them, with the same rules as the API, so m
 
 - **Empty inputs:** a `required` text field or textarea can't be empty. Otherwise, an empty input sends `null` when its column is nullable. When the column isn't nullable:
   - an empty text field sends empty text
-  - an empty select shows "Choose an option"
+  - an empty select shows "Choose an option", and an empty record picker "*Label* is required"
   - any other empty input shows "*Label* is required"
 
   A checkbox always sends `true` or `false`, and a multi-select sends a list, which may be empty.
@@ -259,8 +277,8 @@ The API checks everything again. The form's checks are there for faster and clea
 
 ## The entity viewer and designer
 
-- **The viewer** (`/entities`) shows each entity in a tab: its key, table, API path and description, its fields with their column, types and flags, and its relations. It shows the definition as code, with the `IEntity` import, and copies it. The code is the resolved entity from `config.json`, so it includes what the server filled in, such as column names, labels, the id field and the timestamp fields. Functions such as `saveOptions.validate` aren't in it.
-- **The designer** (`/designer`) drafts a new definition in the browser: basic details, then fields with their database and input options, then relations. It checks the draft, previews it, and copies it as code that calls `defineEntity` from `adminxjs`. The Input Type menu offers only the inputs that suit the field's DB type (`COLUMN_INPUT_TYPES`), and changing the DB type switches the input to one that does. Before it copies, [`checkDraft`](src/lib/entity-draft.ts) runs `findEntityProblems`, the [checks](../../docs/entities.md#checks) AdminX runs when it starts, on the draft, and puts each problem on the input it's about. Problems show in red under their inputs and as counts on the tabs, and update as you type. The code's constant is named from the singular name's words, such as `BlogPostEntity` for "Blog post", so the singular name must start with a letter. It doesn't save anything. Save the code in a file, and add the entity to the `entities` array of `adminx.config.ts`; in this repository, that's [`playground/adminx.config.ts`](../../playground/adminx.config.ts). Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)), and the API doesn't create relations yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
+- **The viewer** (`/entities`) shows each entity in a tab: its key, table, API path and description, its fields with their column, types and flags, and its relations: what its fields refer to, what refers to it, and what deleting a record does. The names of the other entities open their tabs. It shows the definition as code, with the `IEntity` import, and copies it. The code is the resolved entity from `config.json`, so it includes what the server filled in, such as column names, labels, the id field and the timestamp fields. Functions such as `saveOptions.validate` aren't in it.
+- **The designer** (`/designer`) drafts a new definition in the browser: basic details, then fields with their database and input options. Its Refers To menu makes a field hold the id of a record of another entity, or of the draft itself. That sets the column type to the id's, and adds a menu for what happens when the other record is deleted. The designer checks the draft, previews it, and copies it as code that calls `defineEntity` from `adminxjs`. The Input Type menu offers only the inputs that suit the field's DB type (`COLUMN_INPUT_TYPES`), and changing the DB type switches the input to one that does. Before it copies, [`checkDraft`](src/lib/entity-draft.ts) runs `findEntityProblems`, the [checks](../../docs/entities.md#checks) AdminX runs when it starts, on the draft, and puts each problem on the input it's about. Problems show in red under their inputs and as counts on the tabs, and update as you type. The code's constant is named from the singular name's words, such as `BlogPostEntity` for "Blog post", so the singular name must start with a letter. It doesn't save anything. Save the code in a file, and add the entity to the `entities` array of `adminx.config.ts`; in this repository, that's [`playground/adminx.config.ts`](../../playground/adminx.config.ts). Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)).
 
 ## Connect an AI client
 
@@ -347,7 +365,7 @@ There's nothing to change here. The sidebar, pages, forms and tables all come fr
    - In `toInputValue`, say what the input holds for a stored value.
    - In `valueSchema`, check what it holds and convert it to what the API takes.
 3. In [`src/components/admin/form/field-input.tsx`](src/components/admin/form/field-input.tsx), add a `case` that renders it. Spread `a11y` onto the focusable element, and pass it `ref`, `name`, `onBlur` and `disabled`, so that its label, error message and focus work.
-4. In [`src/components/admin/datas/columns.tsx`](src/components/admin/datas/columns.tsx), add it to `formatValue` if the table shouldn't show it as plain text.
+4. In [`src/lib/format-value.ts`](src/lib/format-value.ts), add it to `formatValue` if the panel shouldn't show it as plain text.
 5. Add it to `COLUMN_INPUT_TYPES` in [`resolve.ts`](../adminx/src/entities/resolve.ts), for the column types it can edit, to `INPUT_SENDS` in [`check.ts`](../adminx/src/entities/check.ts), and to `INPUT_TYPE_LABELS` in [`src/lib/entity-draft.ts`](src/lib/entity-draft.ts). The designer's Input Type menu then offers it.
 6. If the API must treat it differently, change the library too ([library guide](../adminx/GUIDE.md)), and document it in [docs/entities.md](../../docs/entities.md).
 
@@ -379,7 +397,7 @@ else setGroups(result.data.responseObject.groups);
 
 ### Change how values are shown
 
-Change `formatValue` in [`columns.tsx`](src/components/admin/datas/columns.tsx). It gets each field's definition, so it can treat a column type or an input type differently. A definition's `displayOptions.format` is deprecated and ignored: it's a function, so it never reaches the browser.
+Change `formatValue` in [`format-value.ts`](src/lib/format-value.ts). It gets each field's definition, so it can treat a column type or an input type differently, and both the table and the record picker use it. What stands for a related record is up to `labelOf` in [`records.ts`](src/lib/records.ts). A definition's `displayOptions.format` is deprecated and ignored: it's a function, so it never reaches the browser.
 
 ## Testing your changes
 
@@ -395,7 +413,7 @@ The panel has fast unit and component tests, and browser tests in [`e2e/`](../..
 Before you open a pull request:
 
 1. Run `pnpm lint`, `pnpm typecheck` and `pnpm test` here, or `pnpm check` from the root, which also builds the panel and the library.
-2. With `pnpm dev` running, go through each entity you changed at http://localhost:3000/admin/. The playground's Books entity has every kind of input.
+2. With `pnpm dev` running, go through each entity you changed at http://localhost:3000/admin/. The playground's Books entity has every kind of input, and refers to an author.
    - Create a record.
    - Find it in the list with search and sorting.
    - Edit it, then delete it.
@@ -405,7 +423,7 @@ Before you open a pull request:
 ## Known limitations
 
 - **No authentication** ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can open the panel can change every record. Put your app's authentication in front of AdminX before you expose it.
-- **Tables** search text columns, but don't offer the API's column filters yet.
+- **Tables** search text columns and the names of related records, but don't offer the API's column filters yet. So there's no link from a record to those that refer to it, such as from an author to their books. Searching the books for the author's name finds them.
 - **Functions in definitions** don't run in the browser. The form can't check `saveOptions.validate` before sending, and `displayOptions.format` is ignored.
 - **The dev server** assumes the default paths. See [Configuration](#configuration).
 
