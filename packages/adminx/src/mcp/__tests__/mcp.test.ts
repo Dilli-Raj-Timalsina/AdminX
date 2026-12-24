@@ -493,10 +493,11 @@ describe("MCP in an app that parses JSON bodies itself", () => {
 });
 
 describe("MCP resources and where AdminX is served", () => {
-  const connect = async (mountPath: string, config: Partial<AdminxConfig>) => {
+  /** Connects to AdminX at `mountPath`. `route` is what the app mounts it at, when that has parameters. */
+  const connect = async (mountPath: string, config: Partial<AdminxConfig>, route = mountPath) => {
     const host = express();
     host.use(
-      mountPath,
+      route,
       adminx({
         entities: exampleEntities,
         database: fakeDatabase((text, values) => query(text, values)),
@@ -525,6 +526,46 @@ describe("MCP resources and where AdminX is served", () => {
       expect(document.servers).toEqual([{ url: "/backoffice" }]);
       expect(document).toEqual(await fetch(`${baseUrl}/backoffice/api-docs/openapi.json`).then((res) => res.json()));
     } finally {
+      await close();
+    }
+  });
+
+  it.each(["", "/backoffice"])(
+    "describes entities with the REST paths llms.txt gives, mounted at %j",
+    async (mount) => {
+      const { client, baseUrl, close } = await connect(mount, { api: { path: "/rest" } });
+      try {
+        const { structuredContent } = await client.callTool({ name: "describe_entities", arguments: {} });
+        const { entities } = structuredContent as { entities: Array<{ table: string; restPath: string }> };
+        const restPaths = entities.map(({ restPath }) => restPath);
+        expect(restPaths).toEqual(TABLES.map((table) => `${mount}/rest/${table}`));
+
+        const llmsTxt = await fetch(`${baseUrl}${mount}/llms.txt`).then((res) => res.text());
+        expect([...llmsTxt.matchAll(/^- REST: `([^`]+)`/gm)].map(([, path]) => path)).toEqual(restPaths);
+        // The path leads to the API.
+        expect((await fetch(`${baseUrl}${restPaths[0]}/nope`)).status).toBe(400);
+      } finally {
+        await close();
+      }
+    },
+  );
+
+  it("describes entities for each request's own mount path", async () => {
+    const { client: acme, baseUrl, close } = await connect("/acme", {}, "/:tenant");
+    const globex = new Client({ name: "adminx-test", version: "1.0.0" });
+    try {
+      await globex.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/globex/mcp`)));
+      const describeFirst = async (client: Client) => {
+        const { structuredContent } = await client.callTool({ name: "describe_entities", arguments: {} });
+        return (structuredContent as { entities: Array<{ restPath: string }> }).entities[0].restPath;
+      };
+      expect(await Promise.all([acme, globex, acme].map(describeFirst))).toEqual([
+        `/acme/api/${TABLES[0]}`,
+        `/globex/api/${TABLES[0]}`,
+        `/acme/api/${TABLES[0]}`,
+      ]);
+    } finally {
+      await globex.close();
       await close();
     }
   });

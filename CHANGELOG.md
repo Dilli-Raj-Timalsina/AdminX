@@ -42,6 +42,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 - The entity designer checks a draft the way AdminX does before it copies the code: table, column and key names must be plain identifiers of at most 63 characters, keys and columns must not repeat, an `id` field needs a primary key type, and select options need a label and a unique value. Problems show under their inputs and on the tabs ([#77](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/77)).
 - The designer offers only the inputs that suit a field's DB type, such as Number for an integer, and switches the input when the DB type changes. It offers every DB type, `char`, `smallint` and `timestamptz` included ([#79](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/79)).
 - The designer names the copied code's constant from the singular name's words, such as `BlogPostEntity` for "Blog post", and asks for a singular name that starts with a letter, so the code always compiles ([#75](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/75)).
+- `describe_entities` includes the path AdminX is mounted at in each entity's `restPath`, such as `/backoffice/api/users`, as `/llms.txt` does. It used to give `/api/users`, which doesn't exist there ([#97](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/97)).
 
 ### Security
 
