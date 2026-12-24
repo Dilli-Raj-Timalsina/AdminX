@@ -20,7 +20,7 @@
     "@biomejs/biome": "1.9.4",
     "@types/node": "^24.19.5",
     "tsx": "^4.7.2",
-    "typescript": "^5.4.4"
+    "typescript": "^7.1.2"
   },
   "lint-staged": {
     "*.{ts,json}": ["biome check --write --no-errors-on-unmatched"]
