@@ -6,6 +6,7 @@ describe("tableCell", () => {
   it.each([
     ["a pipe", "red | green", "red \\| green"],
     ["a line break", "one \n  two", "one two"],
+    ["a blank line", "one\r\n\r\ntwo\n", "one two"],
     ["a backslash", "C:\\*.csv", "C:\\\\*.csv"],
     ["a backslash before a pipe", "a\\|b", "a\\\\\\|b"],
     ["a pipe in code", "matches `^(AB|CD)-\\d+$`", "matches `^(AB\\|CD)-\\d+$`"],

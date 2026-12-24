@@ -4,5 +4,8 @@
  */
 export const tableCell = (text: string): string =>
   text
-    .replace(/\s*\n\s*/g, " ")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" ")
     .replace(/(`[^`]*`)|[\\|]/g, (match, span?: string) => (span ? span.replaceAll("|", "\\|") : `\\${match}`));
