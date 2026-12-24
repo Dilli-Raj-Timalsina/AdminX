@@ -14,21 +14,24 @@ If the request is empty, ask what the entity should store, then continue.
 
 ## 1. Design it
 
-Find where the entities are registered: the `adminx.config.ts` (or `.js`, `.mjs`) of the project, or an `adminx({ entities })` call. In the AdminX repository it's [`playground/adminx.config.ts`](../../../playground/adminx.config.ts), with the definitions in `playground/entities/`. Read it, one existing definition, and, in the AdminX repository, "Add an entity" in [AGENTS.md](../../../AGENTS.md). Then decide:
+Find where the entities are registered: the `adminx.config.ts` (or `.js`, `.mjs`) of the project, or an `adminx({ entities })` call. In the AdminX repository it's [`playground/adminx.config.ts`](../../../playground/adminx.config.ts), with the definitions in `playground/entities/`. Read it, one or two existing definitions, and, in the AdminX repository, "Add an entity" in [AGENTS.md](../../../AGENTS.md). Then decide:
 
 - **Key and table name:** plural, such as `products` or `blogPosts`; the table is its snake_case form. Check the config so it isn't already taken.
-- **Names:** a one-line `display.description`. `defineEntity` derives `display.pluralName` and `singularName` from the key; set them only when the guess is wrong, such as "People" and "Person".
+- **Names:** a one-line `display.description`. AdminX derives `display.pluralName` and `singularName` from the key; set them only when the guess is wrong, such as "People" and "Person".
 - **Timestamps:** `dbConfig.timestamps: true`, unless the user says the rows don't need them.
-- **Fields:** one field per piece of data, each with a key (camelCase or snake_case) and a column type. `defineEntity` adds the `id` uuid primary key, the snake_case column names, the labels and the input types. Don't name a column `page`, `sort`, `search`, `limit`, `sum`, `avg`, `min` or `max`, which are list and aggregate parameters.
+- **Fields:** one field per piece of data, each with a key (camelCase or snake_case) and a column type. AdminX adds the `id` uuid primary key, the snake_case column names, the labels and the input types. Don't name a column `page`, `sort`, `search`, `limit`, `sum`, `avg`, `min` or `max`, which are list and aggregate parameters.
 
 Infer what the domain obviously needs, and no more:
 
 | The request mentions | Use |
 | --- | --- |
-| an email | `varchar`, `unique: true`, `saveOptions.trim`, a `validate` that checks for `@` |
+| an email | `varchar`, `unique: true`, `saveOptions` with `trim: true` and `format: "email"` |
+| a website or link | `text`, `saveOptions` with `trim: true` and `format: "url"` |
 | a name, title or label | `varchar`, `required: true`, `saveOptions.trim` |
-| a price, amount or rate | `float`, with a `validate` that rejects negative values |
-| a count or quantity | `integer`, with a `validate` that rejects negative values |
+| a price or amount | `float`, `saveOptions.min: 0` |
+| a count or quantity | `integer`, `saveOptions.min: 0` |
+| a rating, score or percentage | `smallint`, or `float` with decimals, with `saveOptions.min` and `max` |
+| a code with a fixed form, such as a SKU | `varchar`, `unique: true`, `saveOptions` with `pattern` and a `patternMessage` that shows an example |
 | a status, type or category with known values | `varchar` with `inputOptions.selectOptions`, which makes it a select |
 | tags, formats or other choices where several apply | `jsonb` with `selectOptions`, which makes it a multi-select |
 | a flag such as active or published | `boolean` |
@@ -39,6 +42,30 @@ Infer what the domain obviously needs, and no more:
 When the request is ambiguous, for example about which values a status takes, choose sensible defaults and list them in your report instead of stopping. Ask first only when a wrong guess would destroy data, such as changing a table that already holds rows.
 
 ## 2. Write the files
+
+**As JSON**, when `entities` in the config lists a folder, such as `"./entities"`, and no field needs a function. One new file in that folder is all it takes, `<table>.json`:
+
+```json
+{
+  "$schema": "../node_modules/adminxjs/entity.schema.json",
+  "key": "tasks",
+  "dbConfig": { "timestamps": true },
+  "display": { "description": "Work to do" },
+  "fields": [
+    {
+      "key": "title",
+      "dbConfig": { "type": "varchar" },
+      "inputOptions": { "required": true },
+      "saveOptions": { "trim": true }
+    },
+    { "key": "dueOn", "dbConfig": { "type": "date", "nullable": true } }
+  ]
+}
+```
+
+`$schema` is the path from the file to `node_modules/adminxjs/entity.schema.json`, which describes every option.
+
+**As TypeScript** otherwise: when a field needs `saveOptions.validate` or `transform`, or the project keeps its definitions in code.
 
 1. A new file next to the existing definitions, such as `entities/<singular-name>.ts` (in the AdminX repository, `playground/entities/<singular-name>-entity.ts`), that exports the entity, named like the existing ones:
 
@@ -60,11 +87,11 @@ When the request is ambiguous, for example about which values a status takes, ch
 
 ## 3. Check it
 
-1. Validate the definitions without a database: `npx adminx check` in the project's folder (in the AdminX repository, `pnpm --filter @adminx/playground check-entities`). In the AdminX repository, also run `pnpm --filter @adminx/playground lint:fix`, then `pnpm check`. Fix anything that fails.
+1. Validate the definitions without a database: `npx adminx check` in the project's folder (in the AdminX repository, `pnpm --filter @adminx/playground check-entities`). In the AdminX repository, also run `pnpm --filter @adminx/playground lint:fix`, then `pnpm check`. It lists every mistake, with its place and what to write instead. Fix them all.
 2. Make sure AdminX is running on the new code:
    - `curl -sf localhost:8080/health-check` succeeds when it's up. `adminx dev` (and `pnpm dev` in the AdminX repository) restarts on save, so a running dev server has already restarted.
    - Otherwise start it with `npx adminx dev` (in the AdminX repository, `pnpm dev:api`, after `pnpm db:up` if Postgres isn't running). If the project mounts AdminX in its own server, start that the way the project does, and use its port and mount path below.
-   - Its log should list the new table in `Database tables ready: …`. If it warns that the table lacks columns, the table existed before: tell the user, and drop it only with their agreement.
+   - Its log should list the new table in `Database tables ready: …`. If it warns that the table doesn't match its definition, the table existed before. Run `npx adminx migrate --dry-run` (in the AdminX repository, `pnpm db:migrate --dry-run`), show the user what it would change, and run it with `--yes` instead only once they agree.
 3. Exercise the API:
    - `curl -s localhost:8080/api/<table>` returns `"success":true`.
    - `POST` a realistic record and expect 201. `POST` one with a missing required field and expect 400 naming the field.

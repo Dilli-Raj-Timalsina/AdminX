@@ -1,0 +1,385 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Dilli-Raj-Timalsina/AdminX/main/packages/adminx/entity.schema.json",
+  "title": "AdminX entity",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "Where the editor finds this schema. AdminX ignores it.",
+      "type": "string"
+    },
+    "key": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "description": "The entity's name, in the plural, such as \"tasks\" or \"blogPosts\". The table is named after it, in snake_case, and so are the API path and the MCP tools."
+    },
+    "dbConfig": {
+      "description": "How the entity is stored.",
+      "type": "object",
+      "properties": {
+        "tableName": {
+          "description": "The table's name. Default: the key in snake_case.",
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "timestamps": {
+          "description": "Add created_at and updated_at columns, which the database fills in. Default: false.",
+          "type": "boolean"
+        },
+        "indexes": {
+          "description": "Indexes that cover several fields. For one field, set indexed or unique in its own dbConfig.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fields": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "The keys of the fields it covers, in order."
+              },
+              "unique": {
+                "description": "Whether no two rows can have the same values in these fields together. Default: false.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "fields"
+            ],
+            "additionalProperties": false,
+            "description": "An index, such as { \"fields\": [\"sku\", \"warehouse\"], \"unique\": true }."
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "display": {
+      "description": "How people and AI agents see the entity.",
+      "type": "object",
+      "properties": {
+        "singularName": {
+          "description": "One record's name, such as \"Task\". Default: from the key.",
+          "type": "string",
+          "minLength": 1
+        },
+        "pluralName": {
+          "description": "Several records' name, such as \"Tasks\". Default: from the key.",
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "description": "What the entity is for. The API docs and AI agents get it too.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 63,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "description": "The field's name, such as \"title\" or \"dueOn\". The column is named after it, in snake_case. The key \"id\" is the primary key, which AdminX adds as a uuid when no field has it."
+          },
+          "dbConfig": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "boolean",
+                  "char",
+                  "varchar",
+                  "text",
+                  "smallint",
+                  "integer",
+                  "float",
+                  "date",
+                  "timestamp",
+                  "timestamptz",
+                  "jsonb",
+                  "uuid"
+                ],
+                "description": "The column's type: varchar for short text (up to 255 characters) and for one of a list of options, text for long text, integer or smallint for whole numbers, float for decimals and money, boolean for yes or no, date, timestamptz for a date and time, jsonb for JSON and for any number of a list of options, uuid for another record's id."
+              },
+              "columnName": {
+                "description": "The column's name. Default: the key in snake_case.",
+                "type": "string",
+                "maxLength": 63,
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+              },
+              "nullable": {
+                "description": "Whether the column can be empty. Other columns must be given on create. Default: false.",
+                "type": "boolean"
+              },
+              "unique": {
+                "description": "Whether no two rows can have the same value. Default: false.",
+                "type": "boolean"
+              },
+              "indexed": {
+                "description": "Add an index, for a column that lists are often filtered by.",
+                "type": "boolean"
+              },
+              "autoTimestamp": {
+                "description": "The database fills this date or time column in, when the row is created or on every update. The entity's dbConfig.timestamps adds one of each.",
+                "type": "string",
+                "enum": [
+                  "create",
+                  "update"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false,
+            "description": "How the field is stored, such as { \"type\": \"varchar\" }."
+          },
+          "inputOptions": {
+            "description": "How the admin panel shows the field.",
+            "type": "object",
+            "properties": {
+              "type": {
+                "description": "The admin panel's input. Default: the one that suits the column type, or a select with options.",
+                "type": "string",
+                "enum": [
+                  "checkbox",
+                  "text",
+                  "select",
+                  "textarea",
+                  "number",
+                  "date",
+                  "json",
+                  "multi-select",
+                  "uuid"
+                ]
+              },
+              "label": {
+                "description": "Default: the key in words.",
+                "type": "string",
+                "minLength": 1
+              },
+              "placeholder": {
+                "description": "Shown in the empty input.",
+                "type": "string"
+              },
+              "helpText": {
+                "description": "Shown under the input, in the API docs and to AI agents.",
+                "type": "string"
+              },
+              "required": {
+                "description": "Refuse empty text, or a multi-select with nothing chosen.",
+                "type": "boolean"
+              },
+              "readOnly": {
+                "description": "Show the field in the admin panel without letting it be changed there.",
+                "type": "boolean"
+              },
+              "hidden": {
+                "description": "Leave the field out of the admin panel's forms. Its tables and the API still show it.",
+                "type": "boolean"
+              },
+              "selectOptions": {
+                "description": "The choices, such as [{ \"label\": \"To do\", \"value\": \"todo\" }]. A varchar column takes one of them, and a jsonb column any number.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "What people see."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "What is stored."
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "description": "A choice, such as { \"label\": \"To do\", \"value\": \"todo\" }."
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "saveOptions": {
+            "description": "Rules that every create and update must follow, from the API, the MCP tools and the admin panel.",
+            "type": "object",
+            "properties": {
+              "trim": {
+                "description": "Remove spaces at the start and end of text, before the other rules see it.",
+                "type": "boolean"
+              },
+              "min": {
+                "description": "The lowest value a number column takes.",
+                "type": "number"
+              },
+              "max": {
+                "description": "The highest value a number column takes.",
+                "type": "number"
+              },
+              "minLength": {
+                "description": "The fewest characters a text column takes.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "maxLength": {
+                "description": "The most characters a text column takes.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "pattern": {
+                "description": "A regular expression that a text column's values must match, such as \"^[A-Z]{3}-[0-9]+$\". It matches anywhere in the value unless it starts with ^ and ends with $.",
+                "type": "string",
+                "minLength": 1
+              },
+              "patternMessage": {
+                "description": "What to tell someone whose value doesn't match the pattern, such as \"Use a code like ABC-123\".",
+                "type": "string",
+                "minLength": 1
+              },
+              "format": {
+                "description": "What a text column's values must be: an email address, or an http or https URL.",
+                "type": "string",
+                "enum": [
+                  "email",
+                  "url"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "key",
+          "dbConfig"
+        ],
+        "additionalProperties": false,
+        "description": "A field, such as { \"key\": \"title\", \"dbConfig\": { \"type\": \"varchar\" } }."
+      },
+      "description": "The columns of the table, such as [{ \"key\": \"title\", \"dbConfig\": { \"type\": \"varchar\" } }]. AdminX adds the id."
+    },
+    "relations": {
+      "description": "Not implemented yet: AdminX lists relations in the entity viewer and creates nothing for them. Store another record's id in a uuid field instead.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "many-to-one",
+              "one-to-one",
+              "many-to-many",
+              "one-to-many"
+            ]
+          },
+          "targetEntityKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetFieldKey": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "targetEntityKey",
+          "targetFieldKey"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "key",
+    "fields"
+  ],
+  "additionalProperties": false,
+  "description": "An AdminX entity: a Postgres table, with a REST API, API docs, MCP tools and admin pages for it. One JSON file holds one entity.",
+  "examples": [
+    {
+      "key": "tasks",
+      "dbConfig": {
+        "timestamps": true
+      },
+      "display": {
+        "description": "Work to do"
+      },
+      "fields": [
+        {
+          "key": "title",
+          "dbConfig": {
+            "type": "varchar"
+          },
+          "inputOptions": {
+            "required": true,
+            "placeholder": "Write the release notes"
+          },
+          "saveOptions": {
+            "trim": true,
+            "maxLength": 120
+          }
+        },
+        {
+          "key": "status",
+          "dbConfig": {
+            "type": "varchar",
+            "indexed": true
+          },
+          "inputOptions": {
+            "selectOptions": [
+              {
+                "label": "To do",
+                "value": "todo"
+              },
+              {
+                "label": "Done",
+                "value": "done"
+              }
+            ]
+          }
+        },
+        {
+          "key": "priority",
+          "dbConfig": {
+            "type": "smallint"
+          },
+          "saveOptions": {
+            "min": 1,
+            "max": 5
+          }
+        },
+        {
+          "key": "dueOn",
+          "dbConfig": {
+            "type": "date",
+            "nullable": true
+          }
+        }
+      ]
+    }
+  ]
+}

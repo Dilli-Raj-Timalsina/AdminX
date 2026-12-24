@@ -3,6 +3,8 @@
 An entity describes one table: its columns, how each column is validated, and how it appears in the admin panel. AdminX generates the table, the API and the admin pages from it.
 
 - [Defining an entity](#defining-an-entity)
+- [In a JSON file](#in-a-json-file)
+- [Checks](#checks)
 - [Defaults](#defaults)
 - [Entity options](#entity-options)
 - [Field options](#field-options)
@@ -42,6 +44,64 @@ export default defineConfig({ entities: [products] });
 ```
 
 `adminx dev` restarts when you save either file. AdminX creates the table at startup, serves `/api/<tableName>`, and the admin panel lists the entity in its sidebar.
+
+## In a JSON file
+
+A definition can also be a JSON file, which is easier for tools and AI agents to write and check, and needs no import. It's the same object as in `defineEntity`, with the same options and [defaults](#defaults):
+
+```json
+{
+  "$schema": "../node_modules/adminxjs/entity.schema.json",
+  "key": "customers",
+  "dbConfig": { "timestamps": true },
+  "fields": [
+    { "key": "name", "dbConfig": { "type": "varchar" }, "inputOptions": { "required": true } },
+    { "key": "email", "dbConfig": { "type": "varchar", "unique": true }, "saveOptions": { "format": "email" } }
+  ]
+}
+```
+
+List the file's folder in `entities`, once, and AdminX serves every `.json` file directly in it, one entity per file:
+
+```ts
+export default defineConfig({ entities: [products, "./entities"] });
+```
+
+- **Mix them freely.** Definitions from code, folders and single files, such as `"./entities/customers.json"`, can stand in the same list. A folder only adds its JSON files: import the definitions in its `.ts` files as before.
+- **Only functions need TypeScript.** `saveOptions.validate` and `saveOptions.transform` can't be written in JSON. The [rules](#rules), such as `min`, `pattern` and `format`, can, and cover most checks.
+- **`$schema` is optional.** It points your editor at the format's [JSON Schema](https://json-schema.org), for completion and errors as you type. The package includes it as `adminxjs/entity.schema.json`, so your own tools can use it too.
+- **Paths** are relative to the config file for the CLI. An app that calls `adminx()` itself reads them relative to its working directory; use an absolute path if that varies.
+- **Deploy the files too.** AdminX reads them when it starts, so a build that ships only compiled code has to include them. If your app is bundled, import them instead:
+
+  ```ts
+  import { type EntityDefinition, defineConfig } from "adminxjs";
+  import customers from "./entities/customers.json" with { type: "json" };
+
+  export default defineConfig({ entities: [customers as EntityDefinition] });
+  ```
+
+## Checks
+
+AdminX checks every definition before it starts, and refuses to start if one has mistakes. `adminx check` runs the same checks without a database. Both list every problem at once, with its place and how to fix it:
+
+```text
+4 problems in the entity definitions:
+- entities/tasks.json, field "title", name: unknown property. Did you mean "key"?
+- entities/tasks.json, field "title", required: unknown property. Use inputOptions.required instead.
+- entities/tasks.json, field "title", dbConfig.type: "string" isn't a column type. Did you mean varchar?
+- entities/tasks.json, field "effort", saveOptions.minLength: works on text columns, and this is an integer column. To limit a number, use min.
+```
+
+They refuse:
+
+- properties AdminX doesn't know, and values of the wrong type
+- table and column names that aren't plain identifiers: letters, digits and underscores, not starting with a digit, and at most 63 characters
+- two entities with the same key or table, and two fields with the same key or column
+- an input that can't fill its column, such as a `checkbox` for a `varchar`, and options that are missing, repeated or unused
+- [rules](#rules) that don't suit the column type or contradict each other, and patterns that aren't valid regular expressions
+- indexes on fields the entity doesn't have
+
+To run the checks in your own tools, call `findEntityProblems(definitions)` from `adminxjs`, or from `adminxjs/entities` in a browser. It takes a list of definitions, or any other JSON, and returns one `{ message, where, entity, path }` per problem, or an empty list for definitions AdminX accepts. `defineEntity` and `adminx()` throw an `EntityDefinitionError` with the same list in `problems`.
 
 ## Defaults
 
@@ -87,8 +147,6 @@ interface IEntity {
 | `fields` | The columns. See [Field options](#field-options). |
 | `relations` | Declared links to other entities. Not created yet; see [Relations](#relations). |
 
-Table and column names must be plain identifiers: letters, digits and underscores, not starting with a digit, and at most 63 characters. AdminX refuses to start, and `adminx check` fails, with a message naming the problem, if a name is invalid, two entities share a table name, two fields share a column name, or an entity has no `id` field. To run the same checks in your own tools, `findEntityProblems(entities)` from `adminxjs/entities` returns every problem with the entity, field and property it's about, and an empty list for entities AdminX accepts. Pass it resolved entities, from `defineEntity` or `resolveEntity`.
-
 ## Field options
 
 | Option | Description |
@@ -108,11 +166,15 @@ Table and column names must be plain identifiers: letters, digits and underscore
 | `inputOptions.hidden` | Left out of admin forms. |
 | `inputOptions.selectOptions` | `{ label, value }` choices for a `select` or `multi-select` input. The API accepts only these values, and admin tables show their labels. |
 | `saveOptions.trim` | Trims string input before it's validated. |
-| `saveOptions.validate` | `(value) => ({ error: "message" })` or `undefined`. A returned error rejects the request with 400. It runs on the server, for REST and MCP requests alike, and the admin panel shows its message on the input. |
+| `saveOptions.min`, `saveOptions.max` | The lowest and highest value of a number column. See [Rules](#rules). |
+| `saveOptions.minLength`, `saveOptions.maxLength` | The fewest and most characters of a text column. |
+| `saveOptions.pattern`, `saveOptions.patternMessage` | A regular expression that a text column's values must match, and what to say when one doesn't. |
+| `saveOptions.format` | What a text column's values must be: `"email"` or `"url"`. |
+| `saveOptions.validate` | `(value) => ({ error: "message" })` or `undefined`, for any other check. A returned error rejects the request with 400. It runs on the server, for REST and MCP requests alike, and the admin panel shows its message on the input. |
 | `saveOptions.transform` | `(value) => newValue`. Runs on the server after validation, before the value is saved. |
 | `displayOptions.format` | Deprecated: the admin panel runs in the browser and no longer receives functions, so it has no effect. Admin tables show dates, numbers, booleans and select labels in a readable form on their own. |
 
-The admin panel's create form and edit dialog show an input for each field, chosen by `inputOptions.type`, and check each value against the column type, `required` and `nullable` before sending it. An empty input becomes `null` in a nullable column. The edit dialog shows read-only fields too, and sends only the fields that changed. When the API rejects a value, such as a duplicate, its message appears on that input.
+The admin panel's create form and edit dialog show an input for each field, chosen by `inputOptions.type`, and check each value against the column type, `required`, `nullable` and the [rules](#rules) before sending it. An empty input becomes `null` in a nullable column. The edit dialog shows read-only fields too, and sends only the fields that changed. When the API rejects a value, such as a duplicate, its message appears on that input.
 
 ## Column types
 
@@ -160,7 +222,7 @@ A `multi-select` input stores any number of `selectOptions` values, as a JSON ar
 },
 ```
 
-The API accepts an array of the listed values, such as `["ebook", "hardcover"]`, keeps each value once, and returns the array. An empty array is allowed unless the field has `inputOptions.required`. The admin panel shows a checkbox per option. AdminX refuses to start if a `multi-select` field's column isn't `jsonb` or it has no `selectOptions`.
+The API accepts an array of the listed values, such as `["ebook", "hardcover"]`, keeps each value once, and returns the array. An empty array is allowed unless the field has `inputOptions.required`. The admin panel shows a checkbox per option.
 
 ## Primary keys
 
@@ -200,13 +262,7 @@ The option adds two fields with `dbConfig.autoTimestamp`, which you can also put
 
 `"create"` fills the column when the row is inserted, and `"update"` also refreshes it on every update. The column must be a `date`, `timestamp` or `timestamptz`.
 
-Turning timestamps on for a table that already exists doesn't add the columns (see [Changing an entity](#changing-an-entity)), and updates fail until they exist. To add them:
-
-```sql
-ALTER TABLE products
-  ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
-```
+After you turn timestamps on for a table that already exists, run [`adminx migrate`](migrations.md) to add the columns: updates fail until they exist. The rows that are there get the current time in both.
 
 ## Validation rules
 
@@ -216,7 +272,7 @@ The API checks every request against schemas generated from the entity before an
 - **Update (`PATCH`):** any subset of columns, but at least one. The primary key can't be included.
 - **`required: true`** also rejects empty strings. Non-string columns are already required unless they're nullable.
 - **`nullable: true`** lets the property be omitted or `null`.
-- **`saveOptions`** apply in this order: `trim`, then the type checks and `required`, then `validate`, then `transform`.
+- **`saveOptions`** apply in this order: `trim`, then the type checks and `required`, then the [rules](#rules), then `validate` if the rules pass, then `transform`.
 
 A request that fails validation gets a 400 listing every problem:
 
@@ -224,7 +280,47 @@ A request that fails validation gets a 400 listing every problem:
 Invalid input: role: Invalid enum value. Expected 'admin' | 'user' | 'guest', received 'owner'; email: Required
 ```
 
-The admin panel's forms check types and required values before sending them, and show the API's messages, such as those from `saveOptions.validate`, on the inputs they concern.
+The admin panel's forms check types, required values and rules before sending them, and show the API's messages, such as those from `saveOptions.validate`, on the inputs they concern.
+
+### Rules
+
+The rules in `saveOptions` are data, not code, so they work in TypeScript and in JSON files. The REST API, the MCP tools and the admin panel's forms all apply them, with the same messages. The API docs, the MCP tool schemas and `/llms.txt` describe them, so clients know them before they send anything.
+
+| Rule | Columns | Example | Message |
+| --- | --- | --- | --- |
+| `min` | `smallint`, `integer`, `float` | `min: 0` | Price must be at least 0 |
+| `max` | `smallint`, `integer`, `float` | `max: 5` | Rating must be at most 5 |
+| `minLength` | `char`, `varchar`, `text` | `minLength: 8` | Code must be at least 8 characters long |
+| `maxLength` | `char`, `varchar`, `text` | `maxLength: 280` | Summary must be at most 280 characters long |
+| `format` | `char`, `varchar`, `text` | `format: "email"` | Email must be an email address, such as ada@example.com |
+| | | `format: "url"` | Website must be a web address, such as https://example.com |
+| `pattern` | `char`, `varchar`, `text` | `pattern: "^[A-Z]{3}-\\d+$"` | Code must match the pattern ^[A-Z]{3}-\d+$ |
+
+```ts
+{
+  key: "sku",
+  dbConfig: { type: "varchar", unique: true },
+  saveOptions: { trim: true, pattern: "^[A-Z]{3}-\\d+$", patternMessage: "Use a code like ABC-123" },
+},
+```
+
+- **`min` and `max`** include the number itself. **Lengths** count characters as Postgres does, so an emoji is one.
+- **`pattern`** is a regular expression as text, so its backslashes are doubled, in TypeScript and JSON alike. It matches anywhere in the value unless it starts with `^` and ends with `$`. `patternMessage` replaces the message. Avoid a repeat inside a repeat, such as `(a+)+`: some values take such a pattern minutes to check.
+- **`format: "url"`** takes only `http` and `https` addresses, so a saved link can't run a script.
+- **Empty text** breaks `format`, `minLength` and most patterns. To make such a field optional, set `nullable: true` and send `null`, as the admin panel does for an empty input.
+- **Existing rows** aren't checked. A rule applies when a value is created or updated, not to filters.
+
+For anything else, such as a check that depends on today's date, use a function in TypeScript:
+
+```ts
+{
+  key: "dueOn",
+  dbConfig: { type: "date" },
+  saveOptions: {
+    validate: (value) => (Date.parse(value) < Date.now() ? { error: "Pick a date in the future" } : undefined),
+  },
+},
+```
 
 ## Indexes
 
@@ -258,14 +354,13 @@ The types are `many-to-one`, `one-to-one`, `one-to-many` and `many-to-many`.
 
 ## Changing an entity
 
-Tables are created with `CREATE TABLE IF NOT EXISTS` and never altered, so changing a definition doesn't change a table that already exists. When a definition has columns its table lacks, AdminX logs a warning at startup naming them.
+AdminX creates the table of a new entity when it starts, but it doesn't change the columns of a table that exists. When one no longer matches its definition, AdminX logs what's different, and requests that use a missing column fail. `adminx migrate` changes the table, and keeps the rows and their values:
 
-Until migrations exist ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)), either:
+```sh
+npx adminx migrate
+```
 
-- alter the table yourself, for example `ALTER TABLE products ADD COLUMN price DOUBLE PRECISION NOT NULL DEFAULT 0;`, or
-- in development, drop the table and restart AdminX.
-
-`adminx generate sql` prints the `CREATE TABLE` statement AdminX expects, to compare with the table you have.
+It shows the SQL and asks before it runs it. [Migrations](migrations.md) says what each change in a definition does to the table, how to rename a column without losing its values, and how to migrate in a deployment.
 
 ## Full example
 
@@ -299,9 +394,7 @@ export const products = defineEntity({
     {
       key: "price",
       dbConfig: { type: "float" },
-      saveOptions: {
-        validate: (value) => (value < 0 ? { error: "Price can't be negative" } : undefined),
-      },
+      saveOptions: { min: 0 },
     },
     {
       key: "description",
@@ -332,4 +425,4 @@ CREATE INDEX IF NOT EXISTS "idx_products_category" ON "products" ("category");
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_products_category_name" ON "products" ("category", "name");
 ```
 
-A `POST /api/products` with `{ "name": "  Desk ", "category": "furniture", "price": 120, "in_stock": true }` stores the name as `Desk`. A negative price is rejected with `Invalid input: price: Price can't be negative`.
+A `POST /api/products` with `{ "name": "  Desk ", "category": "furniture", "price": 120, "in_stock": true }` stores the name as `Desk`. A negative price is rejected with `Invalid input: price: Price must be at least 0`.

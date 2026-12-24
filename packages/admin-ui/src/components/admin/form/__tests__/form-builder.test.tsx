@@ -67,6 +67,29 @@ describe("FormBuilder", () => {
     expect(screen.getByRole("combobox", { name: "Status" })).toBeInTheDocument();
   });
 
+  it("passes a field's rules on to its input", async () => {
+    const rated = defineEntity({
+      key: "ratings",
+      fields: [
+        { key: "stars", dbConfig: { type: "smallint" }, saveOptions: { min: 1, max: 5 } },
+        { key: "email", dbConfig: { type: "varchar" }, saveOptions: { format: "email" } },
+      ],
+    });
+    const onSubmit = vi.fn();
+    render(<FormBuilder entity={rated} onSubmit={onSubmit} />);
+    const [stars, email] = [screen.getByLabelText("Stars"), screen.getByLabelText("Email")];
+    expect(stars).toHaveAttribute("min", "1");
+    expect(stars).toHaveAttribute("max", "5");
+    expect(email).toHaveAttribute("inputmode", "email");
+
+    await userEvent.type(stars, "6");
+    await userEvent.type(email, "ada");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Stars must be at most 5")).toBeInTheDocument();
+    expect(screen.getByText("Email must be an email address, such as ada@example.com")).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("leaves out read-only fields when creating, and shows them disabled when editing", () => {
     const { unmount } = render(<FormBuilder entity={entity} onSubmit={vi.fn()} />);
     expect(screen.queryByLabelText("Serial")).not.toBeInTheDocument();

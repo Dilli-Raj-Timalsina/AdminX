@@ -126,6 +126,22 @@ export const EveryTypeEntity = defineEntity({
   ],
 });
 
+/** An entity with every rule that a definition can hold as data. */
+export const SignupEntity = defineEntity({
+  key: "signups",
+  fields: [
+    { key: "name", dbConfig: { type: "varchar" }, saveOptions: { trim: true, minLength: 2, maxLength: 40 } },
+    { key: "email", dbConfig: { type: "varchar" }, saveOptions: { format: "email" } },
+    { key: "website", dbConfig: { type: "text", nullable: true }, saveOptions: { format: "url" } },
+    { key: "seats", dbConfig: { type: "smallint" }, saveOptions: { min: 2, max: 8 } },
+    {
+      key: "code",
+      dbConfig: { type: "varchar", nullable: true },
+      saveOptions: { pattern: "^(AB|CD)-\\d+$", patternMessage: "Use a code like AB-12" },
+    },
+  ],
+});
+
 /** An entity whose primary key is text that clients choose, so ids from requests reach queries as values. */
 export const CodeEntity = defineEntity({
   key: "codes",

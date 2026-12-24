@@ -1,4 +1,11 @@
-import type { IDbColumnType, IEntity, IEntityField } from "adminxjs/entities";
+import {
+  type IDbColumnType,
+  type IEntity,
+  type IEntityField,
+  INTEGER_RANGES,
+  MAX_LENGTHS,
+  brokenRules,
+} from "adminxjs/entities";
 import { z } from "zod";
 
 export type EntityField = IEntityField<IDbColumnType>;
@@ -16,15 +23,6 @@ export const isEditable = (field: EntityField) => !field.inputOptions.hidden && 
 /** Whether a date input also takes a time: for timestamp and timestamptz columns. */
 export const takesTime = (field: EntityField) =>
   field.dbConfig.type === "timestamp" || field.dbConfig.type === "timestamptz";
-
-/** The range of whole-number columns, the same limits the API checks. */
-export const INTEGER_RANGES: Partial<Record<IDbColumnType, readonly [number, number]>> = {
-  smallint: [-32_768, 32_767],
-  integer: [-2_147_483_648, 2_147_483_647],
-};
-
-/** The most characters a string column holds. */
-export const MAX_LENGTHS: Partial<Record<IDbColumnType, number>> = { char: 1, varchar: 255 };
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -159,6 +157,13 @@ const valueSchema = (field: EntityField): z.ZodType => {
   }
 };
 
+/** The field's own rules, such as `saveOptions.min`, on the value the API would get. The API checks them the same way. */
+const withRules = (field: EntityField, schema: z.ZodType) =>
+  schema.transform((value, ctx) => {
+    const [broken] = brokenRules(field, value);
+    return broken ? fail(ctx, broken) : value;
+  });
+
 /**
  * The form's schema: it checks what the inputs hold and turns it into the values the API takes. Read-only fields
  * are left out, so they're never sent.
@@ -166,6 +171,8 @@ const valueSchema = (field: EntityField): z.ZodType => {
 export const buildFormSchema = (entity: IEntity) =>
   z.object(
     Object.fromEntries(
-      entity.fields.filter(isEditable).map((field) => [field.dbConfig.columnName, valueSchema(field)]),
+      entity.fields
+        .filter(isEditable)
+        .map((field) => [field.dbConfig.columnName, withRules(field, valueSchema(field))]),
     ),
   );

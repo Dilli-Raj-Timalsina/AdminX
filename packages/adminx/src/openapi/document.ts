@@ -1,8 +1,7 @@
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from "@asteasolutions/zod-to-openapi";
 
-import { type EntityDefinition, type IEntity, resolveEntity } from "@/entities";
-import { assertValidEntities } from "@/entities/utils";
 import { registerHealthPath } from "@/http/health";
+import { type EntitySource, loadEntities } from "@/load-entities";
 import { registerCrudPaths } from "./paths";
 
 /** An OpenAPI 3.0 document, as JSON. */
@@ -29,17 +28,11 @@ export type OpenApiOptions = {
  * The OpenAPI document of the endpoints AdminX serves for these entities: what Swagger UI shows, and what client
  * generators read. It doesn't need a database.
  */
-export function generateOpenApiDocument(
-  entities: Array<EntityDefinition | IEntity>,
-  options: OpenApiOptions = {},
-): OpenApiDocument {
-  const resolved = entities.map(resolveEntity);
-  assertValidEntities(resolved);
-
+export function generateOpenApiDocument(entities: EntitySource[], options: OpenApiOptions = {}): OpenApiDocument {
   const { apiPath = "/api", healthPath = "/health-check" } = options;
   const registry = new OpenAPIRegistry();
   if (healthPath !== false) registerHealthPath(registry, healthPath);
-  for (const entity of resolved) registerCrudPaths(registry, entity, apiPath);
+  for (const entity of loadEntities(entities)) registerCrudPaths(registry, entity, apiPath);
 
   const document = new OpenApiGeneratorV3(registry.definitions).generateDocument({
     openapi: "3.0.0",

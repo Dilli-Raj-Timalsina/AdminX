@@ -12,17 +12,32 @@ export const databaseUrl = process.env.DATABASE_URL ?? "postgres://adminx:adminx
 
 const quote = (name: string) => `"${name}"`;
 
-/**
- * A fresh Postgres schema for one test file, with AdminX mounted on a pool whose search_path is that schema. Tables
- * land in the schema, so runs and files never see each other's data. `close` drops the schema.
- */
-export const startIntegrationApp = async (config: Pick<AdminxConfig, "entities"> & Partial<AdminxConfig>) => {
-  const schema = `it_${randomBytes(6).toString("hex")}`;
+type AppConfig = Pick<AdminxConfig, "entities"> & Partial<AdminxConfig>;
 
+/**
+ * A fresh Postgres schema, with a pool whose search_path is that schema. Tables land in the schema, so runs and files
+ * never see each other's data. `close` drops it. `settings` are more settings for the pool's connections, such as
+ * `-c TimeZone=UTC`.
+ */
+export const createSchema = async (settings = "") => {
+  const schema = `it_${randomBytes(6).toString("hex")}`;
   const admin = new Pool({ connectionString: databaseUrl, max: 1 });
   await admin.query(`CREATE SCHEMA ${quote(schema)}`);
+  const options = `-c search_path=${schema} ${settings}`;
+  const pool = new Pool({ connectionString: databaseUrl, options, max: 5 });
+  return {
+    schema,
+    pool,
+    close: async () => {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${quote(schema)} CASCADE`);
+      await admin.end();
+    },
+  };
+};
 
-  const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}`, max: 5 });
+/** AdminX in an Express app, on a pool that stays open when the app closes. */
+export const serve = async (pool: Pool, config: AppConfig) => {
   const handler = adminx({ database: pool, logger: false, ...config });
   await handler.ready();
 
@@ -43,8 +58,6 @@ export const startIntegrationApp = async (config: Pick<AdminxConfig, "entities">
   };
 
   return {
-    pool,
-    schema,
     handler,
     get: (path: string) => request("GET", path),
     post: (path: string, body: unknown) => request("POST", path, body),
@@ -53,9 +66,21 @@ export const startIntegrationApp = async (config: Pick<AdminxConfig, "entities">
     close: async () => {
       await new Promise((resolve) => server.close(resolve));
       await handler.close();
-      await pool.end();
-      await admin.query(`DROP SCHEMA ${quote(schema)} CASCADE`);
-      await admin.end();
+    },
+  };
+};
+
+/** AdminX on a fresh schema, for one test file. */
+export const startIntegrationApp = async (config: AppConfig) => {
+  const { pool, schema, close } = await createSchema();
+  const app = await serve(pool, config);
+  return {
+    ...app,
+    pool,
+    schema,
+    close: async () => {
+      await app.close();
+      await close();
     },
   };
 };

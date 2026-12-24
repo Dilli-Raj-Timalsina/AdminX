@@ -12,7 +12,9 @@ import { startServer } from "@/server";
 import { VERSION } from "@/version";
 import { dev } from "./dev";
 import { init } from "./init";
-import { loadConfig, loadEnv } from "./load";
+import { isDefinitionError, loadConfig, loadEnv } from "./load";
+import { mcp } from "./mcp";
+import { migrate } from "./migrate";
 import { CliError, bold, cyan, dim, green, red, runCommand } from "./output";
 
 const HELP = `${bold("adminx")} ${dim(VERSION)}: a REST API, API docs, an admin panel and MCP tools from your entity definitions
@@ -24,19 +26,26 @@ ${bold("Commands")}
   init                 Add adminx.config.ts and an example entity to this project
   dev                  Run the server, and restart it when files change
   start                Run the server
+  migrate              Change the database's tables to match the entity definitions, after you confirm
   generate openapi     Write the OpenAPI document ${dim("(default: openapi.json)")}
   generate docs        Write static API docs: Swagger UI, openapi.json and a Markdown reference ${dim("(default: api-docs/)")}
   generate sql         Print the SQL that creates the tables ${dim("(or write it with --out)")}
   check                Check the entity definitions and list what will be served
+  mcp                  Run an MCP server on stdio that lets an AI agent add and change entities
 
 ${bold("Options")}
   -c, --config <file>  The config file ${dim("(default: adminx.config.ts, .mts, .cts, .js, .mjs or .cjs)")}
   -p, --port <port>    Port to listen on ${dim("(dev, start; default: PORT or 8080)")}
   -H, --host <host>    Host to listen on ${dim("(dev, start; default: HOST or localhost)")}
-  -o, --out <path>     Where to write ${dim("(generate)")}
+  -o, --out <path>     Where to write ${dim("(generate; migrate writes its SQL there instead of running it)")}
       --env-file <file>  Load environment variables from this file ${dim("(default: .env, if there is one)")}
       --force          Replace existing files ${dim("(init)")}
       --js             Write JavaScript instead of TypeScript ${dim("(init)")}
+      --dry-run        Print the SQL instead of running it ${dim("(migrate)")}
+      --rename <table.old=new>     Rename a column, and keep its values ${dim("(migrate)")}
+      --fill <table.column=value>  Give the rows without a value this one ${dim("(migrate)")}
+      --drop <table.column>        Delete a column and its values ${dim("(migrate)")}
+      --yes            Don't ask you first ${dim("(migrate; mcp when it writes entities)")}
   -h, --help           Show this help
   -v, --version        Show the version
 
@@ -50,6 +59,11 @@ const options = {
   "env-file": { type: "string" },
   force: { type: "boolean" },
   js: { type: "boolean" },
+  "dry-run": { type: "boolean" },
+  rename: { type: "string", multiple: true },
+  fill: { type: "string", multiple: true },
+  drop: { type: "string", multiple: true },
+  yes: { type: "boolean" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
 } as const;
@@ -75,6 +89,11 @@ const writeOutput = (cwd: string, out: string, content: string) => {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
   return display(cwd, path);
+};
+
+/** Ends the process once everything it printed is out. A pool or a timer in the config would keep it running. */
+const exit = (code: number) => {
+  process.stdout.write("", () => process.exit(code));
 };
 
 const start = async (cwd: string, values: Values) => {
@@ -108,16 +127,16 @@ const start = async (cwd: string, values: Values) => {
 };
 
 const generate = async (cwd: string, what: string | undefined, values: Values) => {
-  const loaded = await loadConfig(cwd, values.config);
-  const { config } = loaded;
+  const { config } = await loadConfig(cwd, values.config);
   const resolved = resolveConfig(config);
+  const { entities } = resolved;
   const docsInfo = {
     title: resolved.docs.title,
     version: resolved.docs.version,
     description: resolved.docs.description,
   };
   const openapi = () =>
-    generateOpenApiDocument(config.entities, {
+    generateOpenApiDocument(entities, {
       apiPath: resolved.paths.api,
       healthPath: resolved.paths.health ?? false,
       ...docsInfo,
@@ -131,7 +150,7 @@ const generate = async (cwd: string, what: string | undefined, values: Values) =
       return;
     }
     case "sql": {
-      const sql = generateSql(config.entities);
+      const sql = generateSql(entities);
       if (!values.out || values.out === "-") return process.stdout.write(sql);
       console.log(`${green("Wrote")} ${writeOutput(cwd, values.out, sql)}`);
       return;
@@ -152,7 +171,7 @@ const generate = async (cwd: string, what: string | undefined, values: Values) =
             join(out, file === "LICENSE" ? "SWAGGER-UI-LICENSE" : file === "NOTICE" ? "SWAGGER-UI-NOTICE" : file),
           );
       }
-      const reference = generateReference(config.entities, {
+      const reference = generateReference(entities, {
         title: resolved.docs.title,
         description: resolved.docs.description,
         apiPath: resolved.paths.api,
@@ -196,6 +215,11 @@ const check = async (cwd: string, values: Values) => {
   ] as const) {
     console.log(`  ${label.padEnd(16)} ${path ?? dim("off")}`);
   }
+  const related = resolved.entities.filter((entity) => entity.relations.length > 0);
+  if (related.length) {
+    const names = related.map((entity) => entity.display.pluralName).join(", ");
+    console.log(dim(`\n  Relations aren't implemented yet, so AdminX ignores the ones of ${names}.`));
+  }
 };
 
 const main = async () => {
@@ -218,21 +242,42 @@ const main = async () => {
     }
     case "start":
       return start(cwd, values);
+    case "migrate": {
+      if (rest.length) {
+        throw new CliError(
+          `Nothing was changed. This migrates every table, and can't be limited to "${rest.join(" ")}".`,
+        );
+      }
+      const { config, rename, fill, drop, yes } = values;
+      const out = values.out ?? (values["dry-run"] ? "-" : undefined);
+      const write = (sql: string) => {
+        if (out !== "-") return writeOutput(cwd, out as string, sql);
+        process.stdout.write(sql);
+        return undefined;
+      };
+      return exit(await migrate(cwd, { config, rename, fill, drop, yes, ...(out && { write }) }));
+    }
     case "generate":
       return generate(cwd, rest[0], values);
     case "check":
       return check(cwd, values);
+    case "mcp":
+      return mcp(cwd, { config: values.config, approve: values.yes });
     default:
       throw new CliError(`Unknown command "${command}". Run \`${runCommand()} --help\` to see the commands.`);
   }
 };
 
 main().catch((error: unknown) => {
-  if (error instanceof CliError || (error as { code?: string })?.code?.startsWith("ERR_PARSE_ARGS")) {
+  if (
+    error instanceof CliError ||
+    isDefinitionError(error) ||
+    (error as { code?: string })?.code?.startsWith("ERR_PARSE_ARGS")
+  ) {
     console.error(red((error as Error).message));
   } else if (
     error instanceof Error &&
-    /Could not prepare the database tables|AdminX needs a Postgres database/.test(error.message)
+    /Could not (?:prepare|read) the database tables|AdminX needs a Postgres database/.test(error.message)
   ) {
     console.error(
       `${red(error.message)}\n${dim("Check that Postgres is running and that DATABASE_URL in .env points at it.")}`,

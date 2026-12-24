@@ -1,0 +1,27 @@
+{
+  "key": "orders",
+  "dbConfig": { "timestamps": true },
+  "display": { "description": "What they ordered, and where it is" },
+  "fields": [
+    {
+      "key": "number",
+      "dbConfig": { "type": "varchar", "unique": true },
+      "saveOptions": { "pattern": "^ORD-\\d{4}$", "patternMessage": "Use a number like ORD-1042" }
+    },
+    { "key": "customerId", "dbConfig": { "type": "uuid", "indexed": true } },
+    {
+      "key": "status",
+      "dbConfig": { "type": "varchar", "indexed": true },
+      "inputOptions": {
+        "selectOptions": [
+          { "label": "Paid", "value": "paid" },
+          { "label": "Shipped", "value": "shipped" },
+          { "label": "Delivered", "value": "delivered" },
+          { "label": "Refunded", "value": "refunded" }
+        ]
+      }
+    },
+    { "key": "total", "dbConfig": { "type": "float" }, "saveOptions": { "min": 0 } },
+    { "key": "placedOn", "dbConfig": { "type": "date" } }
+  ]
+}

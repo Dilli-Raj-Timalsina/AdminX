@@ -13,7 +13,8 @@ import { products } from "${entityImport}";
  * Every option: https://github.com/Dilli-Raj-Timalsina/AdminX/blob/main/docs/configuration.md
  */
 export default defineConfig({
-  entities: [products],
+  // "./entities" serves the JSON definitions in that folder. The ones in code, such as products, are imported.
+  entities: [products, "./entities"],
 
   // The Postgres database. Defaults to the DATABASE_URL environment variable.
   // database: process.env.DATABASE_URL,
@@ -48,7 +49,7 @@ export const products = defineEntity({
     {
       key: "price",
       dbConfig: { type: "float" },
-      saveOptions: { validate: (price) => (price < 0 ? { error: "Price can't be negative" } : undefined) },
+      saveOptions: { min: 0 },
     },
     {
       key: "category",

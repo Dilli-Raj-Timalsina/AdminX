@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { BookEntity, exampleEntities } from "@/__tests__/example-entities";
+import { SignupEntity } from "@/__tests__/fixtures";
 import { generateReference } from "../reference";
 
 describe("generateReference", () => {
@@ -25,6 +26,13 @@ describe("generateReference", () => {
     expect(books).toContain("`sum` and `avg` take number columns separated by commas: `price`, `pages`.");
     expect(books).toContain("such as `published_on:month`");
     expect(books).toContain("`{ groups: [{ group, count, sum, avg, min, max }], hasMore }`");
+  });
+
+  it("says each field's rules, and follows them in the examples", () => {
+    const signups = generateReference([SignupEntity]);
+    expect(signups).toContain("| `seats` | smallint | Yes | eq, ne, gt, gte, lt, lte, in | At least 2, at most 8 |");
+    expect(signups).toContain("| Matches `^(AB\\|CD)-\\d+$` (Use a code like AB-12) |");
+    expect(signups).toContain('"email":"ada@example.com","website":"https://example.com","seats":2');
   });
 
   it("names the MCP tools, or leaves them out when MCP is off", () => {

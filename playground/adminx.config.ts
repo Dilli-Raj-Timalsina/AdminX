@@ -10,7 +10,8 @@ import { UserEntity } from "./entities/user-entity";
  * DATABASE_URL in .env (copy .env.example).
  */
 export default defineConfig({
-  entities: [UserEntity, PostEntity, InsightEntity, BookEntity],
+  // "./entities" serves the JSON definitions in that folder, such as reviews.json.
+  entities: [UserEntity, PostEntity, InsightEntity, BookEntity, "./entities"],
   admin: { title: "AdminX Playground" },
   docs: { title: "AdminX Playground API" },
   server: {

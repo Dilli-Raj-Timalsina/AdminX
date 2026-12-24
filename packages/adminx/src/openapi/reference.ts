@@ -1,10 +1,10 @@
 import { AGGREGATE_LIMIT, MAX_GROUP_KEYS } from "@/core/aggregate-schema";
 import { LIST_PAGE_SIZE, LIST_PARAMS, describeField } from "@/core/crud-schema";
-import { type EntityDefinition, type IEntity, filterOperators, resolveEntity } from "@/entities";
+import { type IEntity, describeRules, fieldRules, filterOperators } from "@/entities";
+import { FORMATS } from "@/entities/rules";
 import {
   type EntityField,
   aggregateColumns,
-  assertValidEntities,
   dateColumns,
   getPrimaryKeyField,
   hasGeneratedPrimaryKey,
@@ -14,6 +14,8 @@ import {
   sortableColumns,
   withArticle,
 } from "@/entities/utils";
+import { type EntitySource, loadEntities } from "@/load-entities";
+import { tableCell } from "./markdown";
 
 export type ReferenceOptions = {
   /** Default: "AdminX API". */
@@ -26,16 +28,18 @@ export type ReferenceOptions = {
 };
 
 const code = (text: string) => `\`${text}\``;
-const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
 const anchor = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^a-z0-9 -]/g, "")
     .replace(/ /g, "-");
 
-/** A plausible value for a field, for request examples. */
+/** A plausible value for a field, for request examples. It follows the field's rules, except for a pattern. */
 const exampleValue = (field: EntityField): unknown => {
   const options = field.inputOptions.selectOptions;
+  const { min, max, minLength = 0, maxLength, format } = fieldRules(field) ?? {};
+  const inRange = (value: number) => Math.min(Math.max(value, min ?? value), max ?? Number.POSITIVE_INFINITY);
+  const text = `${field.inputOptions.label} example`;
   if (isMultiSelect(field) && options?.length) return [options[0].value];
   if (field.inputOptions.type === "select" && options?.length) return options[0].value;
   switch (field.dbConfig.type) {
@@ -43,9 +47,9 @@ const exampleValue = (field: EntityField): unknown => {
       return true;
     case "smallint":
     case "integer":
-      return 1;
+      return inRange(1);
     case "float":
-      return 9.99;
+      return inRange(9.99);
     case "date":
       return "2025-01-31";
     case "timestamp":
@@ -59,7 +63,7 @@ const exampleValue = (field: EntityField): unknown => {
     case "char":
       return "A";
     default:
-      return `${field.inputOptions.label} example`;
+      return format ? FORMATS[format].example : text.padEnd(minLength, ` ${text}`).slice(0, maxLength);
   }
 };
 
@@ -73,6 +77,8 @@ const fieldNotes = (entity: IEntity, field: EntityField): string => {
     const values = options.map((option) => code(option.value)).join(", ");
     notes.push(isMultiSelect(field) ? `A list of: ${values}` : `One of: ${values}`);
   }
+  const rules = describeRules(fieldRules(field), code).join(", ");
+  if (rules) notes.push(rules.charAt(0).toUpperCase() + rules.slice(1));
   const description = describeField(field);
   const label = field.inputOptions.label;
   if (description !== label) notes.push(description.slice(label.length + 2));
@@ -124,7 +130,7 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
     "| --- | --- | --- | --- | --- |",
     ...entity.fields.map(
       (field) =>
-        `| ${code(field.dbConfig.columnName)} | ${field.dbConfig.type}${field.dbConfig.nullable ? ", nullable" : ""} | ${requiredOnCreate(entity, field)} | ${filterOperators(field).join(", ")} | ${cell(fieldNotes(entity, field))} |`,
+        `| ${code(field.dbConfig.columnName)} | ${field.dbConfig.type}${field.dbConfig.nullable ? ", nullable" : ""} | ${requiredOnCreate(entity, field)} | ${filterOperators(field).join(", ")} | ${tableCell(fieldNotes(entity, field))} |`,
     ),
     "",
     "### Listing",
@@ -179,9 +185,8 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
  * A Markdown reference of the REST API AdminX serves for these entities: endpoints, fields, list parameters and
  * examples, for people and for AI agents.
  */
-export function generateReference(entities: Array<EntityDefinition | IEntity>, options: ReferenceOptions = {}): string {
-  const resolved = entities.map(resolveEntity);
-  assertValidEntities(resolved);
+export function generateReference(entities: EntitySource[], options: ReferenceOptions = {}): string {
+  const resolved = loadEntities(entities);
   const { title = "AdminX API", apiPath = "/api", mcpPath = "/mcp" } = options;
 
   return [

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { exampleEntities as entityList } from "@/__tests__/example-entities";
+import { SignupEntity } from "@/__tests__/fixtures";
 import { describeEntity } from "@/mcp/server";
 import { generateOpenApiDocument } from "../document";
 
@@ -23,6 +24,20 @@ describe("OpenAPI document", () => {
       schema: { type: "array", items: { type: "integer" }, maxItems: 100 },
     });
     expect(parameter("published_on[null]")).toMatchObject({ schema: { type: "string", enum: ["true", "false"] } });
+  });
+
+  it("states the rules in saveOptions, on what clients send", () => {
+    const signups = generateOpenApiDocument([SignupEntity]).paths["/api/signups"] as Record<string, any>;
+    const body = signups.post.requestBody.content["application/json"].schema;
+    expect(body.properties).toMatchObject({
+      name: { type: "string", minLength: 2, maxLength: 40 },
+      email: { type: "string", format: "email", maxLength: 255 },
+      website: { type: "string", format: "uri" },
+      seats: { type: "integer", minimum: 2, maximum: 8 },
+      code: { type: "string", pattern: "^(AB|CD)-\\d+$" },
+    });
+    // Older rows may not follow a new rule, so the responses don't promise it.
+    expect(JSON.stringify(signups.post.responses)).not.toContain('"minimum":2');
   });
 
   it("names a column's default operator after the column alone", () => {

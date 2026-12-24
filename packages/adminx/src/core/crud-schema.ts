@@ -2,10 +2,15 @@ import {
   type FilterOperator,
   type IDbColumnType,
   type IEntity,
+  INTEGER_RANGES,
+  MAX_LENGTHS,
   bareFilter,
+  brokenRules,
   defaultFilterOperator,
+  fieldRules,
   filterOperators,
 } from "@/entities";
+import { TEXT_TYPES } from "@/entities/columns";
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 
@@ -24,8 +29,6 @@ import {
 extendZodWithOpenApi(z);
 
 type Shape = Record<string, z.ZodType>;
-
-const STRING_TYPES = new Set(["char", "varchar", "text"]);
 
 const FORMAT_HINTS: Partial<Record<IDbColumnType, string>> = {
   date: "A date, such as 2025-01-31.",
@@ -82,11 +85,11 @@ const optionValues = (field: EntityField): [string, ...string[]] | undefined => 
 const valueSchema = (field: EntityField): z.ZodType => {
   const { type } = field.dbConfig;
   const values = optionValues(field);
-  if (field.inputOptions.type === "select" && values && STRING_TYPES.has(type)) {
+  if (field.inputOptions.type === "select" && values && TEXT_TYPES.has(type)) {
     return z.enum(values);
   }
   if (isMultiSelect(field) && values) {
-    // A JSON array of the chosen values, each once. assertValidEntities makes sure the column is jsonb.
+    // A JSON array of the chosen values, each once. findEntityProblems makes sure the column is jsonb.
     const chosen = z.array(z.enum(values));
     const required = field.inputOptions.required;
     return (required ? chosen.min(1, { message: "Choose at least one option" }) : chosen).transform((list) => [
@@ -94,17 +97,16 @@ const valueSchema = (field: EntityField): z.ZodType => {
     ]);
   }
 
+  const maxLength = MAX_LENGTHS[type];
+  const range = INTEGER_RANGES[type];
   switch (type) {
     case "char":
-      return z.string().max(1);
     case "varchar":
-      return z.string().max(255);
     case "text":
-      return z.string();
+      return maxLength === undefined ? z.string() : z.string().max(maxLength);
     case "smallint":
-      return z.number().int().min(-32_768).max(32_767);
     case "integer":
-      return z.number().int().min(-2_147_483_648).max(2_147_483_647);
+      return range ? z.number().int().min(range[0]).max(range[1]) : z.number().int();
     case "float":
       return z.number();
     case "boolean":
@@ -123,6 +125,19 @@ const valueSchema = (field: EntityField): z.ZodType => {
   }
 };
 
+/** The field's rules as JSON Schema keywords, so the API docs and the MCP tool schemas state them. */
+const ruleKeywords = (field: EntityField) => {
+  const { min, max, minLength, maxLength, pattern, format } = fieldRules(field) ?? {};
+  return {
+    ...(min !== undefined && { minimum: min }),
+    ...(max !== undefined && { maximum: max }),
+    ...(minLength !== undefined && { minLength }),
+    ...(maxLength !== undefined && { maxLength }),
+    ...(pattern !== undefined && { pattern }),
+    ...(format && { format: format === "url" ? "uri" : format }),
+  };
+};
+
 /** A column value in a create/update body, with the field's required/saveOptions rules applied. */
 const inputSchema = (field: EntityField): z.ZodType => {
   let schema = valueSchema(field);
@@ -136,8 +151,12 @@ const inputSchema = (field: EntityField): z.ZodType => {
   if (trim) {
     schema = z.preprocess((value) => (typeof value === "string" ? value.trim() : value), schema);
   }
-  if (validate) {
+  if (validate || fieldRules(field)) {
     schema = schema.superRefine((value, ctx) => {
+      const broken = brokenRules(field, value);
+      for (const message of broken) ctx.addIssue({ code: "custom", message });
+      // validate can rely on the rules, as it relies on the type.
+      if (broken.length || !validate) return;
       let error: string | undefined;
       try {
         error = validate(value)?.error;
@@ -158,7 +177,7 @@ const inputSchema = (field: EntityField): z.ZodType => {
   if (field.dbConfig.nullable) {
     schema = schema.nullable().optional();
   }
-  return schema.describe(describeField(field));
+  return schema.describe(describeField(field)).openapi(ruleKeywords(field));
 };
 
 const queryBooleanSchema = () => z.enum(["true", "false"]).transform((value) => value === "true");

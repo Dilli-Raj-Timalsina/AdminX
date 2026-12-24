@@ -1,8 +1,7 @@
-import type { IEntity } from "@/entities";
+import { type IEntity, findEntityProblems } from "@/entities";
 import { describe, expect, it } from "vitest";
 
-import { assertValidEntities } from "@/entities/utils";
-import { EveryTypeEntity, ProductEntity, validProduct } from "../../__tests__/fixtures";
+import { EveryTypeEntity, ProductEntity, SignupEntity, validProduct } from "../../__tests__/fixtures";
 import {
   describeField,
   generateCreateSchema,
@@ -89,6 +88,57 @@ describe("generateCreateSchema", () => {
   });
 });
 
+describe("rules in saveOptions", () => {
+  const schema = generateCreateSchema(SignupEntity);
+  const signup = { name: "Ada", email: "ada@example.com", seats: 2 };
+
+  it("accept values that follow them, after trimming", () => {
+    expect(schema.parse({ ...signup, name: " Al ", website: "https://example.com", code: "AB-1" })).toEqual({
+      ...signup,
+      name: "Al",
+      website: "https://example.com",
+      code: "AB-1",
+    });
+    expect(schema.safeParse({ ...signup, website: null, code: null }).success).toBe(true);
+  });
+
+  it("refuse the others, naming each field and what it needs", () => {
+    const bad = { name: " A ", email: "ada", website: "javascript:alert(1)", seats: 9, code: "abc" };
+    expect(issues(schema.safeParse(bad))).toEqual([
+      "name: Name must be at least 2 characters long",
+      "email: Email must be an email address, such as ada@example.com",
+      "website: Website must be a web address, such as https://example.com",
+      "seats: Seats must be at most 8",
+      "code: Use a code like AB-12",
+    ]);
+  });
+
+  it("run before saveOptions.validate, which gets only values that follow them", () => {
+    const seen: unknown[] = [];
+    const validate = (value: number) => {
+      seen.push(value);
+      return value === 7 ? { error: "Seven is taken" } : undefined;
+    };
+    const withValidate = generateCreateSchema({
+      ...SignupEntity,
+      fields: SignupEntity.fields.map((field) =>
+        field.key === "seats" ? { ...field, saveOptions: { ...field.saveOptions, validate } } : field,
+      ),
+    });
+    expect(issues(withValidate.safeParse({ ...signup, seats: 1 }))).toEqual(["seats: Seats must be at least 2"]);
+    expect(issues(withValidate.safeParse({ ...signup, seats: 7 }))).toEqual(["seats: Seven is taken"]);
+    expect(seen).toEqual([7]);
+  });
+
+  it("apply to updates, and not to filters, which may look for older values", () => {
+    expect(issues(generateUpdateSchema(SignupEntity).safeParse({ seats: 1 }))).toEqual([
+      "seats: Seats must be at least 2",
+    ]);
+    expect(generateFilterSchema(SignupEntity).safeParse({ seats: "1", email: "ada" }).success).toBe(true);
+    expect(generateWhereSchema(SignupEntity).safeParse({ seats: { lt: 1 }, code: "abc" }).success).toBe(true);
+  });
+});
+
 describe("multi-select fields", () => {
   const withFormats = (required?: boolean): IEntity => ({
     ...ProductEntity,
@@ -138,14 +188,14 @@ describe("multi-select fields", () => {
   it("is refused at boot without a jsonb column and options", () => {
     const [formats] = withFormats().fields.slice(-1);
     const broken = (field: typeof formats): IEntity => ({ ...ProductEntity, fields: [...ProductEntity.fields, field] });
-    const message = 'uses a multi-select input on "formats", which needs a jsonb column and selectOptions';
-    expect(() =>
-      assertValidEntities([broken({ ...formats, dbConfig: { columnName: "formats", type: "text" } })]),
-    ).toThrow(message);
-    expect(() =>
-      assertValidEntities([broken({ ...formats, inputOptions: { ...formats.inputOptions, selectOptions: [] } })]),
-    ).toThrow(message);
-    expect(() => assertValidEntities([withFormats()])).not.toThrow();
+    const problems = (field: typeof formats) => findEntityProblems([broken(field)]).map(({ message }) => message);
+    expect(problems({ ...formats, dbConfig: { columnName: "formats", type: "text" } })).toEqual([
+      "a multi-select input sends a list, and a text column takes text. Use textarea or select, or make the column jsonb.",
+    ]);
+    expect(problems({ ...formats, inputOptions: { ...formats.inputOptions, selectOptions: [] } })).toEqual([
+      'a multi-select needs options, such as [{ "label": "To do", "value": "todo" }]',
+    ]);
+    expect(problems(formats)).toEqual([]);
   });
 
   it("describes the value as a list of the options, not any JSON", () => {

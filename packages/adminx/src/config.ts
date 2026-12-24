@@ -1,7 +1,6 @@
 import type { DatabaseOption } from "@/core/database";
-import { type EntityDefinition, type IEntity, resolveEntity } from "@/entities";
-import { assertValidEntities } from "@/entities/utils";
 import { type ContentSecurityPolicySources, adminSecurityHeaders } from "@/http/security-headers";
+import { type EntitySource, loadEntities } from "@/load-entities";
 import { type Logger, toLogger } from "@/logger";
 
 /** Options for the standalone server that `adminx dev`, `adminx start` and `startServer()` run. */
@@ -31,8 +30,12 @@ export interface ServerOptions {
 }
 
 export interface AdminxConfig {
-  /** The entities to serve: from `defineEntity`, or plain objects in the same format. */
-  entities: Array<EntityDefinition | IEntity>;
+  /**
+   * The entities to serve: definitions from `defineEntity`, plain objects in the same format, or paths of JSON files
+   * and of folders of them, such as "./entities". The CLI reads paths relative to the config file. An app that calls
+   * `adminx()` itself reads them relative to its working directory.
+   */
+  entities: EntitySource[];
   /**
    * The Postgres database: a connection string, node-postgres pool options, or a pool your app already has.
    * Default: the DATABASE_URL environment variable.
@@ -147,8 +150,7 @@ export const resolveConfig = (config: AdminxConfig) => {
   if (!config || !Array.isArray(config.entities)) {
     throw new Error("AdminX: the config needs an `entities` array, such as { entities: [products] }");
   }
-  const entities: IEntity[] = config.entities.map(resolveEntity);
-  assertValidEntities(entities);
+  const entities = loadEntities(config.entities);
 
   const paths = {
     api: normalizePath("api", config.api?.path ?? "/api"),

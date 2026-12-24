@@ -48,7 +48,7 @@ describe("adminx() in an Express app", () => {
   });
 
   it("creates the tables before the first request, once", async () => {
-    query.mockResolvedValue({ rows: [{ column_name: "id" }] });
+    query.mockImplementation(emptyDatabase);
     const app = express();
     app.use(adminx(base));
     const url = await serve(app);
@@ -99,7 +99,7 @@ describe("adminx() in an Express app", () => {
     // The page needs its trailing slash, so its relative links resolve.
     const page = await fetch(`${url}/backoffice/api-docs`, { redirect: "manual" });
     expect(page.status).toBe(301);
-    expect(page.headers.get("location")).toBe("/backoffice/api-docs/");
+    expect(new URL(page.headers.get("location") ?? "", page.url).pathname).toBe("/backoffice/api-docs/");
     const html = await (await fetch(`${url}/backoffice/api-docs/`)).text();
     expect(html).toContain("<title>Shop API</title>");
     expect(html).not.toMatch(/<script>(?!<\/script>)/);
@@ -214,5 +214,42 @@ describe("the standalone server", () => {
     const url = await serve(app);
     const response = await fetch(`${url}/health-check`, { headers: { origin: "https://app.example" } });
     expect(response.headers.get("access-control-allow-origin")).toBe("https://app.example");
+  });
+
+  it("rate limits every route, MCP included, with the standard RateLimit headers only", async () => {
+    query.mockImplementation(emptyDatabase);
+    const server = { rateLimit: { windowMs: 60_000, limit: 2 } };
+    const { app } = createApp(resolveConfig({ ...base, syncTables: false, server }));
+    const url = await serve(app);
+
+    const first = await fetch(`${url}/api/users`);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("ratelimit-limit")).toBe("2");
+    expect(first.headers.get("ratelimit-remaining")).toBe("1");
+    expect(first.headers.get("ratelimit-policy")).toBe("2;w=60");
+    expect(first.headers.get("x-ratelimit-limit")).toBeNull();
+
+    await fetch(`${url}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+
+    const limited = await fetch(`${url}/health-check`);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+    expect(await limited.json()).toEqual({
+      success: false,
+      message: "Too many requests, please try again later.",
+      responseObject: null,
+      statusCode: 429,
+    });
+  });
+
+  it("doesn't rate limit with server.rateLimit: false, or when mounted in an app", async () => {
+    query.mockImplementation(emptyDatabase);
+    const { app } = createApp(resolveConfig({ ...base, syncTables: false, server: { rateLimit: false } }));
+    const mounted = express().use(adminx({ ...base, syncTables: false }));
+    for (const url of [await serve(app), await serve(mounted)]) {
+      const response = await fetch(`${url}/api/users`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("ratelimit-limit")).toBeNull();
+    }
   });
 });

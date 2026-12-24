@@ -10,25 +10,55 @@ This project uses [AdminX](https://github.com/Dilli-Raj-Timalsina/AdminX) {{admi
 | --- | --- |
 | `{{run}} db:up` | Start Postgres 17 on localhost:5433 (needs Docker). `.env` holds `DATABASE_URL`. |
 | `{{run}} dev` | Run AdminX on http://localhost:8080, restarting when a file changes |
-| `{{run}} check` | Check the entity definitions without a database, then type-check. Run it before you finish. |
-| `npx adminx generate sql` | Print the SQL for the tables AdminX expects |
+| `{{run}} check` | Check the entity definitions without a database, then type-check. It lists every mistake and how to fix it. Run it before you finish. |
+| `npx adminx migrate --dry-run` | Print the SQL that would change the tables to match the entities. It changes nothing. |
 | `{{run}} db:reset` | Delete the database's data and start fresh |
 
 ## Add an entity
 
-1. **Define it.** Create `entities/<name>.ts` exporting a `defineEntity(...)` from `adminxjs`. Copy the shape of `entities/products.ts`. `defineEntity` adds the `id` uuid primary key, the table name (the key in snake_case), the column names (`dueOn` becomes `due_on`), labels and input types. Set them yourself only when the default is wrong.
-2. **Register it.** Import it in `adminx.config.ts` with a `.js` extension, such as `import { customers } from "./entities/customers.js";`, and add it to `entities`.
+If you have the tools of the `adminx-builder` MCP server, use them in place of steps 1 and 2: `preview_entities` checks the definitions and shows what they would do, and `apply_preview` writes them once the person approves.
+
+1. **Define it.** Create `entities/<table>.json`:
+
+   ```json
+   {
+     "$schema": "../node_modules/adminxjs/entity.schema.json",
+     "key": "customers",
+     "dbConfig": { "timestamps": true },
+     "display": { "description": "People who buy from us" },
+     "fields": [
+       {
+         "key": "name",
+         "dbConfig": { "type": "varchar" },
+         "inputOptions": { "required": true },
+         "saveOptions": { "trim": true }
+       },
+       {
+         "key": "email",
+         "dbConfig": { "type": "varchar", "unique": true },
+         "saveOptions": { "trim": true, "format": "email" }
+       },
+       { "key": "bornOn", "dbConfig": { "type": "date", "nullable": true } }
+     ]
+   }
+   ```
+
+   AdminX adds the `id` uuid primary key, the table name (the key in snake_case), the column names (`bornOn` becomes `born_on`), labels and input types. Set them yourself only when the default is wrong. `adminx.config.ts` already lists the folder, as `"./entities"`, so there's nothing to register.
+2. **Check it.** Run `{{run}} check`, and fix every problem it lists.
 3. **Restart AdminX**, unless `{{run}} dev` is running: it restarts on save. It logs `Database tables ready: …` with the new table.
+
+**Use TypeScript instead** when a field needs a function (`saveOptions.validate` or `transform`). It's the same object: export `defineEntity({ … })` from `entities/<name>.ts`, as `entities/products.ts` does, import it in `adminx.config.ts` with a `.js` extension, such as `import { customers } from "./entities/customers.js";`, and add it to `entities`.
 
 ### Rules for definitions
 
 - **Names:** `key` is the plural table name, such as `blog_posts` or `blogPosts`. Names use letters, digits and underscores, and appear in URLs (`/api/<table>`) and tool names (`<table>_list`). Avoid the column names `page`, `sort`, `search`, `limit`, `sum`, `avg`, `min` and `max`: the list and aggregate endpoints use them as parameters.
 - **Types:** pick `dbConfig.type`: `varchar` (short text, at most 255 characters), `text`, `boolean`, `integer`, `float`, `date`, `timestamptz`, `uuid` (a reference to another record's id) or `jsonb`. A `varchar` with `inputOptions.selectOptions: [{ label, value }]` is a select; a `jsonb` with `selectOptions` is a multi-select, which holds any number of them.
 - **Required or optional:** every column is required on create unless it's `nullable: true`. Add `inputOptions.required: true` to text that mustn't be empty.
-- **Rules:** `unique: true` for values that must not repeat (duplicates get 409), `indexed: true` for columns that are often filtered, `saveOptions: { trim: true }` for typed text, and `saveOptions.validate: (value) => (bad ? { error: "message" } : undefined)` for anything else.
+- **Column options:** `unique: true` for values that must not repeat (duplicates get 409), and `indexed: true` for columns that are often filtered.
+- **Rules**, in `saveOptions`: `trim: true` for typed text, `min` and `max` for numbers, and for text `minLength`, `maxLength`, `format: "email"` or `"url"`, and `pattern` with a `patternMessage`. Only for anything else, and only in TypeScript, `validate: (value) => (bad ? { error: "message" } : undefined)`.
 - **Timestamps:** `dbConfig: { timestamps: true }` adds `created_at` and `updated_at`, which the database fills in.
 - **Relations** aren't implemented yet: store a referenced id in a `uuid` column.
-- **Changing an existing entity** doesn't alter its table: tables are only created, never migrated. In development, drop the table or run `{{run}} db:reset`, then restart. Don't do that to data the user wants to keep without asking first.
+- **Changing an existing entity** doesn't change its table until you migrate it. Run `npx adminx migrate --dry-run` and show the user what it would change. Once they agree, run `npx adminx migrate --yes`. When a change needs a decision, the output says which option to add: `--rename` for a field with a new name, `--fill` for what existing rows get in a required column. Never use `--drop`, drop a table or run `{{run}} db:reset` without asking first: that deletes data. The [migrations guide]({{docsUrl}}/migrations.md) has the details.
 
 The [entity reference]({{docsUrl}}/entities.md) documents every option.
 
