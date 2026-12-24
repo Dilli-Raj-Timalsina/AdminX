@@ -2,7 +2,7 @@ import { types } from "pg";
 import { describe, expect, it, vi } from "vitest";
 
 import { silentLogger } from "@/logger";
-import { createDatabase, queryTypes } from "../database";
+import { createDatabase, queryTypes, reasonOf } from "../database";
 
 describe("database type parsers", () => {
   it("reads a DATE as its YYYY-MM-DD text, not as a Date at the server's midnight", () => {
@@ -31,11 +31,99 @@ describe("createDatabase", () => {
     void db.close();
   });
 
+  it("describes a pool it's given, and the variables node-postgres reads, by where they point", () => {
+    const pool = {
+      query: vi.fn(),
+      connect: vi.fn(),
+      totalCount: 0,
+      options: { host: "db", port: 6543, database: "shop" },
+    };
+    expect(createDatabase(pool, silentLogger).description).toBe("db:6543/shop");
+
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("PGHOST", "db.example.com");
+    vi.stubEnv("PGPORT", "6543");
+    vi.stubEnv("PGDATABASE", "shop");
+    expect(createDatabase(undefined, silentLogger).description).toBe("db.example.com:6543/shop");
+    vi.unstubAllEnvs();
+  });
+
   it("asks for DATABASE_URL when no database is configured", () => {
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("PGHOST", "");
     vi.stubEnv("PGDATABASE", "");
     expect(() => createDatabase(undefined, silentLogger)).toThrow(/Set DATABASE_URL/);
     vi.unstubAllEnvs();
+  });
+});
+
+describe("transaction", () => {
+  const poolOf = (query: (sql: string) => unknown) => {
+    const log: string[] = [];
+    const client = {
+      query: async ({ text }: { text: string }) => {
+        log.push(text);
+        return { rows: ((await query(text)) ?? []) as any[] };
+      },
+      on: vi.fn(),
+      off: vi.fn(),
+      release: vi.fn(),
+    };
+    const pool = { query: vi.fn(), connect: vi.fn(async () => client), totalCount: 0 };
+    return { db: createDatabase(pool, silentLogger), pool, client, log };
+  };
+
+  it("runs on one connection, which goes back to the pool", async () => {
+    const { db, pool, client, log } = poolOf((sql) => (sql === "SELECT 1" ? [{ one: 1 }] : []));
+    const rows = await db.transaction?.(async (query) => (await query("SELECT 1")).rows);
+    expect(rows).toEqual([{ one: 1 }]);
+    expect(log).toEqual(["BEGIN", "SELECT 1", "COMMIT"]);
+    expect(pool.connect).toHaveBeenCalledTimes(1);
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(client.release).toHaveBeenCalledExactlyOnceWith(false);
+    expect(client.off.mock.calls).toEqual(client.on.mock.calls);
+  });
+
+  it("is rolled back when the work fails, and when it can't be committed", async () => {
+    const failing = poolOf(() => undefined);
+    const work = failing.db.transaction?.(async (query) => {
+      await query("DELETE FROM t");
+      throw new Error("changed my mind");
+    });
+    await expect(work).rejects.toThrow("changed my mind");
+    expect(failing.log).toEqual(["BEGIN", "DELETE FROM t", "ROLLBACK"]);
+    expect(failing.client.release).toHaveBeenCalledExactlyOnceWith(false);
+
+    const unkept = poolOf((sql) => {
+      if (sql === "COMMIT") throw new Error("deferred constraint");
+    });
+    await expect(unkept.db.transaction?.(async () => {})).rejects.toThrow("deferred constraint");
+    expect(unkept.log.at(-1)).toBe("ROLLBACK");
+  });
+
+  it("doesn't put a broken connection back in the pool", async () => {
+    const { db, client } = poolOf((sql) => {
+      if (sql !== "BEGIN") throw new Error("Connection terminated unexpectedly");
+    });
+    await expect(db.transaction?.((query) => query("SELECT 1"))).rejects.toThrow("terminated");
+    expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("needs a pool: a wrapper could send each query to another connection", () => {
+    expect(createDatabase({ query: vi.fn() }, silentLogger).transaction).toBeUndefined();
+    expect(createDatabase({ query: vi.fn(), connect: vi.fn() } as any, silentLogger).transaction).toBeUndefined();
+    const own = createDatabase("postgres://localhost/shop", silentLogger);
+    expect(own.transaction).toBeDefined();
+    void own.close();
+  });
+});
+
+describe("reasonOf", () => {
+  it("finds the words in the error of a host with several addresses, which has none itself", () => {
+    expect(reasonOf(new Error("password authentication failed"))).toBe("password authentication failed");
+    const refused = ["::1:5432", "127.0.0.1:5432"].map((address) => new Error(`connect ECONNREFUSED ${address}`));
+    expect(reasonOf(new AggregateError(refused))).toBe(
+      "connect ECONNREFUSED ::1:5432, connect ECONNREFUSED 127.0.0.1:5432",
+    );
   });
 });

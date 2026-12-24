@@ -11,7 +11,7 @@ This project uses [AdminX](https://github.com/Dilli-Raj-Timalsina/AdminX) {{admi
 | `{{run}} db:up` | Start Postgres 17 on localhost:5433 (needs Docker). `.env` holds `DATABASE_URL`. |
 | `{{run}} dev` | Run AdminX on http://localhost:8080, restarting when a file changes |
 | `{{run}} check` | Check the entity definitions without a database, then type-check. It lists every mistake and how to fix it. Run it before you finish. |
-| `npx adminx generate sql` | Print the SQL for the tables AdminX expects |
+| `npx adminx migrate --dry-run` | Print the SQL that would change the tables to match the entities. It changes nothing. |
 | `{{run}} db:reset` | Delete the database's data and start fresh |
 
 ## Add an entity
@@ -58,7 +58,7 @@ If you have the tools of the `adminx-builder` MCP server, use them in place of s
 - **Rules**, in `saveOptions`: `trim: true` for typed text, `min` and `max` for numbers, and for text `minLength`, `maxLength`, `format: "email"` or `"url"`, and `pattern` with a `patternMessage`. Only for anything else, and only in TypeScript, `validate: (value) => (bad ? { error: "message" } : undefined)`.
 - **Timestamps:** `dbConfig: { timestamps: true }` adds `created_at` and `updated_at`, which the database fills in.
 - **Relations** aren't implemented yet: store a referenced id in a `uuid` column.
-- **Changing an existing entity** doesn't alter its table: tables are only created, never migrated. In development, drop the table or run `{{run}} db:reset`, then restart. Don't do that to data the user wants to keep without asking first.
+- **Changing an existing entity** doesn't change its table until you migrate it. Run `npx adminx migrate --dry-run` and show the user what it would change. Once they agree, run `npx adminx migrate --yes`. When a change needs a decision, the output says which option to add: `--rename` for a field with a new name, `--fill` for what existing rows get in a required column. Never use `--drop`, drop a table or run `{{run}} db:reset` without asking first: that deletes data. The [migrations guide]({{docsUrl}}/migrations.md) has the details.
 
 The [entity reference]({{docsUrl}}/entities.md) documents every option.
 

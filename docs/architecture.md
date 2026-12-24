@@ -34,13 +34,13 @@ flowchart LR
 
 1. **Resolve and check the definitions.** [`resolveConfig`](../packages/adminx/src/config.ts) passes `entities` to [`loadEntities`](../packages/adminx/src/load-entities.ts), which reads the JSON files among them. [`findEntityProblems`](../packages/adminx/src/entities/check.ts) then [checks](entities.md#checks) every definition, and [`resolveEntity`](../packages/adminx/src/entities/resolve.ts) fills in its defaults. Definitions with mistakes throw here, all of them in one error, before the app starts listening. `adminx check` runs the same step on its own.
 2. **Build what doesn't change.** The database pool (or the pool you passed), the `CrudService`, the OpenAPI document and the routers are built once.
-3. **Prepare the tables, on first use.** `ready()` runs `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` for every entity, then compares each table's columns with its definition and warns about missing ones. Requests to the API and the MCP endpoint wait for it. If Postgres can't be reached they get a 503, and the next request tries again. `adminx start` and `startServer()` call `ready()` before listening, so they fail at once instead.
+3. **Prepare the tables, on first use.** `ready()` reads the tables from Postgres's catalog and [compares](../packages/adminx/src/migrate/compare.ts) them with the definitions. It creates the tables and indexes that are missing, and logs what `adminx migrate` would change in the others. Requests to the API and the MCP endpoint wait for it. If Postgres can't be reached they get a 503, and the next request tries again. `adminx start` and `startServer()` call `ready()` before listening, so they fail at once instead.
 
 `close()` ends open MCP streams and the pool AdminX opened. A pool you passed in stays open.
 
 ## The CLI
 
-[`packages/adminx/src/cli/`](../packages/adminx/src/cli/) is the `adminx` command. It loads `.env` with Node's `process.loadEnvFile`, then `adminx.config.ts` with [jiti](https://github.com/unjs/jiti), so TypeScript config and entity files need no build step. `start` runs [`startServer`](../packages/adminx/src/server.ts), which wraps the middleware in an Express app with Helmet, a rate limit and optional CORS. `dev` runs `start` in a child process and restarts it when a file changes. The `generate` commands call the same generators as the middleware, without a database. `mcp` serves the [builder](builder.md) from [`src/builder/`](../packages/adminx/src/builder/): an MCP server on standard input and output that previews definitions with those generators, and writes them as JSON files once the person approves.
+[`packages/adminx/src/cli/`](../packages/adminx/src/cli/) is the `adminx` command. It loads `.env` with Node's `process.loadEnvFile`, then `adminx.config.ts` with [jiti](https://github.com/unjs/jiti), so TypeScript config and entity files need no build step. `start` runs [`startServer`](../packages/adminx/src/server.ts), which wraps the middleware in an Express app with Helmet, a rate limit and optional CORS. `dev` runs `start` in a child process and restarts it when a file changes. `migrate` makes the same comparison as the startup, asks the database whether the rows allow each change, and applies all of them in one transaction once the person agrees ([Migrations](migrations.md)). The `generate` commands call the same generators as the middleware, without a database. `mcp` serves the [builder](builder.md) from [`src/builder/`](../packages/adminx/src/builder/): an MCP server on standard input and output that previews definitions with those generators, and writes them as JSON files once the person approves.
 
 ## Request lifecycle
 
@@ -113,16 +113,18 @@ The [library guide](../packages/adminx/GUIDE.md) and the [admin panel guide](../
 | `cli/` | The `adminx` command |
 | `entities/` | The `IEntity` type, `defineEntity` and its defaults, and the rules every part shares, such as which columns a list can sort, search and filter |
 | `core/database.ts` | The database: a connection string, pool options or your own pool |
-| `core/table-definition.ts`, `core/sync-tables.ts` | DDL for tables and indexes, and running it |
+| `core/table-definition.ts`, `core/sync-tables.ts` | DDL for tables and indexes, and creating the missing ones at startup |
+| `migrate/` | What it takes to change the tables to match the definitions, for the startup and `adminx migrate` |
 | `core/crud-schema.ts`, `core/aggregate-schema.ts`, `core/crud-model.ts` | Zod schemas for create, update, list and aggregate queries and rows |
 | `core/crud-service.ts` | SQL for each operation |
 | `http/` | Express routes, request validation, request logging, errors, the health check and the admin panel's files |
 | `openapi/` | The OpenAPI document, Swagger UI, llms.txt and the Markdown reference |
 | `mcp/` | The MCP server: tools, schema adapter and the endpoint |
+| `builder/` | The MCP server behind `adminx mcp`, which adds and changes entities |
 
 ## Known limitations
 
 These are tracked on the [roadmap](../ROADMAP.md):
 
-- Relations aren't created ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)), and changed definitions aren't migrated ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)).
+- Relations aren't created ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)).
 - There's no authentication ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)): put your own in front of AdminX.

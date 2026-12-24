@@ -66,7 +66,7 @@ Run these scripts from `packages/admin-ui/`, or from the root with `pnpm --filte
 
 Paths are relative to the admin path: with the defaults, the list of users is at `/admin/users/list`. `<table>` is the entity's table name (`dbConfig.tableName`), the same name as in the API's `/api/<table>`. A name that isn't one of the entities shows "Unknown entity".
 
-[`src/app.tsx`](src/app.tsx) declares the routes with [wouter](https://github.com/molefrog/wouter), and [`Layout`](src/components/layout.tsx) puts the sidebar around every page. The sidebar, [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx), links to the dashboard, to each entity's list and create pages, and to the developer pages. It leaves out Connect an AI client and API docs when the server turns them off, and shows the AdminX version at the bottom.
+[`src/app.tsx`](src/app.tsx) declares the routes with [wouter](https://github.com/molefrog/wouter). It loads each page with `React.lazy`, so each page is a chunk of its own that the browser fetches when the page is first opened, and shows placeholder bars meanwhile. [`Layout`](src/components/layout.tsx) puts the sidebar around every page. The sidebar, [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx), links to the dashboard, to each entity's list and create pages, and to the developer pages. It leaves out Connect an AI client and API docs when the server turns them off, and shows the AdminX version at the bottom.
 
 ## Source layout
 
@@ -75,7 +75,7 @@ index.html                         the page: a root element and the script; the 
 public/favicon.ico                 the tab icon, copied into the build
 src/
   main.tsx                         loads config.json, then renders the app, or an error if that fails
-  app.tsx                          the routes, under the base path, inside the layout and the config context
+  app.tsx                          the routes, each page loaded lazily, under the base path, inside the layout and the config context
   globals.css                      Tailwind layers, the theme's CSS variables and the font
   pages/
     dashboard-page.tsx             the dashboard
@@ -93,6 +93,7 @@ src/
     admin/form/field-input.tsx     the input for each field type
     admin/datas/data-table.tsx     the table: pages, sorting, the search box and the column menu
     admin/datas/columns.tsx        an entity's columns, and how values are shown
+    admin/datas/table-features.ts  the parts of TanStack Table the tables use, and their types
     ui/                            shadcn/ui components
   lib/
     config.ts                      loads config.json, and useConfig() and useEntity() to read it
@@ -188,7 +189,7 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
 - **Deleting** asks first, in a dialog named after the record's `name` or `title`. Its Delete button sends one request and reads "Deleting…" until the API answers; the buttons are disabled meanwhile, and Escape doesn't close the dialog. It closes once the record is deleted. If the API refuses, an error toast shows and the dialog stays open, so you can try again or cancel.
 - **Reloading:** after an edit or a delete, the reload counter changes, and the page loads again.
 
-[`DataTable`](src/components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) in manual mode. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
+[`DataTable`](src/components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) 9 in manual mode. [`table-features.ts`](src/components/admin/datas/table-features.ts) registers the features it uses: pages, sorting and hiding columns. Register another there before you use its options or methods. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
 
 - page sizes of 10, 25, 50 and 100, and a count such as "1–25 of 120"
 - sorting by up to five columns; shift-click adds a column to the sort
@@ -353,8 +354,8 @@ There's nothing to change here. The sidebar, pages, forms and tables all come fr
 
 ### Add a page
 
-1. Add a component in `src/pages/`. It gets the sidebar from `Layout`. Read the entities and paths with `useConfig()`, and load data through `lib/api.ts`.
-2. Add a `<Route>` for it in [`src/app.tsx`](src/app.tsx), above the `/:table/list` route. Routes are tried in order, and the last one catches every path.
+1. Add a component in `src/pages/`, as the file's default export. It gets the sidebar from `Layout`. Read the entities and paths with `useConfig()`, and load data through `lib/api.ts`.
+2. In [`src/app.tsx`](src/app.tsx), load it with `lazy(() => import("@/pages/reports-page"))` next to the other pages, rather than importing it, so it stays out of the code every page downloads. Then add a `<Route>` for it above the `/:table/list` route. Routes are tried in order, and the last one catches every path.
 3. Link to it with wouter's `<Link href="/reports">`, using the path relative to the base. To put it in the sidebar, add a `NavItem` to [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx).
 
 ### Call the API

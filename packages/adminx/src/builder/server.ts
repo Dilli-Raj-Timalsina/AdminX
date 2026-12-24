@@ -17,7 +17,14 @@ import { displayPath } from "@/load-entities";
 import { failure, success } from "@/mcp/tool-result";
 import { toolSchema } from "@/mcp/tool-schema";
 import { VERSION } from "@/version";
-import { type Preview, approvalQuestion, describePreview, previewDefinitions, writePreview } from "./preview";
+import {
+  HOW_TO_MIGRATE,
+  type Preview,
+  approvalQuestion,
+  describePreview,
+  previewDefinitions,
+  writePreview,
+} from "./preview";
 import { BuilderError, type Project, keyOf, problemLines, readProject, resolveIfValid } from "./project";
 
 const INSTRUCTIONS = `AdminX turns entity definitions into Postgres tables, a REST API, API docs, an admin panel and MCP tools. These tools add entities to the project in this folder, and change them. They write definition files, and never touch the database.
@@ -27,7 +34,7 @@ const INSTRUCTIONS = `AdminX turns entity definitions into Postgres tables, a RE
 3. Call preview_entities with all of them at once. Fix every problem it lists, and call it again.
 4. Tell the person in a few words what would be created, and call apply_preview. AdminX asks them to approve it.
 
-To change an entity, call get_entity, edit the definition it returns, and preview the whole definition.
+To change an entity, call get_entity, edit the definition it returns, and preview the whole definition. A table that already exists stays as it is until you migrate it: ${HOW_TO_MIGRATE}.
 
 To read or change the rows, use the running app's own MCP server, at /mcp unless the project moved it. It has tools for each entity, and gets a new entity's once the app has restarted.`;
 
@@ -71,11 +78,14 @@ const canAsk = (server: McpServer, ctx: ServerContext): boolean => {
   return elicitation !== undefined && (elicitation.form !== undefined || elicitation.url === undefined);
 };
 
-const afterWriting = ({ paths, syncTables }: Project): string =>
+const afterWriting = ({ paths, syncTables }: Project, { changes }: Preview): string =>
   [
     syncTables
       ? "If `adminx dev` is running, it restarts by itself and creates the tables that are missing. Otherwise, restart the app that serves AdminX, or start it with `npx adminx dev`."
-      : "This project doesn't let AdminX create its tables (syncTables is false), so add the SQL from the preview to the project's own migrations, and run them before the app restarts.",
+      : "This project doesn't let AdminX create its tables (syncTables is false), so change the database the way the project does before the app restarts. `npx adminx migrate --dry-run` prints the SQL for that.",
+    ...(syncTables && changes.some(({ tableDiffers }) => tableDiffers)
+      ? [`Also change the tables that exist: ${HOW_TO_MIGRATE}.`]
+      : []),
     ...(paths.mcp
       ? [`The app's own MCP server, at ${paths.mcp}, has the new tools once the client reconnects to it.`]
       : []),
@@ -172,7 +182,7 @@ export const createBuilderServer = ({ load, approve = false }: BuilderOptions) =
     {
       title: "Preview entities",
       description:
-        "Check new or changed entity definitions, and see what they would do: the files, the SQL, the API paths, the admin pages and the tools. Writes nothing. Give the whole definition of each entity, and all entities that belong together in one call. Returns a preview id for apply_preview.",
+        "Check new or changed entity definitions, and see what they would do: the files, the SQL of new tables, the API paths, the admin pages and the tools. Writes nothing. Give the whole definition of each entity, and all entities that belong together in one call. Returns a preview id for apply_preview.",
       inputSchema: entitiesInput(),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -245,7 +255,7 @@ export const createBuilderServer = ({ load, approve = false }: BuilderOptions) =
         if (refusal) return refusal;
         const written = writePreview(preview);
         previews.delete(id);
-        return success({ written, next: afterWriting(project) });
+        return success({ written, next: afterWriting(project, preview) });
       }),
   );
 

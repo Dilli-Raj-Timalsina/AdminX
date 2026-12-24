@@ -4,7 +4,7 @@ import { StatusCodes } from "http-status-codes";
 
 import { type AdminxConfig, type ResolvedConfig, resolveConfig } from "@/config";
 import { CrudService } from "@/core/crud-service";
-import { createDatabase } from "@/core/database";
+import { createDatabase, reasonOf } from "@/core/database";
 import { ServiceResponse } from "@/core/service-response";
 import { syncEntityTables } from "@/core/sync-tables";
 import type { IEntity } from "@/entities";
@@ -66,9 +66,9 @@ export function createHandler(options: ResolvedConfig): AdminxHandler {
   let pending: Promise<void> | undefined;
   const ready = (): Promise<void> => {
     pending ??= (options.syncTables ? syncEntityTables(db, entities, logger) : Promise.resolve()).catch(
-      (error: Error) => {
+      (error: unknown) => {
         pending = undefined; // Try again on the next request.
-        throw new Error(`Could not prepare the database tables on ${db.description}: ${error.message}`, {
+        throw new Error(`Could not prepare the database tables on ${db.description}: ${reasonOf(error)}`, {
           cause: error,
         });
       },

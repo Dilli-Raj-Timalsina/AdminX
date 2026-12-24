@@ -37,6 +37,27 @@ Runs the server: it creates any missing tables, prints the URL of each part, and
 
 `dev` takes the same options. [Configuration](configuration.md#the-standalone-server) describes what the server adds around AdminX: security headers, a rate limit and CORS.
 
+### `adminx migrate`
+
+Changes the tables in the database to match the entity definitions. It compares the tables of all entities, shows what would change, with the SQL, and asks before it applies it:
+
+```sh
+npx adminx migrate
+```
+
+| Option | Does |
+| --- | --- |
+| `--dry-run` | Prints the SQL and changes nothing |
+| `-o, --out <file>` | Writes the SQL to this file, for another migration tool, and changes nothing |
+| `--rename <table.old=new>` | Renames a column and keeps its values |
+| `--fill <table.column=value>` | Gives this value to the rows without one, in a column that's new or becomes required |
+| `--drop <table.column>` | Deletes a column and its values |
+| `--yes` | Applies the changes without asking, for deployments and agents |
+
+`--rename`, `--fill` and `--drop` can be repeated. The command exits with 0 when the tables match the definitions in the end, and with 1 when it changed nothing: because a change needs one of these options first, because you said no, or because there was no terminal to ask on. With `--dry-run` or `--out` it exits with 0 when the SQL is written, and prints everything else to standard error.
+
+[Migrations](migrations.md) has examples, and says what each change in a definition does to the table.
+
 ### `adminx check`
 
 Loads the config and [checks every entity definition](entities.md#checks) without connecting to a database, then lists the entities and where each part will be served. If a definition has mistakes, it lists all of them, each with its place and how to fix it, and exits with an error, which makes it a quick check for CI and for coding agents.
@@ -70,7 +91,7 @@ Commit it, publish it with your project's docs, or regenerate it in CI.
 
 ### `adminx generate sql`
 
-Prints the `CREATE TABLE` and `CREATE INDEX` statements for every entity, or writes them to the file `--out` names. Use them to start a migration in your own migration tool, and set `syncTables: false` so AdminX doesn't create the tables itself.
+Prints the `CREATE TABLE` and `CREATE INDEX` statements for every entity, or writes them to the file `--out` names. Use them to set up a new database with your own migration tool, and set `syncTables: false` so AdminX doesn't create the tables itself. For a database that has tables already, [`adminx migrate --out`](migrations.md#with-another-migration-tool) writes the SQL that changes them.
 
 ## Options for every command
 

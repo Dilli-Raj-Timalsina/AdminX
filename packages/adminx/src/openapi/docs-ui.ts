@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import express, { type Request, type Router } from "express";
 
 import { swaggerUiDir } from "@/assets";
@@ -83,9 +83,12 @@ export const createDocsRouter = (
   });
 
   router.get("/", (req, res) => {
-    // Relative links on the page need the trailing slash: /api-docs → /api-docs/.
-    const [pathname, query] = req.originalUrl.split("?");
-    if (!pathname.endsWith("/")) return res.redirect(301, `${pathname}/${query ? `?${query}` : ""}`);
+    // Relative links on the page need the trailing slash: /api-docs → /api-docs/. The redirect is relative too, and
+    // doesn't repeat the request's path: one that starts with "//evil.example" would lead to that site.
+    const [pathname, ...query] = req.originalUrl.split("?");
+    if (!pathname.endsWith("/")) {
+      return res.redirect(301, `${posix.basename(docsPath)}/${query.length ? `?${query.join("?")}` : ""}`);
+    }
     res.type("html").setHeader("Cache-Control", "no-cache").send(page);
   });
 

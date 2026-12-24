@@ -209,7 +209,7 @@ A `date` column comes back as `YYYY-MM-DD` text, such as `"2019-09-13"`, the sam
 | 404 | No record has that id, or the route doesn't exist |
 | 409 | A unique constraint was violated (foreign key violations too, once relations exist) |
 | 413 | The JSON body is larger than 100 kB |
-| 429 | The client exceeded the rate limit |
+| 429 | The client exceeded the [rate limit](#rate-limiting). Only the standalone server has one. |
 | 500 | Something unexpected failed. In production the message is generic. |
 | 503 | Only from `/health-check`: the database is unreachable |
 
@@ -254,7 +254,24 @@ Some other messages:
 
 ## Rate limiting
 
-All routes share a per-IP limit of `COMMON_RATE_LIMIT_MAX_REQUESTS` requests per `COMMON_RATE_LIMIT_WINDOW_MS` milliseconds; `.env.example` allows 1000 per minute. Responses carry both the standard `RateLimit-*` headers and the older `X-RateLimit-*` ones. See [configuration.md](configuration.md).
+Only the [standalone server](configuration.md#the-standalone-server) limits requests: `adminx dev`, `adminx start` and `startServer()`. An app that mounts `adminx()` has no limit unless it adds its own in front of AdminX, such as [express-rate-limit](https://github.com/express-rate-limit/express-rate-limit).
+
+The standalone server allows each client IP address 1000 requests a minute, counting IPv6 clients per /56 network. One limit covers every route: the API, `/mcp`, the docs and the admin panel. `server.rateLimit` changes it (`{ windowMs, limit }`) or turns it off (`false`).
+
+Each response carries the standard headers:
+
+| Header | Value |
+| --- | --- |
+| `RateLimit-Limit` | Requests allowed in the window, such as `1000` |
+| `RateLimit-Remaining` | Requests left in the current window |
+| `RateLimit-Reset` | Seconds until the window resets |
+| `RateLimit-Policy` | The limit and the window in seconds, such as `1000;w=60` |
+
+Over the limit, the server answers 429 with a `Retry-After` header, in seconds, and this body:
+
+```json
+{ "success": false, "message": "Too many requests, please try again later.", "responseObject": null, "statusCode": 429 }
+```
 
 ## Health check
 
