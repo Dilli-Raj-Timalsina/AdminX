@@ -9,3 +9,8 @@ allowBuilds:
   esbuild: true
   # Telemetry postinstall pulled in by swagger-ui-dist; not needed.
   '@scarf/scarf': false
+
+# When node_modules is behind the lockfile, such as after a pull, stop scripts with "Run pnpm install". pnpm's
+# default installs first, but a filtered command such as `pnpm --filter adminxjs test` installs only the filtered
+# projects, which can leave the rest of the workspace without its tools.
+verifyDepsBeforeRun: error

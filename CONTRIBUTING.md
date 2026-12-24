@@ -31,6 +31,8 @@ pnpm dev     # the playground's API on http://localhost:8080, the admin panel wi
 
 `pnpm install` also installs a pre-commit hook that formats and lints the files you stage.
 
+Run `pnpm install` again after you pull or switch branches. When the installed dependencies are behind `pnpm-lock.yaml`, pnpm stops scripts with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` and `Run "pnpm install"` (the `verifyDepsBeforeRun` setting in [`pnpm-workspace.yaml`](pnpm-workspace.yaml)).
+
 `pnpm dev` runs the library from source, so changes to `packages/adminx/src` restart the API and changes to `packages/admin-ui/src` reload the page. The playground's API also serves the built admin panel at http://localhost:8080/admin once you've run `pnpm build`.
 
 ## Project layout
