@@ -49,6 +49,16 @@ Every project gets these pages. The shop in the pictures is [three JSON files an
   </tr>
   <tr>
     <td valign="top">
+      <img src="docs/images/record.webp" alt="The page of one order, with all its fields and a link to its customer"><br>
+      <b>Records.</b> Each one has a page to share, with every value whole and links to the records it refers to.
+    </td>
+    <td valign="top">
+      <img src="docs/images/delete.webp" alt="A dialog that asks before it deletes a customer, and says that orders refer to it"><br>
+      <b>Deleting.</b> It asks first, and says what happens to the records that refer to this one.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
       <img src="docs/images/form.webp" alt="The form for a new product, with messages under the price and the category"><br>
       <b>New records.</b> The right input for each field. Mistakes show under the input before anything is sent.
     </td>
@@ -252,7 +262,7 @@ Records can refer to each other. An order in the shop belongs to a customer, so 
 | Where | What it does |
 | --- | --- |
 | **Database** | The column is a foreign key, so an order can't belong to a customer who doesn't exist. |
-| **Admin panel** | Orders show the customer's name. In the form, you choose the customer from a list with a search. |
+| **Admin panel** | Orders show the customer's name, which opens the customer's page. In the form, you choose the customer from a list with a search. |
 | **REST API** | `/api/orders?include=customer` returns each order with its customer. `sort=customer` sorts by their names, and a search for `maya` finds Maya's orders. |
 | **AI tools** | They do the same, and `describe_entities` tells the agent which entities refer to which. |
 

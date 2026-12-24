@@ -66,7 +66,7 @@ const openList = async (page: Page, table: string, { hide, sort }: { hide: strin
 };
 
 const openProducts = (page: Page) =>
-  openList(page, "products", { hide: ["id", "created_at", "updated_at"], sort: "Released on" });
+  openList(page, "products", { hide: ["id", "tags", "created_at", "updated_at"], sort: "Released on" });
 
 const openOrders = (page: Page) =>
   openList(page, "orders", { hide: ["id", "created_at", "updated_at"], sort: "Placed on" });
@@ -87,6 +87,32 @@ const pictures: Array<{ name: string; size: Size; prepare: (page: Page) => Promi
       // The search starts once the typing stops, and then shows how many orders it found.
       await page.waitForResponse((response) => response.url().includes("search=shipped"));
       await settled(page);
+    },
+  },
+  {
+    name: "record",
+    size: TALL,
+    prepare: async (page) => {
+      await openOrders(page);
+      await hideSidebar(page);
+      await page
+        .getByRole("row", { name: /ORD-1044/ })
+        .getByRole("link", { name: "View" })
+        .click();
+      await page.getByRole("heading", { name: "ORD-1044" }).waitFor();
+    },
+  },
+  {
+    name: "delete",
+    size: TALL,
+    prepare: async (page) => {
+      await openList(page, "customers", { hide: ["id", "created_at", "updated_at"], sort: "Name" });
+      await hideSidebar(page);
+      await page
+        .getByRole("row", { name: /Maya Chen/ })
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await page.getByRole("alertdialog").waitFor();
     },
   },
   {
