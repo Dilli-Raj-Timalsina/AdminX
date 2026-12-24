@@ -49,10 +49,10 @@ const compare = (before: IEntity, after: IEntity) => {
         : `changes the column ${name} from ${sqlBefore} to ${sql}`,
     );
   }
-  for (const [name, sql] of columnsBefore) {
+  for (const name of columnsBefore.keys()) {
     if (columns.has(name)) continue;
     tableDiffers = true;
-    differences.push(`removes the column ${name} (${sql})`);
+    differences.push(`no longer has the column ${name}, which stays in the database with its values`);
   }
 
   const [indexesBefore, indexes] = [indexDefinitions(before), indexDefinitions(after)];
@@ -60,9 +60,7 @@ const compare = (before: IEntity, after: IEntity) => {
   const removed = indexesBefore.filter((index) => !indexes.includes(index)).length;
   if (tableBefore === table && added) differences.push(`adds ${added === 1 ? "an index" : `${added} indexes`}`);
   if (tableBefore === table && removed) {
-    differences.push(
-      `no longer defines ${removed === 1 ? "an index" : `${removed} indexes`}, which stays in the database`,
-    );
+    differences.push(`no longer defines ${removed === 1 ? "an index" : `${removed} indexes`}`);
   }
 
   // Fields whose column is the same, and whose rules, labels or inputs aren't.
@@ -96,13 +94,17 @@ const contentOf = (file: string): string | undefined => {
 /** File names are compared without their case: on macOS and Windows, Tasks.json and tasks.json are one file. */
 const sameFile = (a: string, b: string | undefined) => a.toLowerCase() === b?.toLowerCase();
 
+/** How an agent changes the tables that exist. The command asks a person who runs it, and needs --yes from an agent. */
+export const HOW_TO_MIGRATE =
+  "run `npx adminx migrate --dry-run`, show the person what it would change, and run `npx adminx migrate --yes` once they agree";
+
 const warningsAbout = (changes: EntityChange[]): string[] => {
   const tables = changes.filter(({ tableDiffers }) => tableDiffers).map(({ entity }) => entity.dbConfig.tableName);
   const related = changes.filter(({ entity }) => entity.relations.length).map(({ entity }) => entity.key);
   return [
     ...(tables.length
       ? [
-          `AdminX creates missing tables, but doesn't change ones that exist. If ${tables.map((table) => `"${table}"`).join(", ")} already exists in the database, requests for it can fail until its columns are changed too. Ask the person how they want to do that. Never drop a table to get there without their agreement: that deletes its rows.`,
+          `A table that already exists doesn't change with its definition, and requests can fail until it does. That may go for ${tables.map((table) => `"${table}"`).join(", ")}. After you apply this, ${HOW_TO_MIGRATE}. It says which options to add when only the person can decide something, such as whether a field has a new name, or what to put in the rows that are there. Never delete a table or a column to get there without their agreement.`,
         ]
       : []),
     ...(related.length
@@ -194,7 +196,7 @@ export const describePreview = ({ id, changes, warnings }: Preview, { paths }: P
       file: displayPath(file),
       table: tableName,
       ...(action === "change" && { differences }),
-      ...(action !== "none" && { sql: generateTableDefinition(entity) }),
+      ...(action === "create" && { sql: generateTableDefinition(entity) }),
       restPath: `${paths.api}/${tableName}`,
       ...(paths.admin && { adminPage: `${paths.admin}/${tableName}/list` }),
       ...(paths.mcp && { tools: ENTITY_ACTIONS.map((action) => `${tableName}_${action}`) }),
@@ -218,7 +220,7 @@ export const approvalQuestion = ({ changes, warnings }: Preview): string => {
   const list = lines.length === 1 ? lines[0] : lines.map((line) => `- ${line}`).join("\n");
   const differs = toWrite.some(({ tableDiffers }) => tableDiffers);
   const note = differs
-    ? "\n\nThis changes only the definition. A table that already exists stays as it is, and must be changed separately."
+    ? "\n\nThis changes only the definition. A table that already exists stays as it is until you or the agent run `adminx migrate`."
     : "";
   return `${list}${note}${warnings.length && !differs ? `\n\n${warnings.join("\n")}` : ""}`;
 };

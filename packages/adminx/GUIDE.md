@@ -91,6 +91,7 @@ src/
     index.ts             the adminx binary: arguments, start, generate and check
     init.ts              adminx init
     dev.ts               adminx dev: runs start in a child process, and restarts it on changes
+    migrate.ts           adminx migrate: shows the changes, asks, and applies them or writes their SQL
     mcp.ts               adminx mcp: serves the builder on standard input and output
     load.ts              loads .env and adminx.config.ts, and makes the paths in `entities` absolute
     output.ts            colors, CliError and runCommand
@@ -101,9 +102,16 @@ src/
     aggregate-schema.ts  Zod schemas for the aggregate query and MCP input
     crud-model.ts        groups an entity's schemas, and validates the :id param
     table-definition.ts  CREATE TABLE and CREATE INDEX statements, and generateSql
-    sync-tables.ts       runs those statements, and warns about missing columns
-    sql.ts               quoteIdent and escapeLike
+    sync-tables.ts       creates missing tables and indexes at startup, and logs what else differs
+    sql.ts               quoteIdent, quoteExisting and escapeLike
     service-response.ts  the response envelope and the field error types
+  migrate/               what it takes to make the tables match the definitions
+    live-tables.ts       readLiveTables: the tables as they are in the database
+    compare.ts           compareTables: the changes, their SQL, and what the rows have to allow
+    column-types.ts      how the values of one column type become another
+    requests.ts          readRequests: the options --rename, --fill and --drop
+    migration.ts         planMigration checks the rows, and applyMigration makes the changes
+    statement.ts         a statement and its values, and toSql, which writes them as one text
   entities/              published as adminxjs/entities, which the admin panel imports too
     index.ts             what adminxjs/entities exports
     types.ts             IEntity, EntityDefinition and the other definition types
@@ -122,6 +130,7 @@ src/
     error-handler.ts     the JSON 404 and the JSON error handler
     health.ts            the health check, and its OpenAPI path
     admin-ui.ts          serves the admin panel and its config.json
+    per-mount.ts         perMountPath: builds and caches what depends on the mount path
     security-headers.ts  the admin panel's Content Security Policy and other security headers
   openapi/
     document.ts          generateOpenApiDocument
@@ -129,6 +138,7 @@ src/
     responses.ts         wraps a schema in the response envelope, for the docs
     docs-ui.ts           Swagger UI and openapi.json
     llms-txt.ts          builds and serves /llms.txt
+    markdown.ts          tableCell: escapes text for a markdown table
     reference.ts         generateReference: a Markdown reference, for adminx generate docs
   mcp/
     handler.ts           the /mcp route: host and origin checks, then the MCP handler
@@ -156,10 +166,10 @@ Nothing is module-level. Each handler has its own database, `CrudService`, OpenA
 
 ### The database
 
-The `database` option is a connection string, node-postgres pool options, or a `Queryable`: anything with node-postgres's `query` method, such as a pool the app already has. [`createDatabase`](src/core/database.ts) turns it into a `Database`, with `query(text, values)`, `close()`, and a `description` for messages, such as `localhost:5433/adminx`, without the password.
+The `database` option is a connection string, node-postgres pool options, or a `Queryable`: anything with node-postgres's `query` method, such as a pool the app already has. [`createDatabase`](src/core/database.ts) turns it into a `Database`, with `query(text, values)`, `close()`, `transaction(work)` for migrations, and a `description` for messages, such as `localhost:5433/adminx`, without the password.
 
 - **A connection string or options:** AdminX creates a `pg.Pool`. It connects on the first query, logs a warning instead of crashing when an idle connection drops, and `close()` ends it.
-- **A `Queryable`:** AdminX only ever calls `query({ text, values, types })` on it, and `close()` leaves it open. The app owns it. The tests pass a fake one.
+- **A `Queryable`:** AdminX only ever calls `query({ text, values, types })` on it, and `close()` leaves it open. The app owns it. The tests pass a fake one. Only a node-postgres pool can give AdminX a connection for a transaction, so `transaction` is undefined for anything else.
 - **Nothing:** `DATABASE_URL`, or node-postgres's own `PGHOST`, `PGDATABASE` and other `PG*` variables. When none of them is set, `adminx()` throws `AdminX needs a Postgres database…`.
 
 Every query passes `types: queryTypes`, which returns a `DATE` as its `YYYY-MM-DD` text rather than a `Date` at the server's local midnight. It's set on each query, so the app's own queries and node-postgres's global parsers are left alone.
@@ -170,7 +180,7 @@ Every path AdminX serves is relative to where the handler is mounted: `app.use("
 
 - The OpenAPI document's `servers` URL is the mount path ([`docs-ui.ts`](src/openapi/docs-ui.ts)).
 - The admin panel's `config.json` gives absolute paths, and its `index.html` gets a matching `<base href>` ([`admin-ui.ts`](src/http/admin-ui.ts)).
-- `/llms.txt` is built once for each mount path, the first time it's asked for there ([`llms-txt.ts`](src/openapi/llms-txt.ts)). A mount path with parameters, such as `/:tenant`, has many, so the cache is cleared when it holds 100.
+- `/llms.txt` ([`llms-txt.ts`](src/openapi/llms-txt.ts)) and the result of `describe_entities` ([`server.ts`](src/mcp/server.ts)) are built once for each mount path, the first time they're asked for there, with `perMountPath` ([`per-mount.ts`](src/http/per-mount.ts)). A mount path with parameters, such as `/:tenant`, has many, so the cache is cleared when it holds 100.
 
 `resolveConfig` strips trailing slashes from the paths. It refuses a path that is `/`, that doesn't start with `/`, or that contains `?`, `#`, `*` or `:`, and two parts at the same path.
 
@@ -188,7 +198,7 @@ Every path AdminX serves is relative to where the handler is mounted: `app.use("
 4. **Resolve the options.** `resolveConfig` fills in every default, checks the paths ([Mount paths](#mount-paths)), and reads `api.bodyLimit` into bytes with `parseByteSize`.
 5. **Build the handler.** `createHandler` creates the database, the `CrudService`, the OpenAPI document and the MCP tool schemas, once, and mounts the routers.
 
-The tables come later. `ready()` runs [`syncEntityTables`](src/core/sync-tables.ts): each entity's `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` statements. Then it compares the table's columns with the definition, and logs a warning that names any column the table lacks. Existing tables are never altered ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)). When it's done, it logs `Database tables ready: …`.
+The tables come later. `ready()` runs [`syncEntityTables`](src/core/sync-tables.ts), which [compares the tables](#migrations) with the definitions and creates the tables and indexes that are missing. It doesn't touch the columns of a table that exists. When something else differs, it logs what `adminx migrate` would change. When it's done, it logs `Database tables ready: …`.
 
 - Requests to the API and the MCP endpoint wait for `ready()`. The first one starts it, and the others wait for the same promise.
 - If it fails, the waiting requests get a 503 and the error is logged. The next request tries again.
@@ -426,11 +436,11 @@ The request and response schemas are the Zod schemas above, converted by [zod-to
 
 The list and aggregate endpoints are the exception: their query strings are documented by `ListQueryDocsSchema` and `AggregateQueryDocsSchema`, which list every filter operator as its own parameter, such as `price` and `price[gte]`. OpenAPI can't describe operators that take lists inside one object parameter (its `deepObject` style), and Swagger UI would fill such a parameter with an example of every operator. The docs schemas are built from `filterOperators` and the same value schemas, and a test checks the document's parameters.
 
-[`docs-ui.ts`](src/openapi/docs-ui.ts) serves Swagger UI at `/api-docs/`, and redirects `/api-docs` there so the page's relative links resolve. It serves the document at `/api-docs/openapi.json`, with the mount path as its `servers` URL. The page has no inline scripts, so it works under a strict Content Security Policy: `swagger-initializer.js` starts Swagger UI. Swagger UI's own files come from `swaggerUiDir()` in [`assets.ts`](src/assets.ts), are read once, and are served with a one-day cache.
+[`docs-ui.ts`](src/openapi/docs-ui.ts) serves Swagger UI at `/api-docs/`, and redirects `/api-docs` there so the page's relative links resolve. The redirect is relative and never repeats the request's path, which could name another site. It serves the document at `/api-docs/openapi.json`, with the mount path as its `servers` URL. The page has no inline scripts, so it works under a strict Content Security Policy: `swagger-initializer.js` starts Swagger UI. Swagger UI's own files come from `swaggerUiDir()` in [`assets.ts`](src/assets.ts), are read once, and are served with a one-day cache.
 
 Each operation's `operationId` is the name of its MCP tool, such as `users_list` or `users_aggregate`, and the health check's is `health_check`. A test checks that they're unique and match the tools.
 
-[`llms-txt.ts`](src/openapi/llms-txt.ts) serves `/llms.txt`, a markdown summary of the API for language models ([llms.txt](https://llmstxt.org)). `generateLlmsTxt` builds it from `describeEntity`, the same description of each entity that the MCP tool `describe_entities` returns, so the two can't disagree. Its links are paths on the server, mount path included, so it never echoes a request's `Host` header. It leaves out the docs and MCP links when those parts are off.
+[`llms-txt.ts`](src/openapi/llms-txt.ts) serves `/llms.txt`, a markdown summary of the API for language models ([llms.txt](https://llmstxt.org)). `generateLlmsTxt` builds it from `describeEntity`, the same description of each entity that the MCP tool `describe_entities` returns, so the two can't disagree. Both give REST paths with the mount path included. Its links are paths on the server, mount path included, so it never echoes a request's `Host` header. It leaves out the docs and MCP links when those parts are off.
 
 `adminx generate docs` writes a static copy: the Swagger UI page with the document inlined, so it also works opened from disk, `openapi.json`, and a Markdown reference from `generateReference` in [`reference.ts`](src/openapi/reference.ts).
 
@@ -474,9 +484,10 @@ In development, the panel's Vite dev server serves it at http://localhost:3000/a
 | `adminx init` | Writes `adminx.config.ts` and `entities/products.ts`, or `.mjs` files with `--js`, and adds `DATABASE_URL` to `.env` unless it's set. It keeps existing files unless you pass `--force` ([`init.ts`](src/cli/init.ts)). |
 | `adminx dev` | Runs `adminx start` in a child process, and starts it again 150 ms after a source file, a JSON file or a `.env` file in the working directory changes. When the CLI runs from source, it also watches AdminX's own `src/`. It ignores `node_modules`, `dist` and other build folders. A new process gets a fresh module cache and database pool each time ([`dev.ts`](src/cli/dev.ts)). |
 | `adminx start` | Calls `startServer()`, prints the addresses, and closes the server on SIGINT or SIGTERM |
+| `adminx migrate` | Changes the tables to match the definitions once the person agrees, or writes the SQL with `--dry-run` or `--out` ([Migrations](#migrations)) |
 | `adminx generate openapi` | Writes the OpenAPI document to `openapi.json`, to `--out <file>`, or to standard output with `--out -` |
 | `adminx generate docs` | Writes static docs to `api-docs/` or `--out`: Swagger UI, `openapi.json` and a Markdown reference |
-| `adminx generate sql` | Prints the `CREATE TABLE` and `CREATE INDEX` statements that `ready()` runs, or writes them to `--out` |
+| `adminx generate sql` | Prints the `CREATE TABLE` and `CREATE INDEX` statements for an empty database, or writes them to `--out` |
 | `adminx check` | Checks the config and every definition, and lists each entity's path and where the other parts are served, or every problem it found. It needs no database. |
 | `adminx mcp` | Serves the [builder](#the-builder) to the MCP client that started it, until the client closes standard input ([`mcp.ts`](src/cli/mcp.ts)) |
 
@@ -489,6 +500,22 @@ In development, the panel's Vite dev server serves it at http://localhost:3000/a
 - **One copy of AdminX:** jiti aliases `adminxjs` and `adminxjs/entities` to the modules the CLI itself runs, so the config and the CLI use the same code even when several copies are installed. From source, the aliases point at `src/`, and `@/` does too.
 
 Errors the user can fix are `CliError`s, printed in red without a stack trace. A database error gets a hint to check `DATABASE_URL`. Either way, the process exits with status 1. [`output.ts`](src/cli/output.ts) colors output only on a terminal, and `runCommand` suggests commands for the package manager that ran the CLI, such as `pnpm adminx` or `npx adminx`.
+
+### Migrations
+
+[`src/migrate/`](src/migrate/) finds out what it takes to make the tables match the definitions, for the startup and for `adminx migrate` ([`cli/migrate.ts`](src/cli/migrate.ts)). [Migrations](../../docs/migrations.md) documents it for users.
+
+- **Reading:** `readLiveTables` gets the tables that the entities name from Postgres's catalog, with their columns and indexes.
+- **Comparing:** `compareTables` returns each table's changes and notes. It queries nothing, so its tests need no database. A `Change` says what it does in words, and has its SQL and its `checks`: what to ask the database before it can be made. Each step works on a draft of the table that the steps before it have updated, so a column that was renamed or filled in is seen as it will be.
+- **Checking:** `planMigration` runs the checks. A change that can't be made gets a `problem`: the reason, and solutions that say exactly which option to add or what to write in the definition.
+- **Applying:** `applyMigration` makes every change in one transaction. It first takes a lock that other migrations wait for, and reads the tables again. If they aren't as they were when the person agreed, it changes nothing, and the command compares them again.
+- **At startup:** `syncEntityTables` makes only the changes marked `automatic`: creating a table, and creating an index whose columns are there already. A unique index that the rows don't allow is only logged.
+
+When you change this code:
+
+- Names from definitions go through `quoteIdent`. Names that were read from the database can hold any characters, so they go through `quoteExisting`. Values, such as the one for `--fill`, are bound as parameters. `toSql` writes them into the text only to show it or to save it to a file.
+- People can run the printed SQL in another database, or later. So the SQL itself has to fail where a check would refuse: see `failOn` in [`column-types.ts`](src/migrate/column-types.ts).
+- Never delete a column, a table or a value that the person didn't ask to delete.
 
 ### The builder
 
@@ -530,7 +557,7 @@ To add an option:
 
 [`logger.ts`](src/logger.ts) defines `Logger`: `info(message)`, `warn(message, error?)` and `error(message, error?)`. The `logger` option takes one, so an app can send AdminX's messages to its own logging, or `false` to turn them off. The default, `consoleLogger`, writes to the console with an `[adminx]` prefix.
 
-AdminX logs little: `Database tables ready: …`, missing columns, lost idle connections, failed MCP requests, tables it couldn't prepare, and the errors behind 500 responses. Pass the error as the second argument, so that its stack is kept: `logger.error("What failed", error)`.
+AdminX logs little: `Database tables ready: …`, tables that don't match their definitions, lost idle connections, failed MCP requests, tables it couldn't prepare, and the errors behind 500 responses. Pass the error as the second argument, so that its stack is kept: `logger.error("What failed", error)`.
 
 The standalone server also logs each HTTP request, with [`request-logger.ts`](src/http/request-logger.ts): one line when its response finishes, such as `GET /api/users 200 12ms 9b1d…`, with the method, URL, status, response time and request id. Responses of 500 and up are logged with `error`, the rest with `info`; a connection that closes before its response finishes, such as a client that gave up, logs `closed` instead of a status. Headers aren't logged, so credentials and cookies never are. The id is also sent back in the `X-Request-Id` header: a request that arrives with an `X-Request-Id` of up to 128 letters, digits, `_`, `-`, `.` or `:`, such as one set by a proxy, keeps it, and any other gets a new UUID. `server.requestLog: false` turns it off. An app that mounts `adminx()` itself logs requests its own way.
 
@@ -567,7 +594,12 @@ const { baseUrl, close } = await listen(app);
 | [`crud-schema.test.ts`](src/core/__tests__/crud-schema.test.ts) | The schemas for every column type and field option, filters, `where` and `describeField` | Parses sample input |
 | [`aggregate-schema.test.ts`](src/core/__tests__/aggregate-schema.test.ts) | The aggregate query string and MCP input, and their messages | Parses sample input |
 | [`table-definition.test.ts`](src/core/__tests__/table-definition.test.ts) | Table and index DDL | Compares the SQL text |
-| [`database.test.ts`](src/core/__tests__/database.test.ts) | The `DATE` parser, pools passed in, and the message when no database is set | Calls `createDatabase` with a fake pool |
+| [`sync-tables.test.ts`](src/core/__tests__/sync-tables.test.ts) | What AdminX creates at startup, and what it only logs | Passes a fake database, with tables from [`live.ts`](src/migrate/__tests__/live.ts) |
+| [`compare.test.ts`](src/migrate/__tests__/compare.test.ts) | Every change `adminx migrate` can make, its SQL, its checks and its messages | Compares definitions with tables from `live.ts` |
+| [`column-types.test.ts`](src/migrate/__tests__/column-types.test.ts) | Which column types hold each other's values, and which can become each other | Unit tests, over every column type |
+| [`migration.test.ts`](src/migrate/__tests__/migration.test.ts) | Checks, the lock, the transaction, and `toSql` | Passes a fake database |
+| [`requests.test.ts`](src/migrate/__tests__/requests.test.ts) | `--rename`, `--fill` and `--drop`, and their messages | Unit tests |
+| [`database.test.ts`](src/core/__tests__/database.test.ts) | The `DATE` parser, pools passed in, transactions, descriptions, and the message when no database is set | Calls `createDatabase` with a fake pool |
 | [`sql.test.ts`](src/core/__tests__/sql.test.ts) | `quoteIdent` and `escapeLike` | Unit tests |
 | [`define.test.ts`](src/entities/__tests__/define.test.ts) | `defineEntity`'s defaults, and the names it makes | Unit tests |
 | [`check.test.ts`](src/entities/__tests__/check.test.ts) | Every problem `findEntityProblems` finds, its message and its place | Checks definitions with mistakes, and random ones made by [`arbitrary-definition.ts`](src/entities/__tests__/arbitrary-definition.ts) with fast-check: it must never throw, and what it accepts must work |
@@ -575,12 +607,15 @@ const { baseUrl, close } = await listen(app);
 | [`rules.test.ts`](src/entities/__tests__/rules.test.ts) | `brokenRules` and `describeRules` | Unit tests |
 | [`load-entities.test.ts`](src/__tests__/load-entities.test.ts) | JSON files and folders in `entities`, and the messages for files that can't be read | Writes files to a temporary folder |
 | [`load.test.ts`](src/cli/__tests__/load.test.ts) | That the CLI reads paths from the config file's folder, and how it reports definitions with mistakes | Loads configs from a temporary folder |
+| [`migrate.test.ts`](src/cli/__tests__/migrate.test.ts) | What `adminx migrate` prints and asks, and its exit codes | Runs the command with a fake pool |
 | [`mcp.test.ts`](src/cli/__tests__/mcp.test.ts) | That `adminx mcp` sees changes to the project, keeps standard output for the protocol, and ends with its client | Starts the CLI from source, in a temporary folder |
 | [`server.test.ts`](src/builder/__tests__/server.test.ts) | The builder's tools, previews, approval and refusals | Connects the SDK's client in memory, once for each protocol version, with a client that accepts, declines, cancels or can't ask |
 | [`json.test.ts`](src/builder/__tests__/json.test.ts) | How the builder formats definitions, and finds the JSON Schema | Unit tests, and random values with fast-check |
 | [`query.test.ts`](src/http/__tests__/query.test.ts) | `parseQuery` | Unit tests |
 | [`mcp.test.ts`](src/mcp/__tests__/mcp.test.ts) | The MCP endpoint, its tools, its host checks, and an app that parses JSON first | Connects the SDK's client over HTTP, once for each protocol version |
 | [`document.test.ts`](src/openapi/__tests__/document.test.ts) | The documented filter and aggregate parameters, and the operationIds | Generates the OpenAPI document and inspects it |
+| [`docs-ui.test.ts`](src/openapi/__tests__/docs-ui.test.ts) | The redirect to the docs page, which never leaves the site | Sends raw request targets to an app |
+| [`markdown.test.ts`](src/openapi/__tests__/markdown.test.ts) | Text escaped for a markdown table | Calls `tableCell` |
 | [`llms-txt.test.ts`](src/openapi/__tests__/llms-txt.test.ts) | `/llms.txt`, including under a mount path | Fetches it from an app, and generates it for a test entity |
 | [`reference.test.ts`](src/openapi/__tests__/reference.test.ts) | The Markdown reference that `adminx generate docs` writes | Generates it for the example entities |
 
@@ -588,7 +623,17 @@ const { baseUrl, close } = await listen(app);
 
 `sql-safety.test.ts` accepts only the words, symbols and string literals that `crud-service.ts` writes today. When you add SQL there, such as a new keyword or function, the suite fails until you add it to the lists at the top of the test file. Add only text that the code writes itself, never anything from a request.
 
-Only the CLI's config loading has unit tests. The [smoke test](#build-and-publish), which CI runs, covers the commands against a packed tarball and a real database. More tests against a real Postgres are planned ([#5](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/5)).
+The integration tests in [`src/__tests__/integration/`](src/__tests__/integration/) run against a real Postgres. Start one with `pnpm db:up`, and run `pnpm test:integration` from the repository root; CI does too. Each file gets a schema of its own from [`harness.ts`](src/__tests__/integration/harness.ts), which is dropped afterwards.
+
+| File | Covers |
+| --- | --- |
+| [`api.integration.test.ts`](src/__tests__/integration/api.integration.test.ts) | Tables and indexes, every column type, errors, filters and unknown keys |
+| [`json-entities.integration.test.ts`](src/__tests__/integration/json-entities.integration.test.ts) | An entity from a JSON file, its rules, and rows that a new rule would refuse |
+| [`migrate.integration.test.ts`](src/__tests__/integration/migrate.integration.test.ts) | Each kind of change `adminx migrate` makes to a table with rows, what it refuses, and tables that AdminX didn't make |
+| [`migrate-command.integration.test.ts`](src/__tests__/integration/migrate-command.integration.test.ts) | The command itself, as a deployment runs it |
+| [`migrate-any.integration.test.ts`](src/__tests__/integration/migrate-any.integration.test.ts) | Random pairs of definitions, rows and options, made with fast-check: a migration that can be made works, keeps every row, and leaves a table that matches and that the API can use. Set `MIGRATE_RUNS` to try more than 200. |
+
+The commands without unit tests, such as `start` and `generate`, are covered by the [smoke test](#build-and-publish), which CI runs against a packed tarball and a real database.
 
 ## Build and publish
 
@@ -610,13 +655,13 @@ The root `pnpm build` builds every package in dependency order. This package lis
 
 To pack it, run `pnpm pack:adminx` from the root. [`prepack.mjs`](scripts/prepack.mjs) runs first. It refuses to pack an incomplete build, copies the repository's `LICENSE` into the package, and writes the package's `README.md`, the one npm shows, from the repository's README: it drops the parts between `<!-- not-on-npm -->` and `<!-- /not-on-npm -->`, and points relative links at GitHub. Both files are generated, and git ignores them.
 
-To check a tarball the way a user would, run [`scripts/smoke-test.mjs`](../../scripts/smoke-test.mjs) from the repository root, with a database it may create `products` and `customers` tables in:
+To check a tarball the way a user would, run [`scripts/smoke-test.mjs`](../../scripts/smoke-test.mjs) from the repository root, with a database it may create `products`, `customers` and `suppliers` tables in:
 
 ```sh
 DATABASE_URL=postgres://adminx:adminx@localhost:5433/adminx node scripts/smoke-test.mjs dist/adminxjs-0.2.0.tgz
 ```
 
-It installs the tarball into an empty project with npm, runs `init`, `check` and the `generate` commands, starts the server, and calls each part. CI runs it on Node.js 22 and 24, against a Postgres service.
+It installs the tarball into an empty project with npm, runs `init`, `check`, `migrate` and the `generate` commands, starts the server, and calls each part. CI runs it on Node.js 22 and 24, against a Postgres service.
 
 A release publishes the same tarball. When a GitHub release tagged `v<version>` is published, [the release workflow](../../.github/workflows/release.yml) checks the tag against `version` in `package.json`, runs `pnpm check` and the smoke test, and publishes to npm with provenance. [Releases](../../CONTRIBUTING.md#releases) lists the steps.
 
@@ -628,13 +673,14 @@ Apps run AdminX in one of two ways: mounted in their own Express app with `admin
 - The standalone server listens on `localhost` by default. In a container, or to accept connections from other machines, set `HOST=0.0.0.0` or pass `--host`.
 - Behind a proxy on another host, set `server.trustProxy`, such as the number of proxy hops, so that the rate limiter sees each client's address ([behind a reverse proxy](../../docs/configuration.md#behind-a-reverse-proxy)). Don't set it to `true`: clients could then send any `X-Forwarded-For` value and get a fresh rate limit on every request.
 - There's no authentication yet ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can reach AdminX can read and change every record. In an app, put the app's own authentication in front of it, as in `app.use("/backoffice", requireAdmin, adminx(config))`. Turn MCP off with `mcp: false` unless you need it.
-- To manage the schema yourself, set `syncTables: false`, and apply the output of `adminx generate sql` with your migration tool.
+- When a definition changed, run `adminx migrate --yes` before the new version starts ([In a deployment](../../docs/migrations.md#in-a-deployment)).
+- To manage the schema with another migration tool, set `syncTables: false`, and let `adminx migrate --out` write the SQL ([With another migration tool](../../docs/migrations.md#with-another-migration-tool)).
 
 ## Extending the library
 
 ### Add or change an entity
 
-No library code is involved. In the playground, add a JSON file to [`playground/entities/`](../../playground/entities/), or a TypeScript file whose entity you add to `entities` in [`adminx.config.ts`](../../playground/adminx.config.ts); an app does the same in its own config. Follow [Add an entity](../../AGENTS.md#add-an-entity), or run `/add-entity` in Claude Code. Remember that a changed definition doesn't alter an existing table ([Changing an entity](../../docs/entities.md#changing-an-entity)).
+No library code is involved. In the playground, add a JSON file to [`playground/entities/`](../../playground/entities/), or a TypeScript file whose entity you add to `entities` in [`adminx.config.ts`](../../playground/adminx.config.ts); an app does the same in its own config. Follow [Add an entity](../../AGENTS.md#add-an-entity), or run `/add-entity` in Claude Code. When you change an entity whose table exists, run `pnpm db:migrate` too ([Migrations](../../docs/migrations.md)).
 
 ### Add a column type
 
@@ -644,7 +690,8 @@ No library code is involved. In the playground, add a JSON file to [`playground/
 4. In [`entities/columns.ts`](src/entities/columns.ts), decide whether it can be searched and sorted, and which filter operators it takes in `filterOperators`. In [`entities/utils.ts`](src/entities/utils.ts), decide whether aggregates can sum it or group it by date (`aggregateColumns` and `dateColumns`).
 5. Give it an example value in `exampleValue` in [`openapi/reference.ts`](src/openapi/reference.ts).
 6. Give it an input in the admin panel ([its guide](../admin-ui/README.md)).
-7. Test the DDL and the schemas, and add it to [Column types](../../docs/entities.md#column-types).
+7. In [`migrate/column-types.ts`](src/migrate/column-types.ts), add the name that Postgres reports for it to `TYPE_NAMES`, and decide in `conversion` which types can become it, and what it can become.
+8. Test the DDL, the schemas and the conversions, and add it to [Column types](../../docs/entities.md#column-types).
 
 ### Add an entity or field option
 
@@ -746,7 +793,7 @@ Hooks and custom endpoints for entities are planned ([#14](https://github.com/Di
 | `AdminX needs a Postgres database. Set DATABASE_URL…` | Copy `playground/.env.example` to `playground/.env`. In an app, set `DATABASE_URL` or pass `database` to `adminx()`. |
 | `No adminx.config.ts in …` | Run the CLI in the folder that holds the config, pass `--config <file>`, or create one with `adminx init`. |
 | `… problems in the entity definitions: …` at startup | Fix what each line says, and run `adminx check` to check again without a database. [Checks](../../docs/entities.md#checks) explains what's refused. |
-| `Table "…" already exists without column(s): …` | The definition gained fields after its table was created, and tables aren't migrated. In development, drop the table, or run `pnpm db:reset` to delete all data, then restart. |
+| ``Table "…" doesn't match its definition. `npx adminx migrate` would …`` | The definition changed after its table was created. Run `pnpm db:migrate`, or `npx adminx migrate` in an app ([Migrations](../../docs/migrations.md)). |
 | `AdminX: the … and … paths are both "…"`, or `… must start with "/"` | Give each part its own path, starting with `/`. |
 | `EADDRINUSE` | Something else uses the port. Stop it, pass `--port`, or change `PORT` in `.env`. |
 | `/admin` on port 8080 says the admin panel hasn't been built | Build it with `pnpm --filter @adminx/admin-ui build`, or use the dev server at http://localhost:3000/admin, which `pnpm dev` starts. |

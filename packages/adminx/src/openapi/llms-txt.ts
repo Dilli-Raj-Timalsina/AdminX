@@ -1,8 +1,10 @@
-import { type Request, Router } from "express";
+import { Router } from "express";
 
 import { LIST_PAGE_SIZE } from "@/core/crud-schema";
 import { type IEntity, describeRules } from "@/entities";
+import { perMountPath } from "@/http/per-mount";
 import { describeEntity } from "@/mcp/server";
+import { tableCell } from "./markdown";
 
 export type LlmsTxtOptions = {
   /** The file's heading. Default: "AdminX API". */
@@ -14,9 +16,6 @@ export type LlmsTxtOptions = {
   /** The MCP endpoint's path, or null when it's turned off. Default: "/mcp". */
   mcpPath?: string | null;
 };
-
-/** A value for a markdown table cell, which can't hold a pipe or a line break. */
-const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 
 const code = (text: string) => `\`${text}\``;
 
@@ -83,13 +82,11 @@ export const generateLlmsTxt = (
         (field.operators ?? []).join(", "),
         notes.join("; "),
       ];
-      lines.push(`| ${row.map(cell).join(" | ")} |`);
+      lines.push(`| ${row.map(tableCell).join(" | ")} |`);
     }
   }
   return `${lines.join("\n")}\n`;
 };
-
-const MAX_CACHED_MOUNTS = 100;
 
 /**
  * Serves the llms.txt file. Its links include the path AdminX is mounted at, so the file is built once for each
@@ -99,28 +96,18 @@ export const createLlmsTxtRouter = (
   entities: IEntity[],
   { path, apiPath, docsPath, mcpPath, title }: Required<LlmsTxtOptions> & { path: string },
 ): Router => {
-  // One copy for each mount path. A mount path with parameters, such as "/:tenant", has many, so the cache is cleared
-  // when it fills up rather than growing without bound.
-  const built = new Map<string, string>();
-  const forMount = (req: Request) => {
-    const mount = req.baseUrl;
-    let body = built.get(mount);
-    if (body === undefined) {
-      const prefix = (value: string | null) => (value === null ? null : `${mount}${value}`);
-      body = generateLlmsTxt(entities, {
-        title,
-        apiPath: `${mount}${apiPath}`,
-        docsPath: prefix(docsPath),
-        mcpPath: prefix(mcpPath),
-      });
-      if (built.size >= MAX_CACHED_MOUNTS) built.clear();
-      built.set(mount, body);
-    }
-    return body;
-  };
+  const forMount = perMountPath((mount) => {
+    const prefix = (value: string | null) => (value === null ? null : `${mount}${value}`);
+    return generateLlmsTxt(entities, {
+      title,
+      apiPath: `${mount}${apiPath}`,
+      docsPath: prefix(docsPath),
+      mcpPath: prefix(mcpPath),
+    });
+  });
   const router = Router();
   router.get(path, (req, res) => {
-    res.type("text/markdown; charset=utf-8").send(forMount(req));
+    res.type("text/markdown; charset=utf-8").send(forMount(req.baseUrl));
   });
   return router;
 };

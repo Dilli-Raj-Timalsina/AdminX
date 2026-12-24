@@ -20,18 +20,20 @@ pnpm dev                                     # the playground's API on :8080, th
 | `pnpm --filter @adminx/admin-ui test` | Run the admin panel's unit and component tests (Vitest, Testing Library, jsdom; no database needed) |
 | `pnpm test:integration` | Run the integration tests against Postgres (`pnpm db:up` first, `DATABASE_URL` if not on :5433). Not part of `pnpm check`; CI runs them. |
 | `pnpm test:e2e` | Run the browser tests of the admin panel in `e2e/` (Playwright; `pnpm db:up` and `pnpm build` first, `DATABASE_URL` if not on :5433). Not part of `pnpm check`; CI runs them. |
+| `pnpm --filter @adminx/e2e screenshots` | Take the README's pictures of the admin panel again, after changing how it looks (`pnpm db:up` and `pnpm build` first, `DATABASE_URL` if not on :5433) |
 | `pnpm --filter adminxjs lint:fix` | Apply Biome's formatting and lint fixes to the library |
 | `pnpm --filter @adminx/admin-ui lint:fix` | The same for the admin panel |
 | `pnpm dev:api` / `pnpm dev:admin` | Run the playground's API, or the admin panel's dev server, alone |
 | `pnpm --filter @adminx/playground check-entities` | Validate the playground's entities without a database (`adminx check`) |
 | `pnpm pack:adminx` | Build the npm tarball into `dist/`, then `node scripts/smoke-test.mjs dist/adminxjs-*.tgz` installs and tests it like a user would (needs `DATABASE_URL`) |
+| `pnpm db:migrate` | Change the playground's tables to match its entities, after you confirm (`adminx migrate`). `--dry-run` only prints the SQL. |
 | `pnpm db:reset` | Delete the database's data and start fresh |
 
 ## Map
 
 | Path | What's there |
 | --- | --- |
-| `e2e/` | Playwright tests that drive the admin panel against the built playground |
+| `e2e/` | Playwright tests that drive the admin panel against the built playground, and `readme/`, which takes the README's pictures |
 | `playground/entities/` | The sample entity definitions, one file each, in TypeScript or JSON |
 | `playground/adminx.config.ts` | Registers them in `entities`, and sets the titles |
 | `packages/adminx/src/entities/` | The definition format (`types.ts`, and `schema.ts` for JSON), its checks (`shape.ts`, `check.ts`), its rules (`rules.ts`), and `defineEntity` and its defaults (`define.ts`, `resolve.ts`) |
@@ -39,6 +41,7 @@ pnpm dev                                     # the playground's API on :8080, th
 | `packages/adminx/src/core/` | Table DDL, Zod schemas, and the SQL for each operation (`crud-service.ts`) |
 | `packages/adminx/src/http/`, `src/openapi/`, `src/mcp/` | Express routes, the OpenAPI docs and llms.txt, and the MCP server |
 | `packages/adminx/src/adminx.ts`, `src/cli/` | The `adminx()` middleware and the `adminx` CLI |
+| `packages/adminx/src/migrate/` | Compares the tables in the database with the definitions, at startup and for `adminx migrate` ([docs/migrations.md](docs/migrations.md)) |
 | `packages/adminx/src/builder/` | `adminx mcp`, the MCP server that lets agents add and change entities ([docs/builder.md](docs/builder.md)) |
 | `packages/admin-ui/src/` | The admin panel: a Vite and React app, built into the package |
 | `packages/adminx/GUIDE.md`, `packages/admin-ui/README.md` | How each package works, file by file, and how to extend it |
@@ -113,7 +116,7 @@ In this repository, the entities live in the playground. In a project that uses 
 - **Rules**, in `saveOptions`: `trim: true` for user-typed text, `min` and `max` for numbers, and for text `minLength`, `maxLength`, `format: "email"` or `"url"`, and `pattern` with a `patternMessage`. Only for anything else, and only in TypeScript, `validate: (value) => (bad ? { error: "message" } : undefined)`.
 - **Timestamps:** set `dbConfig.timestamps: true` so each row gets `created_at` and `updated_at`, which the database fills in. Don't define fields with those column names as well.
 - **Relations:** keep `relations: []`. Relations aren't implemented yet ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)); store a referenced id in a `uuid` column instead.
-- **Changing an existing entity** doesn't alter its table, because tables are only created, never migrated ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)). In development, drop the table or run `pnpm db:reset`, then restart. `adminx generate sql` shows the table AdminX expects. Don't do that to data the user wants to keep without asking first.
+- **Changing an existing entity** doesn't change its table until you migrate it. Run `pnpm db:migrate --dry-run` (in another project, `npx adminx migrate --dry-run`) and show the user what it would change. Once they agree, run it with `--yes` instead of `--dry-run`. When a change needs a decision, the output says which option to add: `--rename` for a field with a new name, `--fill` for what existing rows get in a required column. Never use `--drop`, drop a table or run `pnpm db:reset` without asking first: that deletes data. [docs/migrations.md](docs/migrations.md) has the details.
 
 [docs/entities.md](docs/entities.md) documents every option.
 
@@ -132,7 +135,7 @@ In this repository, the entities live in the playground. In a project that uses 
 - **Tests:** Vitest files go in `__tests__/` next to the code. Pass a fake database as [`crud-service.test.ts`](packages/adminx/src/core/__tests__/crud-service.test.ts) does, or use `createTestApp` from [`helpers.ts`](packages/adminx/src/__tests__/helpers.ts) for HTTP tests. Add tests when you change SQL, schemas or MCP tools. For behavior only Postgres can confirm (constraints, DDL, real queries), add a `*.integration.test.ts` under `__tests__/integration/` using `startIntegrationApp`.
 - **The library is a library:** code in `packages/adminx/src` runs inside other people's apps. Read environment variables only as defaults, in `config.ts`, `core/database.ts`, `server.ts` and `cli/`. Don't change global state (such as `pg`'s type parsers), call `process.exit` outside `cli/`, or depend on the host app's middleware. Anything exported from `src/index.ts` is public API: changing it is a breaking change.
 - **Admin panel:** Vite, React 19 and wouter. Entity definitions reach it as JSON from `config.json`, so it never sees functions such as `saveOptions.validate`.
-- **Docs:** update `docs/` when behavior changes, and add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) for anything users will notice.
+- **Docs:** update `docs/` when behavior changes, name new tools, commands and options in `README.md` too (a test checks), and add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) for anything users will notice.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org/) with the scopes `adminx`, `admin-ui`, `playground`, `create-adminx`, `docs` and `ci`, for example `feat(adminx): add a uuid filter`.
 - **Don't** commit `.env` files or edit `pnpm-lock.yaml` by hand.
 

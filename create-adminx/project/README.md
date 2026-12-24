@@ -24,7 +24,7 @@ You need Node.js 22 or later, and Docker for the database. To use a Postgres dat
 
 Each model is an entity in `entities/`. Write it in TypeScript with `defineEntity`, as in the example `entities/products.ts`, and list it in `entities` in `adminx.config.ts`. Or write it as a [JSON file]({{docsUrl}}/entities.md#in-a-json-file) such as `entities/customers.json`, which needs no import. AdminX creates the table, the endpoints, the API docs, the admin pages and the MCP tools for it, and `{{run}} check` finds the mistakes in a definition.
 
-AdminX creates tables but doesn't migrate them yet. After you change an entity's columns, drop its table in development, or run `{{run}} db:reset` to delete all the data, then restart.
+When you change an entity whose table exists already, run `{{run}} db:migrate`. It shows what would change in the table and asks before it does it, and your rows keep their values. The [migrations guide]({{docsUrl}}/migrations.md) has the details.
 
 The [entity reference]({{docsUrl}}/entities.md) covers every option, column type and validation rule. Coding agents such as Claude Code read [AGENTS.md](AGENTS.md).
 
@@ -39,6 +39,7 @@ An AI agent can also add entities through AdminX's [builder]({{docsUrl}}/builder
 | `{{run}} check` | Check the entity definitions, without a database, then type-check |
 | `{{run}} docs` | Write static API docs into `api-docs/`: Swagger UI, `openapi.json` and a Markdown reference |
 | `{{run}} db:up` / `{{run}} db:down` | Start or stop the database |
+| `{{run}} db:migrate` | Change the tables to match the entities, after you confirm |
 | `{{run}} db:reset` | Delete the database's data and start fresh |
 
 ## Use it in an Express app
@@ -57,4 +58,4 @@ app.listen(3000);
 
 ## Documentation
 
-AdminX's guides for this version are on GitHub: {{docsUrl}}. They cover [configuration]({{docsUrl}}/configuration.md), [entities]({{docsUrl}}/entities.md), [the generated API]({{docsUrl}}/api.md), [the CLI]({{docsUrl}}/cli.md) and [the MCP server]({{docsUrl}}/mcp.md).
+AdminX's guides for this version are on GitHub: {{docsUrl}}. They cover [configuration]({{docsUrl}}/configuration.md), [entities]({{docsUrl}}/entities.md), [migrations]({{docsUrl}}/migrations.md), [the generated API]({{docsUrl}}/api.md), [the CLI]({{docsUrl}}/cli.md) and [the MCP server]({{docsUrl}}/mcp.md).

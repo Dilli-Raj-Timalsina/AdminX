@@ -1,0 +1,11 @@
+{
+  "key": "customers",
+  "dbConfig": { "timestamps": true },
+  "display": { "description": "People who buy from us" },
+  "fields": [
+    { "key": "name", "dbConfig": { "type": "varchar" }, "inputOptions": { "required": true } },
+    { "key": "email", "dbConfig": { "type": "varchar", "unique": true }, "saveOptions": { "format": "email" } },
+    { "key": "city", "dbConfig": { "type": "varchar", "nullable": true } },
+    { "key": "newsletter", "dbConfig": { "type": "boolean" } }
+  ]
+}

@@ -262,13 +262,7 @@ The option adds two fields with `dbConfig.autoTimestamp`, which you can also put
 
 `"create"` fills the column when the row is inserted, and `"update"` also refreshes it on every update. The column must be a `date`, `timestamp` or `timestamptz`.
 
-Turning timestamps on for a table that already exists doesn't add the columns (see [Changing an entity](#changing-an-entity)), and updates fail until they exist. To add them:
-
-```sql
-ALTER TABLE products
-  ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
-```
+After you turn timestamps on for a table that already exists, run [`adminx migrate`](migrations.md) to add the columns: updates fail until they exist. The rows that are there get the current time in both.
 
 ## Validation rules
 
@@ -360,14 +354,13 @@ The types are `many-to-one`, `one-to-one`, `one-to-many` and `many-to-many`.
 
 ## Changing an entity
 
-Tables are created with `CREATE TABLE IF NOT EXISTS` and never altered, so changing a definition doesn't change a table that already exists. When a definition has columns its table lacks, AdminX logs a warning at startup naming them.
+AdminX creates the table of a new entity when it starts, but it doesn't change the columns of a table that exists. When one no longer matches its definition, AdminX logs what's different, and requests that use a missing column fail. `adminx migrate` changes the table, and keeps the rows and their values:
 
-Until migrations exist ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)), either:
+```sh
+npx adminx migrate
+```
 
-- alter the table yourself, for example `ALTER TABLE products ADD COLUMN price DOUBLE PRECISION NOT NULL DEFAULT 0;`, or
-- in development, drop the table and restart AdminX.
-
-`adminx generate sql` prints the `CREATE TABLE` statement AdminX expects, to compare with the table you have.
+It shows the SQL and asks before it runs it. [Migrations](migrations.md) says what each change in a definition does to the table, how to rename a column without losing its values, and how to migrate in a deployment.
 
 ## Full example
 

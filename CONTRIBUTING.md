@@ -31,6 +31,8 @@ pnpm dev     # the playground's API on http://localhost:8080, the admin panel wi
 
 `pnpm install` also installs a pre-commit hook that formats and lints the files you stage.
 
+Run `pnpm install` again after you pull or switch branches. When the installed dependencies are behind `pnpm-lock.yaml`, pnpm stops scripts with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` and `Run "pnpm install"` (the `verifyDepsBeforeRun` setting in [`pnpm-workspace.yaml`](pnpm-workspace.yaml)).
+
 `pnpm dev` runs the library from source, so changes to `packages/adminx/src` restart the API and changes to `packages/admin-ui/src` reload the page. The playground's API also serves the built admin panel at http://localhost:8080/admin once you've run `pnpm build`.
 
 ## Project layout
@@ -43,6 +45,7 @@ pnpm dev     # the playground's API on http://localhost:8080, the admin panel wi
 | [`create-adminx/`](create-adminx/) | `npm create adminx`, published on its own. `project/` is the project it creates; `npm test` in that folder packs and tests it. |
 | [`docs/`](docs/) | Documentation |
 | [`scripts/smoke-test.mjs`](scripts/smoke-test.mjs) | Installs a packed `adminxjs` into a new project and checks it works |
+| [`scripts/create-adminx-test.mjs`](scripts/create-adminx-test.mjs) | Creates a project with a packed `create-adminx` and checks it works |
 | [`docker-compose.yml`](docker-compose.yml) | The development database |
 
 [docs/architecture.md](docs/architecture.md) explains how an entity definition becomes a table, a validated API and an admin page.
@@ -73,8 +76,15 @@ Keep each pull request to one change. Small pull requests are quicker to review 
 - The admin panel's unit and component tests use Vitest with [Testing Library](https://testing-library.com) and jsdom, and live in `__tests__` folders next to the code they test, such as [`entity-form.test.ts`](packages/admin-ui/src/lib/__tests__/entity-form.test.ts). `pnpm test` runs them with the library's; run `pnpm --filter @adminx/admin-ui test:watch` while you work. [`form-builder.test.tsx`](packages/admin-ui/src/components/admin/form/__tests__/form-builder.test.tsx) shows how to render a component. They need no database or browser.
 - Tests for SQL generation assert the exact query and parameters. [`crud-service.test.ts`](packages/adminx/src/core/__tests__/crud-service.test.ts) shows the pattern. HTTP tests mount `adminx()` on a fake database with `createTestApp` from [`helpers.ts`](packages/adminx/src/__tests__/helpers.ts).
 - For changes to packaging, the CLI or the admin panel's assets, run `pnpm pack:adminx` and then `DATABASE_URL=… node scripts/smoke-test.mjs dist/adminxjs-<version>.tgz`, which installs the tarball in an empty project and uses it as a user would. CI runs it on every pull request.
+- For changes to `create-adminx`, run `npm test` in that folder. Then, with the same tarball, run `DATABASE_URL=… node scripts/create-adminx-test.mjs dist/adminxjs-<version>.tgz`. It creates a project as `npm create adminx` does, install and first commit included, runs the project's `npm run check`, starts it and calls it. CI runs it on every pull request, on Node 22 and 24.
 - Integration tests run against a real Postgres: `pnpm db:up`, then `pnpm test:integration`. They live in `packages/adminx/src/__tests__/integration/` as `*.integration.test.ts`, use `startIntegrationApp` from [`harness.ts`](packages/adminx/src/__tests__/integration/harness.ts), and each test file gets its own schema, dropped afterwards. They read `DATABASE_URL`, and default to the Compose database on `localhost:5433` (set it if you changed `ADMINX_DB_PORT`). `pnpm test` and `pnpm check` skip them and need no database; CI runs them on every pull request.
 - Browser tests drive the admin panel with [Playwright](https://playwright.dev). They live in [`e2e/`](e2e/) and run against the built playground and a real Postgres, in their own schema. Run `pnpm db:up`, `pnpm build`, `pnpm --filter @adminx/e2e exec playwright install chromium` once, then `pnpm test:e2e` (set `DATABASE_URL` if you changed `ADMINX_DB_PORT`; `E2E_CHANNEL=chrome` uses an installed Chrome). CI runs them on every pull request and uploads the Playwright report when they fail. `pnpm check` skips them.
+
+### The README
+
+- [`README.md`](README.md) names everything AdminX offers. [`readme.test.ts`](packages/adminx/src/__tests__/readme.test.ts) fails when a tool, a command or an option is missing from it, so add yours there too.
+- Its pictures show the shop in [`e2e/readme/`](e2e/readme/). When you change how the admin panel looks, take them again: `pnpm db:up`, `pnpm build`, then `pnpm --filter @adminx/e2e screenshots` (set `DATABASE_URL` if you changed `ADMINX_DB_PORT`). It writes them to `docs/images/`, and keeps the shop's tables in a schema of its own, dropped afterwards.
+- npm shows the same README, without the parts between `<!-- not-on-npm -->` and `<!-- /not-on-npm -->`.
 
 ### GitHub Actions workflows
 
