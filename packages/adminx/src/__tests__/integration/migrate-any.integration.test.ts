@@ -269,8 +269,8 @@ it(
       ),
       { numRuns: runs },
     );
-    // Otherwise this wouldn't prove much.
-    expect(seen.migrated).toBeGreaterThan(runs / 5);
+    // Otherwise this wouldn't prove much. About a quarter migrate, so a tenth leaves room for chance.
+    expect(seen.migrated).toBeGreaterThan(runs / 10);
     expect(seen.refused).toBeGreaterThan(runs / 10);
   },
 );
