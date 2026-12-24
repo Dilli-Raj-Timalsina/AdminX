@@ -17,3 +17,19 @@ test("the docs page renders the API", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /AdminX Playground API/ })).toBeVisible();
   await expect(page.locator(".opblock-tag", { hasText: "books" }).first()).toBeVisible();
 });
+
+test("a list page loads its own code, and other pages load theirs when opened", async ({ page }) => {
+  const scripts: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname);
+  });
+
+  await page.goto("/admin/books/list");
+  await expect(page.getByRole("heading", { name: "Books" })).toBeVisible();
+  expect(scripts.some((path) => /\/list-page-[\w-]+\.js$/.test(path))).toBe(true);
+  expect(scripts.filter((path) => /\/(designer|connect)-page-/.test(path))).toEqual([]);
+
+  await page.getByRole("link", { name: "Connect an AI client" }).click();
+  await expect(page.getByRole("heading", { name: "Connect an AI client" })).toBeVisible();
+  expect(scripts.some((path) => /\/connect-page-[\w-]+\.js$/.test(path))).toBe(true);
+});
