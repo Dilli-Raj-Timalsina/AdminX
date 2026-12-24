@@ -134,3 +134,36 @@ describe("POST /api/<table>", () => {
     });
   });
 });
+
+describe("date columns", () => {
+  const BOOK_ID = "4c1b2a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b";
+  const patch = async (data: unknown) => {
+    const response = await fetch(`${baseUrl}/api/books/${BOOK_ID}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return { status: response.status, body: (await response.json()) as any };
+  };
+
+  it.each(["01/02/2024", "2024-02-30", "2024 (junk)"])(
+    "answers %s with 400 naming the field and the format, before any query",
+    async (value) => {
+      const { status, body } = await patch({ published_on: value });
+      expect(status).toBe(400);
+      expect(body.message).toBe("Invalid input: published_on: Invalid date. Use YYYY-MM-DD, such as 2025-01-31");
+      expect(query).not.toHaveBeenCalled();
+
+      const filtered = await get(`/api/books?published_on[gte]=${encodeURIComponent(value)}`);
+      expect(filtered.status).toBe(400);
+      expect(filtered.body.message).toContain("published_on.gte: Invalid date. Use YYYY-MM-DD");
+      expect(query).not.toHaveBeenCalled();
+    },
+  );
+
+  it("stores and filters by an ISO date as it's sent", async () => {
+    expect((await patch({ published_on: "2024-01-02" })).status).toBe(200);
+    expect(query.mock.calls[0][1]).toContain("2024-01-02");
+    expect((await get("/api/books?published_on[gte]=2024-01-02&created_at[lt]=2026-12-24T09:30:00Z")).status).toBe(200);
+  });
+});

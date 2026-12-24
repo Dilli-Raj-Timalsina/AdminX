@@ -11,6 +11,7 @@ test("creates a record without touching the checkbox, and finds it in the list",
   await page.getByRole("option", { name: "Technology" }).click();
   await page.getByRole("group", { name: "Formats" }).getByLabel("Paperback").click();
   await page.getByLabel("Price").fill("24.5");
+  await page.getByLabel("Published on").fill("2024-01-02");
   // "In print" is left alone: an unchecked box must save as false, not be missing.
   await page.getByRole("button", { name: "Save" }).click();
 
@@ -22,5 +23,12 @@ test("creates a record without touching the checkbox, and finds it in the list",
   await expect(bookRows(page).first()).toContainText(title);
 
   const [book] = await findBooks(request, title);
-  expect(book).toMatchObject({ title, genre: "technology", formats: ["paperback"], price: 24.5, in_print: false });
+  expect(book).toMatchObject({
+    title,
+    genre: "technology",
+    formats: ["paperback"],
+    price: 24.5,
+    in_print: false,
+    published_on: "2024-01-02",
+  });
 });

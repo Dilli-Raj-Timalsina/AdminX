@@ -310,7 +310,8 @@ The MCP tools use the same builders, plus `generateIdSchema` for the id as a JSO
 | `smallint`, `integer` | a whole number within the column's range |
 | `float` | a number |
 | `boolean` | `true` or `false` |
-| `date`, `timestamp`, `timestamptz` | a string that `Date.parse` understands |
+| `date` | an ISO 8601 date, `YYYY-MM-DD` |
+| `timestamp`, `timestamptz` | an ISO 8601 date-time, with an optional offset, or a date |
 | `uuid` | a UUID |
 | `jsonb` | any JSON value |
 

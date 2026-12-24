@@ -119,6 +119,20 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("refuses a date that isn't ISO 8601, in changes and in where, saying which format to use", async () => {
+    const changed = await client.callTool({
+      name: "books_update",
+      arguments: { id: USER_ID, changes: { published_on: "01/02/2024" } },
+    });
+    expect(changed.isError).toBe(true);
+    expect(text(changed)).toContain("published_on: Invalid date. Use YYYY-MM-DD, such as 2025-01-31");
+
+    const listed = await client.callTool({ name: "books_list", arguments: { where: { published_on: "2024-02-30" } } });
+    expect(listed.isError).toBe(true);
+    expect(text(listed)).toContain("Invalid date. Use YYYY-MM-DD");
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("rejects unknown fields instead of dropping them", async () => {
     const result = await client.callTool({
       name: "users_create",

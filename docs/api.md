@@ -199,6 +199,19 @@ Entities with [timestamps](entities.md#timestamps) also return `created_at` and 
 
 A `date` column comes back as `YYYY-MM-DD` text, such as `"2019-09-13"`, the same calendar day whatever the server's time zone. A `timestamptz` column comes back as an ISO 8601 date-time in UTC, such as `"2026-12-20T06:45:00.000Z"`.
 
+### Dates and times
+
+Dates and times are ISO 8601, in request bodies, filters and MCP tools alike. Anything else gets a 400 that names the field and the format, before any query runs.
+
+| Column type | Accepts | Examples |
+| --- | --- | --- |
+| `date` | `YYYY-MM-DD` | `2025-01-31` |
+| `timestamp`, `timestamptz` | a date and a time, to the minute or the second with any fraction, with an optional offset (`Z`, or `+HH:MM`), or a date alone for midnight | `2025-01-31T09:30:00Z`, `2025-01-31T09:30:00.123+05:45`, `2025-01-31T09:30`, `2025-01-31` |
+
+- Days that don't exist, such as `2024-02-30`, are refused, and so are other formats, such as `01/02/2024`, which Postgres would read as January or February depending on its `DateStyle` setting.
+- A `timestamptz` without an offset is read in the database session's time zone (Postgres's `TimeZone` setting). Send `Z` or an offset to be sure.
+- A `timestamp` column has no time zone: Postgres drops an offset you send with one, and stores `2025-01-31T09:30:00+05:45` as 09:30.
+
 [entities.md](entities.md#column-types) lists what each column type accepts.
 
 ## Errors
@@ -245,6 +258,7 @@ Some other messages:
 | Unknown filter | `Invalid input: Unrecognized key(s) in object: 'rol'` |
 | Operator the column doesn't take | `Invalid input: is_active: Can't filter with "gt" here. This column's operators: eq, ne` |
 | Malformed filter value | `Invalid input: price.gte: Expected a number` |
+| Date that isn't `YYYY-MM-DD` | `Invalid input: published_on: Invalid date. Use YYYY-MM-DD, such as 2025-01-31` |
 | Period on a column that isn't a date | `Invalid input: groupBy.0: Only date columns can be grouped by month. Date columns: published_on, created_at, updated_at` |
 | Unknown sort column | `Invalid input: sort: Can't sort by "age". Sortable columns: id, name, role, email, is_active` |
 | Page size over 100 | `Invalid input: pageSize: Too big: expected number to be <=100` |
