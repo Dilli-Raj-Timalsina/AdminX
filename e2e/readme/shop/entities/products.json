@@ -1,0 +1,41 @@
+{
+  "key": "products",
+  "dbConfig": { "timestamps": true },
+  "display": { "description": "Things for sale" },
+  "fields": [
+    {
+      "key": "name",
+      "dbConfig": { "type": "varchar", "unique": true },
+      "inputOptions": { "required": true }
+    },
+    {
+      "key": "price",
+      "dbConfig": { "type": "float" },
+      "saveOptions": { "min": 0 }
+    },
+    {
+      "key": "category",
+      "dbConfig": { "type": "varchar", "indexed": true },
+      "inputOptions": {
+        "selectOptions": [
+          { "label": "Furniture", "value": "furniture" },
+          { "label": "Lighting", "value": "lighting" },
+          { "label": "Accessories", "value": "accessories" }
+        ]
+      }
+    },
+    {
+      "key": "tags",
+      "dbConfig": { "type": "jsonb", "nullable": true },
+      "inputOptions": {
+        "selectOptions": [
+          { "label": "New", "value": "new" },
+          { "label": "Bestseller", "value": "bestseller" },
+          { "label": "On sale", "value": "sale" }
+        ]
+      }
+    },
+    { "key": "inStock", "dbConfig": { "type": "boolean" } },
+    { "key": "releasedOn", "dbConfig": { "type": "date", "nullable": true } }
+  ]
+}
