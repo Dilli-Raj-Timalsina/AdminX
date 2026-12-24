@@ -64,6 +64,12 @@ describe("the list page", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it("links each row to its record's page", async () => {
+    api.getAllEntities.mockResolvedValue(page([{ id: "1", name: "Sprocket" }]));
+    renderList();
+    expect(await screen.findByRole("link", { name: "View" })).toHaveAttribute("href", "/gadgets/1");
+  });
+
   it("invites a first record when there are none", async () => {
     api.getAllEntities.mockResolvedValue(page([]));
     renderList();

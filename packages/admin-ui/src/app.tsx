@@ -13,6 +13,7 @@ const DesignerPage = lazy(() => import("@/pages/designer-page"));
 const ConnectPage = lazy(() => import("@/pages/connect-page"));
 const ListPage = lazy(() => import("@/pages/list-page"));
 const CreatePage = lazy(() => import("@/pages/create-page"));
+const RecordPage = lazy(() => import("@/pages/record-page"));
 
 /** The admin panel's own path, such as "/admin": the server puts it in the page's `<base href>`. */
 const basePath = () => new URL(document.baseURI).pathname.replace(/\/+$/, "");
@@ -40,6 +41,7 @@ export function App({ config }: { config: AdminConfig }) {
               <Route path="/connect" component={ConnectPage} />
               <Route path="/:table/list" component={ListPage} />
               <Route path="/:table/create" component={CreatePage} />
+              <Route path="/:table/:id" component={RecordPage} />
               <Route component={NotFound} />
             </Switch>
           </Suspense>

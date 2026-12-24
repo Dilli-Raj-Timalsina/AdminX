@@ -56,6 +56,9 @@ export const getAllEntities = (table: string, params: ListParams) => {
   return request("GET", `${entityPath(table)}?${query}`);
 };
 
+/** One row, by id. On success, `data.responseObject` is the row; when there's none, `status` is 404. */
+export const getEntity = (id: string, table: string) => request("GET", entityPath(table, id));
+
 /** The number of rows of an entity, or undefined when the API can't say. */
 export const countEntities = async (table: string) => {
   const result = await request("GET", `${entityPath(table)}?page=1&pageSize=1`);
