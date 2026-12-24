@@ -24,7 +24,7 @@ export default defineConfig({
 | --- | --- | --- |
 | `entities` | required | The entities to serve: from [`defineEntity`](entities.md), plain objects in the same format, or paths of [JSON files](entities.md#in-a-json-file) and of folders of them, such as `"./entities"`. |
 | `database` | `DATABASE_URL` | The Postgres database. See [Database](#database). |
-| `syncTables` | `true` | Create missing tables and indexes before the first request is served. Turn it off when a migration tool manages the schema; `adminx generate sql` prints the statements to start from. |
+| `syncTables` | `true` | Create missing tables and indexes before the first request is served, and log which tables [`adminx migrate`](migrations.md) would change. Turn it off when [another migration tool](migrations.md#with-another-migration-tool) manages the schema. |
 | `api.path` | `"/api"` | Where the REST API is served: `<path>/<table>` for each entity. |
 | `api.bodyLimit` | `"100kb"` | The largest request body the API and the MCP endpoint accept: a number of bytes, or a size such as `"1mb"`. |
 | `docs` | on | The OpenAPI document and Swagger UI. `false` turns them off. |
@@ -57,12 +57,12 @@ AdminX needs Postgres 13 or later: uuid primary keys use `gen_random_uuid()`, wh
 | --- | --- | --- |
 | A connection string | `"postgres://user:password@localhost:5432/shop"` | AdminX opens a connection pool, and `close()` ends it. |
 | node-postgres pool options | `{ host: "db", database: "shop", max: 20, ssl: true }` | The same as `new pg.Pool(options)`. |
-| A pool your app already has | `pool` | AdminX runs its queries on it and never ends it. Anything with a node-postgres `query()` works. |
+| A pool your app already has | `pool` | AdminX runs its queries on it and never ends it. Anything with a node-postgres `query()` works, except for `adminx migrate`, which needs a node-postgres `Pool` for its transaction. |
 | Nothing | | The `DATABASE_URL` environment variable, or else the `PGHOST` and `PGDATABASE` family that node-postgres reads. |
 
 AdminX reads `DATE` columns as text, such as `2026-05-01`, without changing how your own queries on a shared pool read them.
 
-Tables are created, never altered: adding a field to an existing entity doesn't add its column ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)). In development, drop the table and restart. Elsewhere, alter the table yourself, using `adminx generate sql` to see the column definitions AdminX expects.
+AdminX creates missing tables and indexes when it starts. It changes the columns of a table that exists only when you run [`adminx migrate`](migrations.md), which shows you the SQL first.
 
 ## Environment variables
 

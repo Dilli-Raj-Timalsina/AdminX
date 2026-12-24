@@ -196,7 +196,7 @@ describe("apply_preview's next step", () => {
     [{}, "it restarts by itself and creates the tables that are missing", "at /mcp,"],
     [
       { syncTables: false, mcp: { path: "/agents" } },
-      "add the SQL from the preview to the project's own",
+      "`npx adminx migrate --dry-run` prints the SQL for that",
       "at /agents,",
     ],
   ])("fits a config with %j", async (options, tables, tools) => {
@@ -249,7 +249,7 @@ describe("preview_entities", () => {
     expect(JSON.parse(read("entities/doctors.json"))).toEqual(doctors);
   });
 
-  it("says what a change does to the table, and that a table that exists stays as it is", async () => {
+  it("says what a change does to the table, and how to migrate one that exists", async () => {
     write("entities/people.json", { $schema: "../schema.json", ...patients });
     const { call, questions } = await connect({ answer: () => ({ action: "accept" }) });
     const { definition } = await call("get_entity", { key: "patients" });
@@ -262,6 +262,8 @@ describe("preview_entities", () => {
         { key: "phone", dbConfig: { type: "varchar", nullable: true } },
       ],
     };
+    const migrate =
+      "run `npx adminx migrate --dry-run`, show the person what it would change, and run `npx adminx migrate --yes` once they agree";
     const { entities, warnings, preview } = await call("preview_entities", { entities: [changed] });
     expect(entities[0]).toMatchObject({
       action: "change",
@@ -272,10 +274,20 @@ describe("preview_entities", () => {
         "changes the rules, names or inputs of name",
       ],
     });
-    expect(warnings[0]).toContain("Never drop a table to get there without their agreement");
-    await call("apply_preview", { preview });
-    expect(questions[0]).toContain("A table that already exists stays as it is");
+    // The table's SQL as a whole is only of use for a new one.
+    expect(entities[0]).not.toHaveProperty("sql");
+    expect(warnings[0]).toContain(`That may go for "patients". After you apply this, ${migrate}.`);
+    const { next } = await call("apply_preview", { preview });
+    expect(next).toContain(`Also change the tables that exist: ${migrate}.`);
+    expect(questions[0]).toContain("A table that already exists stays as it is until you or the agent run");
     expect(JSON.parse(read("entities/people.json"))).toEqual(changed);
+
+    const withoutPhone = await call("preview_entities", {
+      entities: [{ ...changed, fields: changed.fields.slice(0, 2) }],
+    });
+    expect(withoutPhone.entities[0].differences).toEqual([
+      "no longer has the column phone, which stays in the database with its values",
+    ]);
   });
 
   it("has nothing to apply when the project has the definition already", async () => {

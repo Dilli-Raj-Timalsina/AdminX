@@ -61,7 +61,7 @@ There are four, however many entities the project has, so they take little of th
 | `preview_entities` | Checks new or changed definitions and returns what they would do. Writes nothing. |
 | `apply_preview` | Writes the files of a preview, once you approve |
 
-`preview_entities` takes whole definitions, one or many, in the format of a [JSON file](entities.md#in-a-json-file). Its input schema is AdminX's own [JSON Schema](entities.md#in-a-json-file), so the agent knows every option. For each entity it returns the file, the SQL of the table and its indexes, the REST path, the admin page and the names of the tools. For a change it says what's different, such as `adds the column phone (VARCHAR(255))`.
+`preview_entities` takes whole definitions, one or many, in the format of a [JSON file](entities.md#in-a-json-file). Its input schema is AdminX's own [JSON Schema](entities.md#in-a-json-file), so the agent knows every option. For each entity it returns the file, the REST path, the admin page and the names of the tools. For a new one it also returns the SQL of its table and indexes, and for a change what's different, such as `adds the column phone (VARCHAR(255))`.
 
 If a definition has mistakes, the result lists [all of them](entities.md#checks), each with its place and what to write instead:
 
@@ -85,8 +85,8 @@ The approval keeps you informed about what this server does. It doesn't limit th
 
 ## What it can't do
 
-- **It never touches the database.** It only writes definition files, and AdminX creates the missing tables when it starts. With [`syncTables: false`](configuration.md#options), add the SQL from the preview to your own migrations.
-- **It doesn't change tables that exist.** AdminX has no migrations yet ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)). When a change affects a table's columns, the preview and the question say so, and you change the table yourself.
+- **It never touches the database.** It only writes definition files, and AdminX creates the missing tables when it starts. With [`syncTables: false`](configuration.md#options), `npx adminx migrate --dry-run` prints the SQL for your own migrations.
+- **It doesn't change tables that exist.** [`adminx migrate`](migrations.md) does. When a change affects a table's columns, the preview and the question say so. The agent is told to run `npx adminx migrate --dry-run`, show you what it would change, and migrate only once you agree.
 - **It doesn't edit code.** It shows entities defined with `defineEntity` but can't change them. Functions such as `saveOptions.validate` need code too.
 - **It doesn't delete entities.** Delete the file yourself. The table and its rows stay in the database.
 
