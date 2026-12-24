@@ -21,9 +21,9 @@ AdminX is an npm package for Node.js and Postgres. You describe each kind of rec
 
 | Part | What's in it |
 | --- | --- |
-| **Database** | A Postgres table with its primary key, constraints and indexes, created at startup. [One command](#change-it-later) changes it when the definition does. |
+| **Database** | A Postgres table with its keys, constraints and indexes, created at startup. [One command](#change-it-later) changes it when the definition does. |
 | **[REST API](#the-rest-api)** | Endpoints to list, aggregate, get, create, update and delete records, with filters, sorting, search and paging |
-| **[Admin panel](#the-admin-panel)** | A dashboard, searchable tables, and forms with the right input for each field |
+| **[Admin panel](#the-admin-panel)** | A dashboard, searchable tables, and forms with the right input for each field. [Related records](#connect-your-data) show by name. |
 | **[API docs](#api-docs)** | Swagger UI, an OpenAPI document and a Markdown reference |
 | **[AI tools](#tools-for-ai-agents)** | MCP tools to read and change the records, and four more that add new entities with your approval |
 
@@ -43,8 +43,8 @@ Every project gets these pages. The shop in the pictures is [three JSON files an
       <b>Dashboard.</b> Every entity with its number of records, and links to everything else.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/list.webp" alt="The orders list, searched for shipped orders and sorted by date"><br>
-      <b>Lists.</b> Search, sort and page through the records, and choose the columns to show.
+      <img src="docs/images/list.webp" alt="The orders list with each order's customer, searched for shipped orders and sorted by date"><br>
+      <b>Lists.</b> Search, sort and page through the records, and choose the columns to show. Orders show their customer's name.
     </td>
   </tr>
   <tr>
@@ -53,8 +53,8 @@ Every project gets these pages. The shop in the pictures is [three JSON files an
       <b>New records.</b> The right input for each field. Mistakes show under the input before anything is sent.
     </td>
     <td valign="top">
-      <img src="docs/images/edit.webp" alt="A dialog for editing a product, with checkboxes for its tags"><br>
-      <b>Editing.</b> The same form in a dialog, which sends only what you changed.
+      <img src="docs/images/edit.webp" alt="A dialog for editing an order, with the list of customers to choose from opened"><br>
+      <b>Editing.</b> The same form in a dialog, which sends only what you changed. You choose related records by name.
     </td>
   </tr>
   <tr>
@@ -69,8 +69,8 @@ Every project gets these pages. The shop in the pictures is [three JSON files an
   </tr>
   <tr>
     <td valign="top">
-      <img src="docs/images/definitions.webp" alt="The entity definitions page, with the fields of a product"><br>
-      <b>Entity definitions.</b> Each entity's fields, columns and options, and its code.
+      <img src="docs/images/definitions.webp" alt="The entity definitions page, with the fields of an order and what its customer_id refers to"><br>
+      <b>Entity definitions.</b> Each entity's fields, columns, options and relations, and its code.
     </td>
     <td valign="top">
       <img src="docs/images/designer.webp" alt="The entity designer, showing the code of a new suppliers entity"><br>
@@ -241,6 +241,25 @@ export const tasks = defineEntity({
 });
 ```
 
+### Connect your data
+
+Records can refer to each other. An order in the shop belongs to a customer, so a field in `entities/orders.json` holds the customer's id, and `references` says whose id it is:
+
+```json
+{ "key": "customerId", "dbConfig": { "type": "uuid", "references": "customers" } }
+```
+
+| Where | What it does |
+| --- | --- |
+| **Database** | The column is a foreign key, so an order can't belong to a customer who doesn't exist. |
+| **Admin panel** | Orders show the customer's name. In the form, you choose the customer from a list with a search. |
+| **REST API** | `/api/orders?include=customer` returns each order with its customer. `sort=customer` sorts by their names, and a search for `maya` finds Maya's orders. |
+| **AI tools** | They do the same, and `describe_entities` tells the agent which entities refer to which. |
+
+`onDelete` says what happens to the orders when their customer is deleted. With `restrict`, the default, a customer who has orders can't be deleted. `cascade` deletes the orders too, and `set-null` keeps them without a customer. The panel tells you which before you delete anything.
+
+The [relations guide](docs/entities.md#relations) has a definition for each kind, one-to-one and many-to-many included.
+
 ### Mistakes come with the fix
 
 `npx adminx check` reads every definition, without a database, and lists all the mistakes at once:
@@ -286,7 +305,7 @@ When only you can decide something, such as what the existing rows get in a new 
 | `date` | `DATE` | a date, such as `2026-12-24` | `date` |
 | `timestamp` | `TIMESTAMP` | a date and time | `date` |
 | `timestamptz` | `TIMESTAMPTZ` | a date and time, such as `2026-12-24T09:30:00Z` | `date` |
-| `uuid` | `UUID` | a UUID, such as another record's id | `uuid` |
+| `uuid` | `UUID` | a UUID, such as another record's id | `uuid`, or a list of the records with `references` |
 | `jsonb` | `JSONB` | any JSON, or a list of options | `json`, or `multi-select` with `selectOptions` |
 
 Every entity has an `id`, a UUID that Postgres generates. Define a field with the key `id` to use another type.
@@ -366,7 +385,7 @@ claude mcp add --transport http adminx http://localhost:8080/mcp
 
 | Tool | What it does | What it takes |
 | --- | --- | --- |
-| `describe_entities` | Lists every entity with its fields, types, rules, filters and tools. Agents call it first. | nothing |
+| `describe_entities` | Lists every entity with its fields, types, rules, relations, filters and tools. Agents call it first. | nothing |
 | `products_list` | Finds records | `where`, `search`, `sort`, `limit`, `offset` |
 | `products_aggregate` | Counts records, and sums, averages or finds the lowest and highest values, in groups or by year, quarter, month, week or day | `where`, `search`, `groupBy`, `sum`, `avg`, `min`, `max`, `sort`, `limit` |
 | `products_get` | Gets one record | `id` |
@@ -374,7 +393,9 @@ claude mcp add --transport http adminx http://localhost:8080/mcp
 | `products_update` | Changes some fields of a record | `id`, `changes` |
 | `products_delete` | Deletes a record | `id` |
 
-Every entity gets the last six, named after its table. Ask *"Which products are out of stock?"* and the agent calls `products_list` with `{ "where": { "in_stock": false } }`. Ask it to add a sofa for -5 dollars, and AdminX answers with what to correct:
+Every entity gets the last six, named after its table. Ask *"Which products are out of stock?"* and the agent calls `products_list` with `{ "where": { "in_stock": false } }`. When an entity [refers to others](#connect-your-data), its first three tools take `include` too, so `orders_list` can return each order's customer in the same call.
+
+Ask it to add a sofa for -5 dollars, and AdminX answers with what to correct:
 
 > Input validation error: Invalid arguments for tool products_create: price: Price must be at least 0, category: Invalid enum value. Expected 'furniture' | 'lighting' | 'accessories', received 'sofas'
 
@@ -401,7 +422,7 @@ AdminX asks you before it writes, with a question it composes from the definitio
 
 > - Create entities/patients.json, table "patients": id, name, born_on, created_at, updated_at.
 > - Create entities/doctors.json, table "doctors": id, name, specialty, created_at, updated_at.
-> - Create entities/appointments.json, table "appointments": id, patient_id, doctor_id, starts_at, status, created_at, updated_at.
+> - Create entities/appointments.json, table "appointments": id, patient_id → patients (deleted together), doctor_id → doctors, starts_at, status, created_at, updated_at.
 
 Accept, and `adminx dev` serves all three right away. What changed in your project is one JSON file per entity, to review and commit.
 
@@ -507,6 +528,7 @@ GET /api/products?category=lighting&price[lt]=150&search=lamp&sort=-price&page=1
 | `price[lt]=150` | Compares a column another way, with one of the operators below |
 | `search` | Keeps the records with this text in any text column, ignoring case |
 | `sort` | Sorts by up to five columns, separated by commas. `-price` sorts from high to low. |
+| `include` | Adds the [records that each one refers to](#connect-your-data), as in `/api/orders?include=customer`. It works for a single record too. |
 | `page`, `pageSize` | Returns this page, with 25 records unless you ask for up to 100. The response has the `total`. |
 
 | Operator | Keeps the records whose column | For |
@@ -520,7 +542,7 @@ GET /api/products?category=lighting&price[lt]=150&search=lamp&sort=-price&page=1
 
 ### Count and total them
 
-`/aggregate` takes the same filters and search, and answers with one row per group. `groupBy` takes up to three columns, and dates by `year`, `quarter`, `month`, `week` or `day`. `sum`, `avg`, `min` and `max` take columns, `sort` orders the groups, and `limit` caps them:
+`/aggregate` takes the same filters and search, and answers with one row per group. `groupBy` takes up to three columns, and dates by `year`, `quarter`, `month`, `week` or `day`. `sum`, `avg`, `min` and `max` take columns, `sort` orders the groups, `limit` caps them, and `include` adds the record that a grouped column refers to:
 
 ```http
 GET /api/orders/aggregate?groupBy=status&sum=total&sort=-count
@@ -561,7 +583,7 @@ A 400 names every problem at once, and `errors` tells a form which input each on
 }
 ```
 
-A repeated `unique` value gets a 409, an unknown id a 404, and a client that sends too many requests a 429. The [API guide](docs/api.md) lists every status, parameter and message.
+A repeated `unique` value gets a 409, and so does a reference to a record that doesn't exist. An unknown id gets a 404, and a client that sends too many requests a 429. The [API guide](docs/api.md) lists every status, parameter and message.
 
 ### API docs
 
@@ -716,7 +738,7 @@ Please report vulnerabilities privately, as the [security policy](SECURITY.md) d
 
 ## What's next
 
-- **Relations** ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)): definitions can declare them, but there are no foreign keys or linked records yet. Store the other record's id in a `uuid` field.
+- **Fields that hold several records** ([#8](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/8)), such as a student's courses. Until then, that takes [an entity for the links](docs/entities.md#kinds-of-relations).
 - **Authentication and roles** ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)), for the panel, the API and MCP.
 
 The [roadmap](ROADMAP.md) lists everything by milestone, and the [changelog](CHANGELOG.md) what's done.
@@ -725,9 +747,9 @@ The [roadmap](ROADMAP.md) lists everything by milestone, and the [changelog](CHA
 
 | Guide | What's in it |
 | --- | --- |
-| [Entity definitions](docs/entities.md) | Every option, column type, rule and default |
+| [Entity definitions](docs/entities.md) | Every option, column type, rule, relation and default |
 | [Migrations](docs/migrations.md) | Changing tables that have data, in development and in a deployment |
-| [Generated API](docs/api.md) | Endpoints, filters, aggregates, responses and errors |
+| [Generated API](docs/api.md) | Endpoints, filters, related records, aggregates, responses and errors |
 | [MCP server](docs/mcp.md) | The tools for your data, their arguments and results |
 | [Builder MCP server](docs/builder.md) | Letting an agent add and change entities |
 | [CLI](docs/cli.md) | Every command and option |
