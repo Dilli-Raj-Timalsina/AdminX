@@ -28,6 +28,7 @@ import {
   sortableColumns,
   withArticle,
 } from "@/entities/utils";
+import { perMountPath } from "@/http/per-mount";
 import { type OpenApiDocument, documentAt } from "@/openapi/document";
 import { VERSION } from "@/version";
 import { failure, success } from "./tool-result";
@@ -109,9 +110,12 @@ export const describeEntity = (entity: IEntity, { apiPath = "/api" }: { apiPath?
   };
 };
 
+/** Its REST paths include the path AdminX is mounted at, as those in llms.txt do. */
 const describeEntitiesTool = (entities: IEntity[], apiPath: string): Registration => {
-  const result = { entities: entities.map((entity) => describeEntity(entity, { apiPath })) };
-  return (server) =>
+  const forMount = perMountPath((mountPath) => ({
+    entities: entities.map((entity) => describeEntity(entity, { apiPath: `${mountPath}${apiPath}` })),
+  }));
+  return (server, { mountPath }) =>
     server.registerTool(
       "describe_entities",
       {
@@ -120,7 +124,7 @@ const describeEntitiesTool = (entities: IEntity[], apiPath: string): Registratio
           "List every entity (table) AdminX serves: its fields, their types and rules, and the tools that manage it. Call this before the other tools.",
         annotations: READ_ONLY,
       },
-      async () => success(result),
+      async () => success(forMount(mountPath)),
     );
 };
 
