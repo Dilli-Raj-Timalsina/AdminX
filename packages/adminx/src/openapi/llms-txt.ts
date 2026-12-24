@@ -3,6 +3,7 @@ import { type Request, Router } from "express";
 import { LIST_PAGE_SIZE } from "@/core/crud-schema";
 import { type IEntity, describeRules } from "@/entities";
 import { describeEntity } from "@/mcp/server";
+import { tableCell } from "./markdown";
 
 export type LlmsTxtOptions = {
   /** The file's heading. Default: "AdminX API". */
@@ -14,9 +15,6 @@ export type LlmsTxtOptions = {
   /** The MCP endpoint's path, or null when it's turned off. Default: "/mcp". */
   mcpPath?: string | null;
 };
-
-/** A value for a markdown table cell, which can't hold a pipe or a line break. */
-const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 
 const code = (text: string) => `\`${text}\``;
 
@@ -83,7 +81,7 @@ export const generateLlmsTxt = (
         (field.operators ?? []).join(", "),
         notes.join("; "),
       ];
-      lines.push(`| ${row.map(cell).join(" | ")} |`);
+      lines.push(`| ${row.map(tableCell).join(" | ")} |`);
     }
   }
   return `${lines.join("\n")}\n`;
