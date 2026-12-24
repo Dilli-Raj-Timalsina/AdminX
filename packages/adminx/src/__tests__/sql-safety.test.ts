@@ -167,7 +167,7 @@ const sqlProblems = (entity: IEntity, text: string, values: readonly unknown[]):
 /** In every hostile string, so that a query holding any part of one is easy to spot. */
 const MARKER = "pwn";
 
-/** Hostile text that Date.parse, which the date columns' validation uses, takes for a date. */
+/** Hostile text that Date.parse takes for a date. The date columns' validation has to be stricter than that. */
 const DATE_LIKE = [`2024 (${MARKER}' OR 1=1; DROP TABLE every_types; --)`, `${MARKER}';DROP 1`];
 
 /** Hostile text for typed columns as well as text ones: a quote, a statement and a comment, NUL, and a lookalike. */
