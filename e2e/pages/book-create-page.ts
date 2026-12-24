@@ -24,6 +24,13 @@ export class BookCreatePage {
     await this.page.getByRole("group", { name: "Formats" }).getByLabel(format).click();
   }
 
+  /** Finds a user by name in the record picker, and chooses it. */
+  async chooseAuthor(name: string) {
+    await this.page.getByRole("combobox", { name: "Author" }).click();
+    await this.page.getByRole("combobox", { name: "Search users" }).fill(name);
+    await this.page.getByRole("option", { name }).click();
+  }
+
   async fillPrice(price: string) {
     await this.page.getByLabel("Price").fill(price);
   }

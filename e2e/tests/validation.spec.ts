@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { BookCreatePage } from "../pages/book-create-page";
-import { uniqueName } from "./books";
+import { createBook, uniqueName } from "./books";
 
 test("shows a toast for the error a validate rule returns", async ({ page }) => {
   const bookCreatePage = new BookCreatePage(page);
@@ -17,22 +17,26 @@ test("shows a toast for the error a validate rule returns", async ({ page }) => 
   await expect(page).toHaveURL(/\/admin\/books\/create$/);
 });
 
-test("shows what a field's rules need, and saves once they're followed", async ({ page }) => {
+test("shows what a field's rules need, and saves once they're followed", async ({ page, request }) => {
   // The reviews entity is a JSON file, so its rules are the ones that JSON can hold.
+  const book = await createBook(request, { title: uniqueName("reviewed") });
   const saves: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "POST") saves.push(new URL(request.url()).pathname);
   });
   await page.goto("/admin/reviews/create");
-  await page.getByLabel("Book ID").fill("9b2f7a3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b");
   await page.getByLabel("Reviewer").fill("ada");
   await page.getByLabel("Rating").fill("6");
   await page.getByRole("button", { name: "Save" }).click();
 
+  await expect(page.getByText("Book is required")).toBeVisible();
   await expect(page.getByText("Reviewer must be an email address, such as ada@example.com")).toBeVisible();
   await expect(page.getByText("Rating must be at most 5")).toBeVisible();
   expect(saves).toEqual([]);
 
+  await page.getByRole("combobox", { name: "Book" }).click();
+  await page.getByRole("combobox", { name: "Search books" }).fill(book.title);
+  await page.getByRole("option", { name: book.title }).click();
   await page.getByLabel("Reviewer").fill(`${uniqueName("reviewer")}@example.com`);
   await page.getByLabel("Rating").fill("5");
   await page.getByRole("button", { name: "Save" }).click();
