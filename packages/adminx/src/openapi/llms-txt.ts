@@ -1,7 +1,7 @@
 import { type Request, Router } from "express";
 
 import { LIST_PAGE_SIZE } from "@/core/crud-schema";
-import { type IEntity, describeRules } from "@/entities";
+import { type IEntity, describeDeletion, describeRules } from "@/entities";
 import { describeEntity } from "@/mcp/server";
 import { tableCell } from "./markdown";
 
@@ -28,7 +28,8 @@ export const generateLlmsTxt = (
   { title = "AdminX API", apiPath = "/api", docsPath = "/api-docs", mcpPath = "/mcp" }: LlmsTxtOptions = {},
 ): string => {
   const mcp = mcpPath !== null;
-  const described = entities.map((entity) => describeEntity(entity, { apiPath }));
+  const described = entities.map((entity) => describeEntity(entity, { apiPath, entities }));
+  const areConnected = described.some(({ fields }) => fields.some(({ references }) => references));
   const lines: string[] = [
     `# ${title}`,
     "",
@@ -40,6 +41,11 @@ export const generateLlmsTxt = (
     `- List: \`GET ${apiPath}/<table>?page=1&pageSize=25&sort=-created_at,name&search=text\` returns \`{ rows, total, page, pageSize }\`. \`pageSize\` is ${LIST_PAGE_SIZE.max} at most, and a leading \`-\` sorts descending.`,
     "- Filter a list or an aggregate by column: `?column=value` matches exactly, and `?column[operator]=value` compares with `ne`, `gt`, `gte`, `lt`, `lte`, `in` (values separated by commas), `contains` (text, ignoring case), `has` (multi-select options) or `null` (`true` or `false`). The tables below list each field's operators.",
     `- Aggregate: \`GET ${apiPath}/<table>/aggregate?groupBy=column,date_column:month&sum=column&avg=column&min=column&max=column&sort=-count\` returns \`{ groups: [{ group, count, sum, avg, min, max }], hasMore }\`. Date columns group by year, quarter, month, week or day.`,
+    ...(areConnected
+      ? [
+          "- A field that refers to another record holds its id. `include` puts the records themselves into the rows of a list, the groups of an aggregate or a single record, by the names in the tables below: `?include=author,editor`. Lists also sort by those names, and `search` looks in the names of the records.",
+        ]
+      : []),
     `- Create with \`POST ${apiPath}/<table>\` and a JSON body, change with \`PATCH ${apiPath}/<table>/{id}\` and only the fields to change, and delete with \`DELETE ${apiPath}/<table>/{id}\`.`,
   ];
   if (docsPath !== null || mcp) lines.push("", "## Docs", "");
@@ -62,6 +68,9 @@ export const generateLlmsTxt = (
     const rest = `${apiPath}/${table}`;
     lines.push(`- REST: ${[rest, `${rest}/aggregate`, `${rest}/{id}`].map(code).join(", ")}`);
     if (mcp) lines.push(`- MCP tools: ${tools.map(code).join(", ")}`);
+    const entity = entities.find(({ dbConfig }) => dbConfig.tableName === table);
+    const onDelete = entity ? describeDeletion(entity, entities) : [];
+    if (onDelete.length) lines.push(`- Deleting one: ${onDelete.join(" ")}`);
     lines.push("", "| Field | Label | Type | On create | Filters | Notes |", "| --- | --- | --- | --- | --- | --- |");
     for (const field of fields) {
       const onCreate = field.generated ? "generated" : field.requiredOnCreate ? "required" : "optional";
@@ -69,6 +78,8 @@ export const generateLlmsTxt = (
         field.primaryKey && "primary key",
         field.unique && !field.primaryKey && "unique",
         field.nullable && "can be null",
+        field.references &&
+          `the id of a record in ${field.references.table}, read with include=${field.references.include}`,
         field.options && `${field.multiple ? "a list of" : "one of"} ${field.options.join(", ")}`,
         ...describeRules(field.rules, code),
         field.helpText,

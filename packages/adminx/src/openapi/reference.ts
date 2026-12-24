@@ -1,6 +1,15 @@
 import { AGGREGATE_LIMIT, MAX_GROUP_KEYS } from "@/core/aggregate-schema";
-import { LIST_PAGE_SIZE, LIST_PARAMS, describeField } from "@/core/crud-schema";
-import { type IEntity, describeRules, fieldRules, filterOperators } from "@/entities";
+import { LIST_PAGE_SIZE, LIST_PARAMS, describeField, includeNames } from "@/core/crud-schema";
+import {
+  type IEntity,
+  type OnDelete,
+  describeDeletion,
+  describeRules,
+  fieldRules,
+  filterOperators,
+  referencesOf,
+  searchesOf,
+} from "@/entities";
 import { FORMATS } from "@/entities/rules";
 import {
   type EntityField,
@@ -10,7 +19,7 @@ import {
   hasGeneratedPrimaryKey,
   isAutoTimestamp,
   isMultiSelect,
-  searchableColumns,
+  sortNames,
   sortableColumns,
   withArticle,
 } from "@/entities/utils";
@@ -67,11 +76,26 @@ const exampleValue = (field: EntityField): unknown => {
   }
 };
 
-const fieldNotes = (entity: IEntity, field: EntityField): string => {
+const ON_DELETE: Record<OnDelete, string> = {
+  restrict: "Keeps that record from being deleted",
+  cascade: "Deleted together with that record",
+  "set-null": "Emptied when that record is deleted",
+};
+
+const fieldNotes = (entity: IEntity, entities: readonly IEntity[], field: EntityField): string => {
   const primaryKey = getPrimaryKeyField(entity);
   const notes: string[] = [];
   if (field === primaryKey) notes.push(hasGeneratedPrimaryKey(field) ? "Primary key, generated" : "Primary key");
   if (field.dbConfig.unique && field !== primaryKey) notes.push("Unique");
+  const reference = referencesOf(entity, entities).find((candidate) => candidate.field === field);
+  if (reference) {
+    const { singularName, pluralName } = reference.target.display;
+    notes.push(
+      `The id of ${withArticle(singularName.toLowerCase())}, from [${pluralName}](#${anchor(pluralName)})`,
+      `${code(`include=${reference.name}`)} reads the record`,
+      ON_DELETE[field.dbConfig.onDelete ?? "restrict"],
+    );
+  }
   const options = field.inputOptions.selectOptions;
   if (options?.length) {
     const values = options.map((option) => code(option.value)).join(", ");
@@ -91,7 +115,12 @@ const requiredOnCreate = (entity: IEntity, field: EntityField): string => {
   return field.dbConfig.nullable ? "No" : "Yes";
 };
 
-const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null): string => {
+const entitySection = (
+  entity: IEntity,
+  entities: readonly IEntity[],
+  apiPath: string,
+  mcpPath: string | null,
+): string => {
   const { tableName } = entity.dbConfig;
   const { singularName, pluralName, description } = entity.display;
   const path = `${apiPath}/${tableName}`;
@@ -100,7 +129,10 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
     (field) => !isAutoTimestamp(field) && !(field === primaryKey && hasGeneratedPrimaryKey(field)),
   );
   const example = Object.fromEntries(writable.map((field) => [field.dbConfig.columnName, exampleValue(field)]));
-  const searchable = searchableColumns(entity);
+  const searchable = searchesOf(entity, entities).map(({ name }) => name);
+  const records = includeNames(entity, entities);
+  const names = records.map(code).join(", ");
+  const onDelete = describeDeletion(entity, entities);
   const reserved = new Set<string>(LIST_PARAMS);
   const filterable = entity.fields.filter(
     (field) => filterOperators(field).length > 0 && !reserved.has(field.dbConfig.columnName),
@@ -124,21 +156,31 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
     `| PATCH | ${code(`${path}/:id`)} | Change some fields of ${withArticle(singularName.toLowerCase())} |`,
     `| DELETE | ${code(`${path}/:id`)} | Delete ${withArticle(singularName.toLowerCase())} |`,
     "",
+    ...(onDelete.length
+      ? [`About deleting ${withArticle(singularName.toLowerCase())}: ${onDelete.join(" ")}`, ""]
+      : []),
     "### Fields",
     "",
     "| Column | Type | Required on create | Filters | Notes |",
     "| --- | --- | --- | --- | --- |",
     ...entity.fields.map(
       (field) =>
-        `| ${code(field.dbConfig.columnName)} | ${field.dbConfig.type}${field.dbConfig.nullable ? ", nullable" : ""} | ${requiredOnCreate(entity, field)} | ${filterOperators(field).join(", ")} | ${tableCell(fieldNotes(entity, field))} |`,
+        `| ${code(field.dbConfig.columnName)} | ${field.dbConfig.type}${field.dbConfig.nullable ? ", nullable" : ""} | ${requiredOnCreate(entity, field)} | ${filterOperators(field).join(", ")} | ${tableCell(fieldNotes(entity, entities, field))} |`,
     ),
     "",
     "### Listing",
     "",
     `- ${code("page")} (from 1) and ${code("pageSize")} (1 to ${LIST_PAGE_SIZE.max}, ${LIST_PAGE_SIZE.default} by default) pick the page.`,
-    `- ${code("sort")} takes columns separated by commas, each with a leading ${code("-")} to sort it in descending order. Sortable: ${sortableColumns(entity).map(code).join(", ")}.`,
+    `- ${code("sort")} takes columns separated by commas, each with a leading ${code("-")} to sort it in descending order. Sortable: ${sortNames(entity, entities).map(code).join(", ")}.${records.length ? " Records sort by their names." : ""}`,
     ...(searchable.length
-      ? [`- ${code("search")} finds text, ignoring case, in ${searchable.map(code).join(", ")}.`]
+      ? [
+          `- ${code("search")} finds text, ignoring case, in ${searchable.map(code).join(", ")}.${records.length ? " Records are searched by their names." : ""}`,
+        ]
+      : []),
+    ...(records.length
+      ? [
+          `- ${code("include")} takes names of records, separated by commas, and puts each into the rows that refer to it: ${names}. It does the same in a single read.`,
+        ]
       : []),
     ...(filterable.length
       ? [
@@ -160,6 +202,7 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
       ? [`- ${code("min")} and ${code("max")} take number and date columns: ${ranged.map(code).join(", ")}.`]
       : []),
     `- The list's filters and ${code("search")} narrow the rows first. ${code("sort")} orders the groups by ${code("count")}, a grouped column or a function of a column, such as ${code("-count")}, and ${code("limit")} (1 to ${AGGREGATE_LIMIT.max}, ${AGGREGATE_LIMIT.default} by default) caps how many come back.`,
+    ...(records.length ? [`- ${code("include")} puts records into the groups of the columns that refer to them.`] : []),
     "",
     `The response's ${code("responseObject")} is ${code("{ groups: [{ group, count, sum, avg, min, max }], hasMore }")}.`,
     "",
@@ -200,6 +243,11 @@ export function generateReference(entities: EntitySource[], options: ReferenceOp
     `- Every response is JSON in the same envelope: ${code("{ success, message, responseObject, statusCode }")}.`,
     `- Field names are column names. Send numbers and booleans as JSON values, dates as ${code("YYYY-MM-DD")} and date-times as ISO 8601 text.`,
     `- An invalid request gets a 400 whose ${code("responseObject.errors")} lists each problem as ${code("{ in, path, message }")}. A duplicate of a unique value gets a 409, and an unknown id a 404.`,
+    ...(resolved.some((entity) => includeNames(entity, resolved).length)
+      ? [
+          "- A column that refers to another record holds its id. An id that no record has gets a 409, and so does deleting a record that others still need.",
+        ]
+      : []),
     "",
     "## Entities",
     "",
@@ -208,6 +256,6 @@ export function generateReference(entities: EntitySource[], options: ReferenceOp
         `- [${entity.display.pluralName}](#${anchor(entity.display.pluralName)}): ${code(`${apiPath}/${entity.dbConfig.tableName}`)}`,
     ),
     "",
-    ...resolved.map((entity) => entitySection(entity, apiPath, mcpPath)),
+    ...resolved.map((entity) => entitySection(entity, resolved, apiPath, mcpPath)),
   ].join("\n");
 }

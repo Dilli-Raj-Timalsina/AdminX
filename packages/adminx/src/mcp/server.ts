@@ -1,4 +1,12 @@
-import { type IEntity, fieldRules, filterOperators } from "@/entities";
+import {
+  type IEntity,
+  describeDeletion,
+  fieldRules,
+  filterOperators,
+  referencesOf,
+  referrersOf,
+  searchesOf,
+} from "@/entities";
 import {
   type CallToolResult,
   McpServer,
@@ -13,9 +21,11 @@ import {
   MAX_SORT_KEYS,
   generateCreateSchema,
   generateIdSchema,
+  generateIncludeSchema,
   generateUpdateSchema,
   generateWhereSchema,
-  searchSchema,
+  includeNames,
+  searchShape,
 } from "@/core/crud-schema";
 import type { AggregateQuery, CrudService, GroupKey } from "@/core/crud-service";
 import type { ServiceResponse } from "@/core/service-response";
@@ -24,8 +34,7 @@ import {
   hasGeneratedPrimaryKey,
   isAutoTimestamp,
   isMultiSelect,
-  searchableColumns,
-  sortableColumns,
+  sortNames,
   withArticle,
 } from "@/entities/utils";
 import { type OpenApiDocument, documentAt } from "@/openapi/document";
@@ -53,6 +62,7 @@ const instructions = ({ openapi }: { openapi: boolean }) =>
 - Field names are column names. Send numbers and booleans as JSON values, and dates as strings.
 - To find rows, pass <table>_list a where object. A column's value matches exactly; operators such as {"gte": 10}, {"in": ["a", "b"]}, {"contains": "text"} and {"null": true} narrow further. describe_entities lists each field's operators.
 - To count, total, average or find trends, call <table>_aggregate rather than listing every row: it groups rows by columns or by date (year, quarter, month, week or day) and returns each group's count and the sum, avg, min and max you ask for.
+- A column that refers to another entity's record holds its id: describe_entities says whose. Look the id up with that entity's list tool and its search. To read the records themselves, pass their names in include, such as {"include": ["author"]}, rather than getting them one by one.
 - A failed call says which field is wrong and why. Correct the input and call the tool again.
 - Resources: ${ENTITY_URI_TEMPLATE} is an entity's whole definition, with the defaults filled in${openapi ? `, and ${OPENAPI_URI} is the REST API's OpenAPI document, for writing code that calls the API` : ""}.`;
 
@@ -66,11 +76,20 @@ type Row = Record<string, unknown>;
 const respond = (response: ServiceResponse<any>, toResult: (data: any) => Row): CallToolResult =>
   response.success ? success(toResult(response.responseObject)) : failure(response.message);
 
-/** What describe_entities reports about an entity: enough to plan calls without reading the source. */
-export const describeEntity = (entity: IEntity, { apiPath = "/api" }: { apiPath?: string } = {}) => {
+/** What describe_entities reports about one of these entities: enough to plan calls without reading the source. */
+export const describeEntity = (
+  entity: IEntity,
+  { apiPath = "/api", entities = [entity] }: { apiPath?: string; entities?: readonly IEntity[] } = {},
+) => {
   const primaryKey = getPrimaryKeyField(entity);
   const { tableName } = entity.dbConfig;
   const { singularName, pluralName, description } = entity.display;
+  const references = referencesOf(entity, entities);
+  const referrers = referrersOf(entity, entities).map(({ entity: other, field: { dbConfig } }) => ({
+    table: other.dbConfig.tableName,
+    column: dbConfig.columnName,
+    onDelete: dbConfig.onDelete ?? "restrict",
+  }));
   return {
     name: singularName,
     pluralName,
@@ -84,6 +103,7 @@ export const describeEntity = (entity: IEntity, { apiPath = "/api" }: { apiPath?
       const isPrimaryKey = field === primaryKey;
       const operators = filterOperators(field);
       const rules = fieldRules(field);
+      const reference = references.find((candidate) => candidate.field === field);
       // Postgres fills in generated primary keys and auto timestamps; clients can't set the timestamps at all.
       const generated = isPrimaryKey ? hasGeneratedPrimaryKey(field) : isAutoTimestamp(field);
       return {
@@ -99,6 +119,14 @@ export const describeEntity = (entity: IEntity, { apiPath = "/api" }: { apiPath?
           selectOptions?.length && { options: selectOptions.map((option) => option.value) }),
         // The value is a JSON array of options rather than one of them.
         ...(isMultiSelect(field) && { multiple: true }),
+        // Whose id it holds, what happens to this record when that one is deleted, and the name that include takes.
+        ...(reference && {
+          references: {
+            table: reference.target.dbConfig.tableName,
+            onDelete: field.dbConfig.onDelete ?? "restrict",
+            include: reference.name,
+          },
+        }),
         // What a value must be to be saved, such as { min: 0 } or { format: "email" }.
         ...(rules && { rules }),
         // What <table>_list's where takes for this field, such as ["eq", "ne", "gt", ...].
@@ -106,18 +134,20 @@ export const describeEntity = (entity: IEntity, { apiPath = "/api" }: { apiPath?
         ...(helpText && { helpText }),
       };
     }),
+    // The columns of other tables that hold this one's ids, such as a user's posts.
+    ...(referrers.length > 0 && { referencedBy: referrers }),
   };
 };
 
 const describeEntitiesTool = (entities: IEntity[], apiPath: string): Registration => {
-  const result = { entities: entities.map((entity) => describeEntity(entity, { apiPath })) };
+  const result = { entities: entities.map((entity) => describeEntity(entity, { apiPath, entities })) };
   return (server) =>
     server.registerTool(
       "describe_entities",
       {
         title: "Describe entities",
         description:
-          "List every entity (table) AdminX serves: its fields, their types and rules, and the tools that manage it. Call this before the other tools.",
+          "List every entity (table) AdminX serves: its fields, their types and rules, the entities it refers to, and the tools that manage it. Call this before the other tools.",
         annotations: READ_ONLY,
       },
       async () => success(result),
@@ -183,29 +213,32 @@ const entityResources = (entities: IEntity[]): Registration => {
     );
 };
 
-/** The tools for one entity, named <table>_<action>. Input goes through the REST API's Zod schemas. */
-const entityTools = (entity: IEntity, crudService: CrudService): Registration[] => {
+/** The tools for one of these entities, named <table>_<action>. Input goes through the REST API's Zod schemas. */
+const entityTools = (entity: IEntity, entities: readonly IEntity[], crudService: CrudService): Registration[] => {
   const { tableName } = entity.dbConfig;
   const { singularName, pluralName, description } = entity.display;
   const about = description ? ` (${description})` : "";
   const id = generateIdSchema(entity);
-  const sortable = sortableColumns(entity) as [string, ...string[]];
-  const searchable = searchableColumns(entity).length > 0;
+  const sortable = sortNames(entity, entities) as [string, ...string[]];
+  const searchable = searchesOf(entity, entities).length > 0;
+  const records = includeNames(entity, entities).join(", ");
 
   const listInput = toolSchema(
     z
       .object({
-        where: generateWhereSchema(entity)
+        where: generateWhereSchema(entity, entities)
           .optional()
           .describe(
             'Keep only rows that match every condition. Give a column a value to match it exactly (null matches empty values), or an object of operators such as {"gte": 10, "lt": 20}.',
           ),
-        ...(searchable && { search: searchSchema(entity) }),
+        ...searchShape(entity, entities),
         sort: z
           .array(
             z
               .object({
-                column: z.enum(sortable).describe("A column to sort by."),
+                column: z
+                  .enum(sortable)
+                  .describe(`A column to sort by${records && ", or a record, which sorts by its name"}.`),
                 descending: z.boolean().default(false).describe("Sort from the highest or latest value down."),
               })
               .strict(),
@@ -220,17 +253,27 @@ const entityTools = (entity: IEntity, crudService: CrudService): Registration[] 
           .min(0)
           .default(0)
           .describe("How many rows to skip. To get the next page, pass the nextOffset of the previous result."),
+        ...generateIncludeSchema(
+          entity,
+          entities,
+          "Records to put into each row, next to the column that refers to them.",
+        ),
       })
       .strict(),
   );
-  const aggregateInput = toolSchema(generateAggregateInputSchema(entity));
+  const aggregateInput = toolSchema(generateAggregateInputSchema(entity, entities));
   const idInput = toolSchema(z.object({ id }).strict());
-  const createInput = toolSchema(generateCreateSchema(entity).strict());
-  const updateInput = toolSchema(
+  const getInput = toolSchema(
     z
-      .object({ id, changes: generateUpdateSchema(entity, { strict: true }).describe("Only the fields to change.") })
+      .object({
+        id,
+        ...generateIncludeSchema(entity, entities, "Records to put into it, next to the column that refers to them."),
+      })
       .strict(),
   );
+  const createInput = toolSchema(generateCreateSchema(entity, entities).strict());
+  const changes = generateUpdateSchema(entity, { strict: true, entities }).describe("Only the fields to change.");
+  const updateInput = toolSchema(z.object({ id, changes }).strict());
 
   return [
     (server) =>
@@ -238,13 +281,13 @@ const entityTools = (entity: IEntity, crudService: CrudService): Registration[] 
         `${tableName}_list`,
         {
           title: `List ${pluralName}`,
-          description: `List ${pluralName}${about}. Narrow the rows with where, by exact values or operators such as gte, in and contains${searchable ? ", and with search" : ""}. Order them with sort; without it they're ordered by primary key. Returns { rows, hasMore }, plus nextOffset when more rows match.`,
+          description: `List ${pluralName}${about}. Narrow the rows with where, by exact values or operators such as gte, in and contains${searchable ? ", and with search" : ""}. Order them with sort; without it they're ordered by primary key.${records && ` Read the records they refer to with include: ${records}.`} Returns { rows, hasMore }, plus nextOffset when more rows match.`,
           inputSchema: listInput,
           annotations: READ_ONLY,
         },
-        async ({ where, search, sort, limit, offset }) =>
-          // Ask for one extra row to learn whether another page exists. The schema has `search` only for entities
-          // with text columns, which is why its type is unknown here; it's a string when present.
+        async ({ where, search, sort, limit, offset, include }) =>
+          // Ask for one extra row to learn whether another page exists. The schema has `search` and `include` only for
+          // entities with something to search in or to include, which is why their types are unknown here.
           respond(
             await crudService.findAll(entity, {
               filters: where,
@@ -252,6 +295,7 @@ const entityTools = (entity: IEntity, crudService: CrudService): Registration[] 
               sort,
               limit: limit + 1,
               offset,
+              include: include as string[] | undefined,
             }),
             (rows: Row[]) => {
               const hasMore = rows.length > limit;
@@ -269,13 +313,14 @@ const entityTools = (entity: IEntity, crudService: CrudService): Registration[] 
           inputSchema: aggregateInput,
           annotations: READ_ONLY,
         },
-        // The schema has search and the functions only when the entity has columns they take, which is why their
-        // types are unknown here.
-        async ({ where, search, groupBy, sum, avg, min, max, sort, limit }) =>
+        // The schema has search, include and the functions only when the entity has columns they take, which is why
+        // their types are unknown here.
+        async ({ where, search, include, groupBy, sum, avg, min, max, sort, limit }) =>
           respond(
             await crudService.aggregate(entity, {
               filters: where as Row | undefined,
               search: search as string | undefined,
+              include: include as string[] | undefined,
               groupBy: groupBy as GroupKey[] | undefined,
               sum: sum as string[] | undefined,
               avg: avg as string[] | undefined,
@@ -293,11 +338,15 @@ const entityTools = (entity: IEntity, crudService: CrudService): Registration[] 
         `${tableName}_get`,
         {
           title: `Get ${singularName}`,
-          description: `Get ${withArticle(singularName)} by id.`,
-          inputSchema: idInput,
+          description: `Get ${withArticle(singularName)} by id.${records && ` Read the records it refers to with include: ${records}.`}`,
+          inputSchema: getInput,
           annotations: READ_ONLY,
         },
-        async ({ id }) => respond(await crudService.findById(entity, id), (row: Row) => row),
+        async ({ id, include }) =>
+          respond(
+            await crudService.findById(entity, id, { include: include as string[] | undefined }),
+            (row: Row) => row,
+          ),
       ),
 
     (server) =>
@@ -329,7 +378,10 @@ const entityTools = (entity: IEntity, crudService: CrudService): Registration[] 
         `${tableName}_delete`,
         {
           title: `Delete ${singularName}`,
-          description: `Delete ${withArticle(singularName)} by id. This can't be undone.`,
+          description: [
+            `Delete ${withArticle(singularName)} by id. This can't be undone.`,
+            ...describeDeletion(entity, entities),
+          ].join(" "),
           inputSchema: idInput,
           annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
         },
@@ -351,7 +403,7 @@ export const createMcpServerFactory = (
 ) => {
   const registrations = [
     describeEntitiesTool(entities, apiPath),
-    ...entities.flatMap((entity) => entityTools(entity, crudService)),
+    ...entities.flatMap((entity) => entityTools(entity, entities, crudService)),
     entityResources(entities),
     ...(openapi ? [openApiResource(openapi)] : []),
   ];

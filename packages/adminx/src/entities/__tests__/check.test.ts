@@ -497,6 +497,24 @@ describe("findEntityProblems on references", () => {
     ]);
   });
 
+  it("refuses a title that doesn't tell people which record it is", () => {
+    const posts = {
+      key: "posts",
+      display: { titleFields: ["tags", "author_id", "views"] },
+      fields: [
+        { key: "title", dbConfig: varchar },
+        { key: "views", dbConfig: { type: "integer" } },
+        { key: "tags", dbConfig: { type: "jsonb" } },
+        { key: "authorId", dbConfig: { type: "uuid", references: "users" } },
+      ],
+    };
+    const why = "doesn't tell people what record this is. Use text, a number or a date.";
+    expect(problems(posts, users)).toEqual([
+      `Entity "posts", display.titleFields[0]: "tags" holds JSON, which ${why}`,
+      `Entity "posts", display.titleFields[1]: "author_id" holds another record's id, which ${why}`,
+    ]);
+  });
+
   it("says what to write instead of the relations that never did anything", () => {
     const relation = (key: string, type: string, targetEntityKey: string) => ({
       key,

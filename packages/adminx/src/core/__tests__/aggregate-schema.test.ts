@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ProductEntity } from "../../__tests__/fixtures";
+import { CodeEntity, PersonEntity, ProductEntity } from "../../__tests__/fixtures";
 import { generateAggregateInputSchema, generateAggregateQuerySchema } from "../aggregate-schema";
 import { generateListQuerySchema } from "../crud-schema";
 
@@ -71,6 +71,29 @@ describe("generateAggregateQuerySchema", () => {
     expect(generateListQuerySchema(withMax).parse({ max: "3" })).toMatchObject({ max: { eq: 3 } });
     expect(issues(generateAggregateQuerySchema(withMax).safeParse({ max: "3" }))).toEqual([
       'max.0: Invalid option: expected one of "stock"|"price"|"launched_at"|"max"',
+    ]);
+  });
+});
+
+describe("include", () => {
+  const entities = [PersonEntity, CodeEntity];
+
+  it("takes the records of the grouped columns, in the query string and as JSON", () => {
+    const query = generateAggregateQuerySchema(PersonEntity, entities);
+    expect(query.parse({ groupBy: "manager_id", include: "manager" }).include).toEqual(["manager"]);
+    const input = generateAggregateInputSchema(PersonEntity, entities);
+    expect(input.parse({ groupBy: [{ column: "badge" }], include: ["badge_record"] }).include).toEqual([
+      "badge_record",
+    ]);
+    const reason = "include.0: Can't include manager without its column. Add manager_id to groupBy";
+    expect(issues(query.safeParse({ include: "manager" }))).toEqual([reason]);
+    expect(issues(query.safeParse({ groupBy: "badge", include: "manager" }))).toEqual([reason]);
+    expect(issues(input.safeParse({ include: ["manager"] }))).toEqual([reason]);
+  });
+
+  it("isn't there for an entity that refers to none", () => {
+    expect(issues(generateAggregateQuerySchema(ProductEntity).safeParse({ include: "manager" }))).toEqual([
+      ': Unrecognized key: "include"',
     ]);
   });
 });

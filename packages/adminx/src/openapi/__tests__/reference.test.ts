@@ -35,6 +35,18 @@ describe("generateReference", () => {
     expect(signups).toContain('"email":"ada@example.com","website":"https://example.com","seats":2');
   });
 
+  it("explains what a column refers to, and how to read, sort by and search in those records", () => {
+    expect(books).toContain(
+      "The id of a user, from [Users](#users). `include=author` reads the record. Emptied when that record is deleted.",
+    );
+    expect(books).toContain("puts each into the rows that refer to it: `author`.");
+    expect(books).toMatch(/Sortable: .*`author`\. Records sort by their names\./);
+    expect(books).toMatch(/finds text, ignoring case, in .*`author`\. Records are searched by their names\./);
+    expect(reference).toContain("About deleting a user: It can't be deleted while insights refer to it.");
+    const signups = generateReference([SignupEntity]);
+    expect(signups).not.toMatch(/include|record that others/);
+  });
+
   it("names the MCP tools, or leaves them out when MCP is off", () => {
     expect(books).toContain("`books_list`, `books_aggregate`, `books_get`");
     expect(generateReference(exampleEntities, { mcpPath: null })).not.toContain("books_list");

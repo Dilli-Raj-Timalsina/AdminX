@@ -32,7 +32,8 @@ export function generateOpenApiDocument(entities: EntitySource[], options: OpenA
   const { apiPath = "/api", healthPath = "/health-check" } = options;
   const registry = new OpenAPIRegistry();
   if (healthPath !== false) registerHealthPath(registry, healthPath);
-  for (const entity of loadEntities(entities)) registerCrudPaths(registry, entity, apiPath);
+  const loaded = loadEntities(entities);
+  for (const entity of loaded) registerCrudPaths(registry, entity, loaded, apiPath);
 
   const document = new OpenApiGeneratorV3(registry.definitions).generateDocument({
     openapi: "3.0.0",

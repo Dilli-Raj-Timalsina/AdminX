@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { defineEntity } from "../define";
-import { describeDeletion, referencesOf, referrersOf, titleFieldsOf, titleOf, withoutId } from "../references";
+import {
+  canRefuseDeletion,
+  describeDeletion,
+  namedReferencesOf,
+  referencesOf,
+  referrersOf,
+  searchesOf,
+  titleFieldsOf,
+  titleOf,
+  withoutId,
+} from "../references";
 import type { EntityDefinition, FieldDefinition, IDbColumnType } from "../types";
 
 const entity = (key: string, fields: Record<string, FieldDefinition["dbConfig"] | IDbColumnType>) =>
@@ -132,6 +142,35 @@ describe("a record's title", () => {
   });
 });
 
+describe("searchesOf", () => {
+  const users = entity("users", { name: "varchar" });
+  const readings = entity("readings", { value: "float" });
+  const names = (searched: ReturnType<typeof entity>, others: ReturnType<typeof entity>[]) =>
+    searchesOf(searched, others).map(({ name }) => name);
+
+  it("looks in the text columns and in the names of the records referred to, where they have one", () => {
+    const posts = entity("posts", {
+      title: "varchar",
+      views: "integer",
+      authorId: to("users"),
+      createdBy: to("users"),
+      readingId: to("readings"),
+    });
+    const entities = [users, readings, posts];
+    expect(names(posts, entities)).toEqual(["title", "author", "created_by_record"]);
+    expect(namedReferencesOf(posts, entities).map(({ name }) => name)).toEqual(["author", "created_by_record"]);
+    expect(names(readings, entities)).toEqual([]);
+  });
+
+  it("also looks in what names a record when that's a number or a date, once each", () => {
+    const fields = { note: "varchar", number: "integer", total: "float" } as const;
+    const invoices = { ...entity("invoices", fields), display: { singularName: "", pluralName: "" } };
+    expect(names(invoices, [])).toEqual(["note"]);
+    const titled = { ...invoices, display: { ...invoices.display, titleFields: ["number", "note"] } };
+    expect(names(titled, [])).toEqual(["note", "number"]);
+  });
+});
+
 describe("describeDeletion", () => {
   const users = entity("users", { name: "varchar" });
 
@@ -167,5 +206,13 @@ describe("describeDeletion", () => {
     ]);
     const folders = entity("folders", { parentId: to("folders", { nullable: true }) });
     expect(describeDeletion(folders, [folders])).toEqual(["It can't be deleted while other folders refer to it."]);
+  });
+
+  it("tells whether a deletion can be refused, also by the records of those that go with it", () => {
+    const posts = entity("posts", { authorId: to("users", { onDelete: "cascade" }) });
+    const reports = entity("reports", { postId: to("posts") });
+    expect(canRefuseDeletion(users, [users, posts])).toBe(false);
+    expect(canRefuseDeletion(users, [users, posts, reports])).toBe(true);
+    expect(canRefuseDeletion(reports, [users, posts, reports])).toBe(false);
   });
 });

@@ -1,14 +1,23 @@
-import { type IEntity, findEntityProblems } from "@/entities";
+import { type IEntity, defineEntity, findEntityProblems } from "@/entities";
 import { describe, expect, it } from "vitest";
 
-import { ProductEntity, SignupEntity, validProduct } from "../../__tests__/fixtures";
+import {
+  CodeEntity,
+  CounterEntity,
+  PersonEntity,
+  ProductEntity,
+  SignupEntity,
+  validProduct,
+} from "../../__tests__/fixtures";
 import {
   describeField,
   generateCreateSchema,
   generateEntitySchema,
   generateFilterSchema,
+  generateGetQuerySchema,
   generateIdSchema,
   generateListQuerySchema,
+  generateReadSchema,
   generateUpdateSchema,
   generateWhereSchema,
 } from "../crud-schema";
@@ -401,6 +410,54 @@ describe("generateListQuerySchema", () => {
   it("rejects unknown parameters", () => {
     expect(issues(schema.safeParse({ limit: "10" }))).toEqual([': Unrecognized key: "limit"']);
   });
+
+  describe("with records to refer to", () => {
+    const people = generateListQuerySchema(PersonEntity, [PersonEntity, CodeEntity]);
+    const { search, sort } = people.shape;
+
+    it("includes the records it's asked for, by name, and no others", () => {
+      expect(people.parse({ include: "manager, badge_record" }).include).toEqual(["manager", "badge_record"]);
+      expect(people.parse({ include: ["manager", "badge_record"] }).include).toEqual(["manager", "badge_record"]);
+      expect(people.parse({ include: "" }).include).toEqual([]);
+      expect(issues(people.safeParse({ include: "manager,manager_id" }))).toEqual([
+        'include.1: Invalid option: expected one of "manager"|"badge_record"',
+      ]);
+      expect(issues(schema.safeParse({ include: "manager" }))).toEqual([': Unrecognized key: "include"']);
+    });
+
+    it("sorts by the names of records, but not of those that have none", () => {
+      expect(people.parse({ sort: "-manager,badge" }).sort).toEqual([
+        { column: "manager", descending: true },
+        { column: "badge" },
+      ]);
+      expect(sort.description).toContain("Records it refers to, which sort by their names: manager, badge_record.");
+      const Click = defineEntity({
+        key: "clicks",
+        fields: [{ key: "counterId", dbConfig: { type: "integer", references: "counters" } }],
+      });
+      const clicks = generateListQuerySchema(Click, [Click, CounterEntity]);
+      expect(issues(clicks.safeParse({ sort: "counter" }))).toEqual([
+        'sort: Can\'t sort by "counter". Sortable columns: id, counter_id',
+      ]);
+      expect(clicks.parse({ sort: "counter_id", include: "counter" }).include).toEqual(["counter"]);
+      expect(clicks.shape).not.toHaveProperty("search");
+    });
+
+    it("searches in names, also when the entity has no text of its own", () => {
+      expect(search.description).toBe(
+        "Case-insensitive text that one of these columns must contain: first_name, last_name, badge; or the name of one of these records must contain: manager, badge_record. Empty text matches every row.",
+      );
+      const Shift = defineEntity({
+        key: "shifts",
+        fields: [{ key: "personId", dbConfig: { type: "uuid", references: "people" } }],
+      });
+      const shifts = generateListQuerySchema(Shift, [Shift, PersonEntity, CodeEntity]);
+      expect(shifts.parse({ search: "ada" }).search).toBe("ada");
+      expect(shifts.shape.search.description).toContain(
+        "text that the name of one of these records must contain: person.",
+      );
+    });
+  });
 });
 
 describe("generateUpdateSchema with strict", () => {
@@ -463,6 +520,45 @@ describe("generateWhereSchema", () => {
   });
 });
 
+describe("generateReadSchema", () => {
+  const entities = [PersonEntity, CodeEntity];
+  const person = {
+    id: UUID,
+    first_name: "Ada",
+    last_name: null,
+    manager_id: UUID,
+    badge: "A-1",
+  };
+
+  it("adds the records that a read can include, which are null when the row refers to none", () => {
+    const schema = generateReadSchema(PersonEntity, entities);
+    expect(schema.safeParse(person).success).toBe(true);
+    const badge_record = { id: "A-1", meaning: "Engineering" };
+    expect(schema.safeParse({ ...person, manager: null, badge_record }).success).toBe(true);
+    expect(issues(schema.safeParse({ ...person, manager: { id: UUID }, badge_record: UUID }))).toEqual([
+      "manager.first_name: Invalid input: expected string, received undefined",
+      "manager.last_name: Invalid input: expected string, received undefined",
+      "manager.manager_id: Invalid input: expected string, received undefined",
+      "manager.badge: Invalid input: expected string, received undefined",
+      "badge_record: Invalid input: expected object, received string",
+    ]);
+  });
+
+  it("is the entity's own schema when it refers to nothing", () => {
+    expect(Object.keys(generateReadSchema(CodeEntity, entities).shape)).toEqual(["id", "meaning"]);
+  });
+});
+
+describe("generateGetQuerySchema", () => {
+  it("takes include, and ignores other parameters as it always has", () => {
+    const schema = generateGetQuerySchema(PersonEntity, [PersonEntity, CodeEntity]);
+    expect(schema.parse({ include: "manager", verbose: "1" })).toEqual({ include: ["manager"] });
+    expect(schema.parse({})).toEqual({});
+    expect(schema.safeParse({ include: "boss" }).success).toBe(false);
+    expect(generateGetQuerySchema(CodeEntity, [CodeEntity]).parse({ include: "manager" })).toEqual({});
+  });
+});
+
 describe("generateIdSchema", () => {
   it("validates the primary key's column type", () => {
     const schema = generateIdSchema(ProductEntity);
@@ -472,6 +568,17 @@ describe("generateIdSchema", () => {
 });
 
 describe("describeField", () => {
+  it("says whose id a field holds, where the other entities are known", () => {
+    const managerId = PersonEntity.fields.find(({ key }) => key === "managerId")!;
+    expect(describeField(managerId, [PersonEntity])).toBe("Manager: The id of a record in people.");
+    expect(describeField(managerId)).toBe("Manager");
+    const helpText = "Who approves their leave";
+    const helped = { ...managerId, inputOptions: { ...managerId.inputOptions, helpText } };
+    expect(describeField(helped, [PersonEntity])).toBe(
+      "Manager: Who approves their leave. The id of a record in people.",
+    );
+  });
+
   const field = (key: string) => ProductEntity.fields.find((f) => f.key === key)!;
 
   it("uses the label, then help text and the value format", () => {

@@ -1,4 +1,4 @@
-import type { IEntity } from "@/entities";
+import { type IEntity, referencesOf } from "@/entities";
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 
@@ -8,15 +8,17 @@ import {
   DATE_INTERVALS,
   aggregateColumns,
   dateColumns,
-  searchableColumns,
   sortableColumns,
 } from "@/entities/utils";
 import {
   MAX_SORT_KEYS,
+  commaList,
   generateFilterDocsShape,
   generateFilterSchema,
+  generateIncludeSchema,
   generateWhereSchema,
-  searchSchema,
+  includeShape,
+  searchShape,
 } from "./crud-schema";
 
 extendZodWithOpenApi(z);
@@ -33,7 +35,14 @@ export const AGGREGATE_LIMIT = { default: 100, max: 1000 } as const;
 const MAX_FUNCTION_COLUMNS = 10;
 
 /** Query parameters of the aggregate endpoint that aren't column filters. A column named like one can't be filtered. */
-export const AGGREGATE_PARAMS = new Set<string>(["groupBy", ...AGGREGATE_FUNCTIONS, "sort", "limit", "search"]);
+export const AGGREGATE_PARAMS = new Set<string>([
+  "groupBy",
+  ...AGGREGATE_FUNCTIONS,
+  "sort",
+  "limit",
+  "search",
+  "include",
+]);
 
 const FUNCTION_HINTS: Record<AggregateFunction, string> = {
   sum: "Columns to add up in each group.",
@@ -47,6 +56,8 @@ const GROUP_BY_HINT = `Columns to group rows by, at most ${MAX_GROUP_KEYS}, each
 const SORT_HINT =
   "Sort groups by count, a grouped column, or a function of a column such as sum.price, which is then computed too. Groups are then ordered by the grouped columns.";
 
+const INCLUDE_HINT = "Records to put into each group, next to the grouped column that refers to them.";
+
 /** What can be sorted by: the row count, a column that can be grouped, and every function of a column it takes. */
 const sortKeys = (entity: IEntity): [string, ...string[]] => [
   "count",
@@ -54,7 +65,7 @@ const sortKeys = (entity: IEntity): [string, ...string[]] => [
   ...AGGREGATE_FUNCTIONS.flatMap((fn) => aggregateColumns(entity, fn).map((column) => `${fn}.${column}`)),
 ];
 
-type Parsed = { groupBy?: unknown; sort?: unknown };
+type Parsed = { groupBy?: unknown; sort?: unknown; include?: unknown };
 
 type ParsedItem<K extends string> = Record<K, string> & { index: number; [name: string]: unknown };
 
@@ -65,12 +76,13 @@ const parsedItems = <K extends string>(list: unknown, key: K): ParsedItem<K>[] =
   );
 
 /**
- * Rules that span arguments: a date interval only on a date column, each column grouped once, sort by what's grouped.
- * Zod runs this even when an argument failed its own check, so it skips values that didn't parse.
+ * Rules that span arguments: a date interval only on a date column, each column grouped once, sort by what's grouped,
+ * include records that a grouped column refers to. Zod runs this even when an argument failed its own check, so it
+ * skips values that didn't parse.
  */
 const checkAggregate =
-  (entity: IEntity) =>
-  ({ groupBy, sort }: Parsed, ctx: z.RefinementCtx) => {
+  (entity: IEntity, entities: readonly IEntity[]) =>
+  ({ groupBy, sort, include }: Parsed, ctx: z.RefinementCtx) => {
     const dates = dateColumns(entity);
     const groups = parsedItems(groupBy, "column");
     for (const { column, interval, index } of groups) {
@@ -94,6 +106,17 @@ const checkAggregate =
         });
       }
     }
+    const references = referencesOf(entity, entities);
+    for (const [index, name] of (Array.isArray(include) ? include : []).entries()) {
+      const column = references.find((reference) => reference.name === name)?.field.dbConfig.columnName;
+      if (column && !groups.some((key) => key.column === column)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["include", index],
+          message: `Can't include ${name} without its column. Add ${column} to groupBy`,
+        });
+      }
+    }
   };
 
 /** The functions the entity has columns for, as `make` builds them, such as `sum: z.array(z.enum(["price"]))`. */
@@ -105,19 +128,6 @@ const functionShape = (entity: IEntity, make: (columns: [string, ...string[]]) =
   }
   return shape;
 };
-
-/** A list in the query string, as values separated by commas: `sum=price,pages`. */
-const commaList = (item: z.ZodType, max: number) =>
-  z.preprocess(
-    (value) =>
-      typeof value === "string"
-        ? value
-            .split(",")
-            .map((part) => part.trim())
-            .filter(Boolean)
-        : value,
-    z.array(item).max(max),
-  );
 
 /** A group in the query string: a column, or a date column and an interval, as in `created_at:month`. */
 const groupKeyText = (entity: IEntity) => {
@@ -169,49 +179,54 @@ const sortText = (entity: IEntity) => {
 };
 
 /** The aggregate endpoint's own query parameters, for both parsing and the API docs. */
-const aggregateParamsShape = (entity: IEntity): Shape => {
-  const shape: Shape = {
-    groupBy: commaList(groupKeyText(entity), MAX_GROUP_KEYS)
+const aggregateParamsShape = (entity: IEntity, entities: readonly IEntity[]): Shape => ({
+  groupBy: commaList(groupKeyText(entity), MAX_GROUP_KEYS)
+    .optional()
+    .describe(`${GROUP_BY_HINT} Separate them with commas, as in groupBy=genre,created_at:month.`),
+  ...functionShape(entity, (columns) =>
+    commaList(z.enum(columns), MAX_FUNCTION_COLUMNS)
       .optional()
-      .describe(`${GROUP_BY_HINT} Separate them with commas, as in groupBy=genre,created_at:month.`),
-    ...functionShape(entity, (columns) =>
-      commaList(z.enum(columns), MAX_FUNCTION_COLUMNS)
-        .optional()
-        .openapi({ param: { style: "form", explode: false } }),
-    ),
-    sort: sortText(entity)
-      .optional()
-      .describe(`${SORT_HINT} Separate keys with commas, and start one with - to sort descending, as in sort=-count.`),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(AGGREGATE_LIMIT.max)
-      .default(AGGREGATE_LIMIT.default)
-      .describe("The most groups to return."),
-  };
-  if (searchableColumns(entity).length) shape.search = searchSchema(entity);
-  return shape;
-};
+      .openapi({ param: { style: "form", explode: false } }),
+  ),
+  sort: sortText(entity)
+    .optional()
+    .describe(`${SORT_HINT} Separate keys with commas, and start one with - to sort descending, as in sort=-count.`),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(AGGREGATE_LIMIT.max)
+    .default(AGGREGATE_LIMIT.default)
+    .describe("The most groups to return."),
+  ...searchShape(entity, entities),
+  ...includeShape(entity, entities, INCLUDE_HINT),
+});
 
 /**
  * GET /api/<table>/aggregate query: the column filters (a column named like an aggregate parameter is left out), plus
- * groupBy, the functions the entity has columns for, sort, limit and, for entities with text columns, search.
+ * groupBy, the functions the entity has columns for, sort, limit and, where the entity has what they're about, search
+ * and include.
  */
-export const generateAggregateQuerySchema = (entity: IEntity) =>
+export const generateAggregateQuerySchema = (entity: IEntity, entities: readonly IEntity[] = [entity]) =>
   z
-    .object({ ...generateFilterSchema(entity, AGGREGATE_PARAMS).shape, ...aggregateParamsShape(entity) })
+    .object({
+      ...generateFilterSchema(entity, entities, AGGREGATE_PARAMS).shape,
+      ...aggregateParamsShape(entity, entities),
+    })
     .strict()
-    .superRefine(checkAggregate(entity));
+    .superRefine(checkAggregate(entity, entities));
 
 /** The same query string for the API docs, with a parameter for each filter operator. It never parses requests. */
-export const generateAggregateQueryDocsSchema = (entity: IEntity) =>
-  z.object({ ...generateFilterDocsShape(entity, AGGREGATE_PARAMS), ...aggregateParamsShape(entity) });
+export const generateAggregateQueryDocsSchema = (entity: IEntity, entities: readonly IEntity[] = [entity]) =>
+  z.object({
+    ...generateFilterDocsShape(entity, entities, AGGREGATE_PARAMS),
+    ...aggregateParamsShape(entity, entities),
+  });
 
 /** The MCP aggregate tool's input: the list tool's where and search, and the aggregate's arguments as JSON. */
-export const generateAggregateInputSchema = (entity: IEntity) => {
+export const generateAggregateInputSchema = (entity: IEntity, entities: readonly IEntity[] = [entity]) => {
   const shape: Shape = {
-    where: generateWhereSchema(entity)
+    where: generateWhereSchema(entity, entities)
       .optional()
       .describe("Aggregate only rows that match every condition, as the list tool's where."),
     groupBy: z
@@ -249,9 +264,10 @@ export const generateAggregateInputSchema = (entity: IEntity) => {
       .max(AGGREGATE_LIMIT.max)
       .default(AGGREGATE_LIMIT.default)
       .describe("The most groups to return."),
+    ...searchShape(entity, entities),
+    ...generateIncludeSchema(entity, entities, INCLUDE_HINT),
   };
-  if (searchableColumns(entity).length) shape.search = searchSchema(entity);
-  return z.object(shape).strict().superRefine(checkAggregate(entity));
+  return z.object(shape).strict().superRefine(checkAggregate(entity, entities));
 };
 
 /** The aggregate response, for the API docs. */
@@ -260,7 +276,9 @@ export const aggregateResultSchema = z.object({
     z.object({
       group: z
         .record(z.string(), z.unknown())
-        .describe("The grouped columns and their values. A date period is its first day, such as 2026-12-01."),
+        .describe(
+          "The grouped columns and their values, with the records that include names. A date period is its first day, such as 2026-12-01.",
+        ),
       count: z.number().int().describe("How many rows the group has."),
       ...Object.fromEntries(
         AGGREGATE_FUNCTIONS.map((fn) => [

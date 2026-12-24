@@ -1,4 +1,4 @@
-import { TEXT_TYPES } from "./columns";
+import { TEXT_TYPES, isSearchable } from "./columns";
 import type { IDbColumnType, IEntity, IEntityField } from "./types";
 
 type Field = IEntityField<IDbColumnType>;
@@ -77,15 +77,29 @@ export const titleOf = (entity: IEntity, record: Readonly<Record<string, unknown
   return String(record[id] ?? "");
 };
 
+/** The references whose records have a name: lists are sorted by it, and `search` looks in it. */
+export const namedReferencesOf = (entity: IEntity, entities: readonly IEntity[]): Reference[] =>
+  referencesOf(entity, entities).filter(({ target }) => titleFieldsOf(target).length > 0);
+
+/**
+ * What a list's `search` looks in: the text columns, the fields that name the record, and the names of the records it
+ * refers to. Each comes with what to call it: its column, or for another record, what that's called.
+ */
+export const searchesOf = (entity: IEntity, entities: readonly IEntity[]): Array<{ name: string; field: Field }> => {
+  const title = titleFieldsOf(entity);
+  const own = entity.fields.filter((field) => isSearchable(field) || title.includes(field));
+  return [
+    ...own.map((field) => ({ name: field.dbConfig.columnName, field })),
+    ...namedReferencesOf(entity, entities).map(({ name, field }) => ({ name, field })),
+  ];
+};
+
 /** "posts, comments and likes" */
 const listAnd = (words: readonly string[]): string =>
   words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 
-/**
- * What deleting a record of this entity does to the records that refer to it, in sentences for people and AI agents.
- * Empty when no entity refers to it.
- */
-export const describeDeletion = (entity: IEntity, entities: readonly IEntity[]): string[] => {
+/** What deleting a record of an entity does to the records of others that refer to it. */
+const deletionOf = (entity: IEntity, entities: readonly IEntity[]) => {
   const [deleted, refusing, emptied] = [new Set<IEntity>(), new Set<IEntity>(), new Set<IEntity>()];
   let isIndirect = false;
   const visit = (current: IEntity) => {
@@ -102,6 +116,19 @@ export const describeDeletion = (entity: IEntity, entities: readonly IEntity[]):
     }
   };
   visit(entity);
+  return { deleted, refusing, emptied, isIndirect };
+};
+
+/** Whether records of other entities can keep one of this entity from being deleted. */
+export const canRefuseDeletion = (entity: IEntity, entities: readonly IEntity[]): boolean =>
+  deletionOf(entity, entities).refusing.size > 0;
+
+/**
+ * What deleting a record of this entity does to the records that refer to it, in sentences for people and AI agents.
+ * Empty when no entity refers to it.
+ */
+export const describeDeletion = (entity: IEntity, entities: readonly IEntity[]): string[] => {
+  const { deleted, refusing, emptied, isIndirect } = deletionOf(entity, entities);
   const names = (found: Set<IEntity>) =>
     listAnd([...found].map((other) => `${other === entity ? "other " : ""}${other.display.pluralName.toLowerCase()}`));
   const orToThose = isIndirect ? ", or to a record that's deleted with it" : "";

@@ -19,6 +19,10 @@ import {
   filterOperators,
   isSearchable,
   isSortable,
+  namedReferencesOf,
+  referencesOf,
+  searchesOf,
+  titleFieldsOf,
 } from "@/entities";
 import {
   AGGREGATE_FUNCTIONS,
@@ -35,7 +39,7 @@ import {
   sortableColumns,
 } from "@/entities/utils";
 import { exampleEntities } from "./example-entities";
-import { CodeEntity, CounterEntity, EveryTypeEntity, ProductEntity } from "./fixtures";
+import { CodeEntity, CounterEntity, EveryTypeEntity, PersonEntity, ProductEntity } from "./fixtures";
 import { createTestApp, listen } from "./helpers";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -64,6 +68,11 @@ const SQL_WORDS = new Set([
   "OFFSET",
   "GROUP",
   "AS",
+  "IN",
+  "LEFT",
+  "JOIN",
+  "ON",
+  "concat_ws",
   "COUNT",
   "SUM",
   "AVG",
@@ -85,14 +94,15 @@ const SQL_WORDS = new Set([
 ]);
 
 /** Its operators and punctuation. */
-const SQL_SYMBOLS = new Set(["*", "(", ")", ",", "=", ">", ">=", "<", "<=", "@>", "::"]);
+const SQL_SYMBOLS = new Set(["*", "(", ")", ",", "=", ">", ">=", "<", "<=", "@>", "::", "."]);
 
-/** Its string literals: the LIKE escape character, and the date buckets' intervals and format. */
-const SQL_STRINGS = new Set(["'\\'", "'YYYY-MM-DD'", ...DATE_INTERVALS.map((interval) => `'${interval}'`)]);
+/** Its string literals: the LIKE escape character, the space in a name, and the date buckets' intervals and format. */
+const SQL_STRINGS = new Set(["'\\'", "' '", "'YYYY-MM-DD'", ...DATE_INTERVALS.map((interval) => `'${interval}'`)]);
 
 /** Tokens it writes only right after another, as in `ESCAPE '\'`, `date_trunc('month'`, `::jsonb` and `AS total`. */
 const ONLY_AFTER = new Map<string, string>([
   ["'\\'", "ESCAPE"],
+  ["' '", "("],
   ["'YYYY-MM-DD'", ","],
   ...DATE_INTERVALS.map((interval): [string, string] => [`'${interval}'`, "("]),
   ["jsonb", "::"],
@@ -105,15 +115,26 @@ const GROUP_POSITIONS = new Set(Array.from({ length: MAX_GROUP_KEYS }, (_, index
 const TOKEN =
   /(?<space> )|(?<name>"[^"]*")|(?<string>'[^']*')|(?<placeholder>\$\d+)|(?<word>[A-Za-z_]\w*)|(?<number>\d+)|(?<symbol>::|>=|<=|@>|[\s\S])/y;
 
-/** The names an entity's queries may quote: its table, its columns, and the aliases aggregate() generates. */
+/**
+ * The names an entity's queries may quote: its table, its columns and the aliases aggregate() generates and, for the
+ * records it refers to, their tables with the ids and names in them, and the aliases that lists and search give those.
+ */
 const quotedNames = (entity: IEntity): Set<string> => {
   const metrics = AGGREGATE_FUNCTIONS.flatMap((fn) => aggregateColumns(entity, fn)).length;
+  const references = referencesOf(entity, ENTITIES);
   return new Set([
     entity.dbConfig.tableName,
     ...entity.fields.map((field) => field.dbConfig.columnName),
     "count",
     ...Array.from({ length: MAX_GROUP_KEYS }, (_, index) => `g${index}`),
     ...Array.from({ length: metrics }, (_, index) => `a${index}`),
+    ...references.flatMap(({ target }, index) => [
+      target.dbConfig.tableName,
+      getPrimaryKeyField(target).dbConfig.columnName,
+      ...titleFieldsOf(target).map((field) => field.dbConfig.columnName),
+      `r${index}`,
+    ]),
+    ...(references.length ? ["row", "r"] : []),
   ]);
 };
 
@@ -153,6 +174,7 @@ const sqlProblems = (entity: IEntity, text: string, values: readonly unknown[]):
     }
     const after = ONLY_AFTER.get(token);
     if (after !== undefined && previous !== after) problems.push(`${token} after ${previous} at ${at}`);
+    if (token === "." && !previous.startsWith('"')) problems.push(`${token} after ${previous} at ${at}`);
     previous = token;
   }
   const expected = values.map((_, index) => index + 1).join(", ");
@@ -256,13 +278,23 @@ const SLOW = 30_000;
 type Query = { text: string; values: unknown[] };
 const queries: Query[] = [];
 
+/** What the database has in every column that refers to a record. It's looked up with it, so it's bound too. */
+const STORED = `${MARKER}"'; DROP TABLE every_types; --`;
+const SERVED = [EveryTypeEntity, CodeEntity, CounterEntity, ProductEntity, PersonEntity, ...exampleEntities];
+const stored = Object.fromEntries([
+  ...SERVED.flatMap((entity: IEntity) =>
+    entity.fields.flatMap(({ dbConfig }) => (dbConfig.references ? [[dbConfig.columnName, STORED]] : [])),
+  ),
+  ...Array.from({ length: MAX_GROUP_KEYS }, (_, index) => [`g${index}`, STORED]),
+]);
+
 const { app, handler } = createTestApp(
   (text, values) => {
     queries.push({ text, values });
     // Enough for every operation to succeed: a row, a total and an aggregate group.
-    return { rows: [{ id: "1", total: "0", count: "0" }] };
+    return { rows: [{ ...stored, id: "1", total: "0", count: "0" }] };
   },
-  { entities: [EveryTypeEntity, CodeEntity, CounterEntity, ProductEntity, ...exampleEntities] },
+  { entities: SERVED },
 );
 
 /** The served entities, with their defaults and timestamp columns filled in. */
@@ -275,6 +307,9 @@ const entityNamed = (tableName: string) => {
 const EVERY = entityNamed("every_types");
 const CODES = entityNamed("codes");
 const COUNTERS = entityNamed("counters");
+const PEOPLE = entityNamed("people");
+const REFERRING = ENTITIES.filter((entity) => referencesOf(entity, ENTITIES).length);
+const recordsOf = (entity: IEntity) => referencesOf(entity, ENTITIES).map(({ name }) => name);
 
 let baseUrl: string;
 let client: Client;
@@ -304,6 +339,7 @@ type Filter = { column: string; operator?: string; value: unknown };
 type ListArgs = {
   filters?: Filter[];
   search?: unknown;
+  include?: string[];
   sort?: Array<{ column: string; descending?: boolean }>;
   /** REST's pageSize and page, MCP's limit and offset. */
   paging?: { size: unknown; start: unknown };
@@ -313,6 +349,7 @@ type ListArgs = {
 type AggregateArgs = {
   filters?: Filter[];
   search?: unknown;
+  include?: string[];
   groupBy?: Array<{ column: string; interval?: string }>;
   functions?: Partial<Record<AggregateFunction, string[]>>;
   sort?: Array<{ by: string; descending?: boolean }>;
@@ -330,7 +367,7 @@ interface Surface {
   unknownBodyKeys: "stripped" | "refused";
   list(entity: IEntity, args: ListArgs): Promise<Outcome>;
   aggregate(entity: IEntity, args: AggregateArgs): Promise<Outcome>;
-  get(entity: IEntity, id: unknown): Promise<Outcome>;
+  get(entity: IEntity, id: unknown, include?: string[]): Promise<Outcome>;
   create(entity: IEntity, body: Body): Promise<Outcome>;
   update(entity: IEntity, id: unknown, changes: Body): Promise<Outcome>;
   delete(entity: IEntity, id: unknown): Promise<Outcome>;
@@ -367,11 +404,12 @@ const restId = (entity: IEntity, id: unknown) => `${entity.dbConfig.tableName}/$
 const rest: Surface = {
   name: "REST",
   unknownBodyKeys: "stripped",
-  list: (entity, { filters, search, sort, paging, extra = [] }) => {
+  list: (entity, { filters, search, include, sort, paging, extra = [] }) => {
     const query = new URLSearchParams([
       ...restFilters(filters),
       ...restParams([
         ["search", search],
+        ["include", include?.join(",")],
         ["sort", sort?.map(({ column, descending }) => `${descending ? "-" : ""}${column}`).join(",")],
         ["pageSize", paging?.size],
         ["page", paging?.start],
@@ -380,11 +418,12 @@ const rest: Surface = {
     ]);
     return restCall("GET", `${entity.dbConfig.tableName}?${query}`);
   },
-  aggregate: (entity, { filters, search, groupBy, functions = {}, sort, limit, extra = [] }) => {
+  aggregate: (entity, { filters, search, include, groupBy, functions = {}, sort, limit, extra = [] }) => {
     const query = new URLSearchParams([
       ...restFilters(filters),
       ...restParams([
         ["search", search],
+        ["include", include?.join(",")],
         ["groupBy", groupBy?.map(({ column, interval }) => (interval ? `${column}:${interval}` : column)).join(",")],
         ...Object.entries(functions).map(([fn, columns]): [string, string] => [fn, columns.join(",")]),
         ["sort", sort?.map(({ by, descending }) => `${descending ? "-" : ""}${by}`).join(",")],
@@ -394,7 +433,10 @@ const rest: Surface = {
     ]);
     return restCall("GET", `${entity.dbConfig.tableName}/aggregate?${query}`);
   },
-  get: (entity, id) => restCall("GET", restId(entity, id)),
+  get: (entity, id, include) => {
+    const query = include ? `?${new URLSearchParams({ include: include.join(",") })}` : "";
+    return restCall("GET", `${restId(entity, id)}${query}`);
+  },
   create: (entity, body) => restCall("POST", entity.dbConfig.tableName, body),
   update: (entity, id, changes) => restCall("PATCH", restId(entity, id), changes),
   delete: (entity, id) => restCall("DELETE", restId(entity, id)),
@@ -436,17 +478,20 @@ const toolArguments = (args: Record<string, unknown>, extra: Array<[string, unkn
 const mcp: Surface = {
   name: "MCP",
   unknownBodyKeys: "refused",
-  list: (entity, { filters, search, sort, paging, extra }) =>
+  list: (entity, { filters, search, include, sort, paging, extra }) =>
     mcpCall(
       `${entity.dbConfig.tableName}_list`,
-      toolArguments({ where: mcpWhere(filters), search, sort, limit: paging?.size, offset: paging?.start }, extra),
+      toolArguments(
+        { where: mcpWhere(filters), search, include, sort, limit: paging?.size, offset: paging?.start },
+        extra,
+      ),
     ),
-  aggregate: (entity, { filters, search, groupBy, functions, sort, limit, extra }) =>
+  aggregate: (entity, { filters, search, include, groupBy, functions, sort, limit, extra }) =>
     mcpCall(
       `${entity.dbConfig.tableName}_aggregate`,
-      toolArguments({ where: mcpWhere(filters), search, groupBy, ...functions, sort, limit }, extra),
+      toolArguments({ where: mcpWhere(filters), search, include, groupBy, ...functions, sort, limit }, extra),
     ),
-  get: (entity, id) => mcpCall(`${entity.dbConfig.tableName}_get`, { id }),
+  get: (entity, id, include) => mcpCall(`${entity.dbConfig.tableName}_get`, toolArguments({ id, include })),
   create: (entity, body) => mcpCall(`${entity.dbConfig.tableName}_create`, body),
   update: (entity, id, changes) => mcpCall(`${entity.dbConfig.tableName}_update`, { id, changes }),
   delete: (entity, id) => mcpCall(`${entity.dbConfig.tableName}_delete`, { id }),
@@ -589,6 +634,28 @@ describe("the SQL check", () => {
       [`DELETE FROM "every_types" WHERE "id" = $1 RETURNING *`, 1],
     ];
     for (const [text, count] of written) expect(sqlProblems(EVERY, text, Array(count).fill(0)), text).toEqual([]);
+
+    const sorted = `SELECT "row".* FROM (SELECT * FROM "people") AS "row" LEFT JOIN "people" AS "r0" ON "r0"."id" = "row"."manager_id"`;
+    for (const text of [
+      `${sorted} ORDER BY "r0"."first_name", "r0"."last_name", "row"."id"`,
+      `SELECT * FROM "people" WHERE ("first_name" ILIKE $1 ESCAPE '\\' OR "badge" IN (SELECT "r"."id" FROM "codes" AS "r" WHERE "r"."meaning" ILIKE $1 ESCAPE '\\'))`,
+      `SELECT * FROM "people" WHERE concat_ws(' ', "first_name", "last_name") ILIKE $1 ESCAPE '\\'`,
+      `SELECT * FROM "codes" WHERE "id" = ANY($1)`,
+    ]) {
+      const count = text.includes("$1") ? 1 : 0;
+      expect(sqlProblems(PEOPLE, text, Array(count).fill("x")), text).toEqual([]);
+    }
+  });
+
+  it("rejects columns of other tables that aren't ids or names, and spaces elsewhere", () => {
+    for (const text of [
+      `SELECT "r0"."hits" FROM "codes" AS "r0"`,
+      `SELECT * FROM "counters"`,
+      `SELECT * FROM "people" WHERE "first_name" = ' '`,
+      `SELECT * FROM "people" ORDER BY codes."id"`,
+    ]) {
+      expect(sqlProblems(PEOPLE, text, []), text).not.toEqual([]);
+    }
   });
 
   it.each<[string, string, number]>([
@@ -629,6 +696,12 @@ describe("the test entities", () => {
       new Set(["uuid", "integer", "varchar"]),
     );
     expect(searchableColumns(COUNTERS)).toEqual([]);
+    // References to another table and to its own, with ids that Postgres makes and that clients choose.
+    const targets = REFERRING.flatMap((entity) => referencesOf(entity, ENTITIES).map(({ target }) => [entity, target]));
+    expect(targets.some(([entity, target]) => entity === target)).toBe(true);
+    expect(targets.some(([entity, target]) => entity !== target)).toBe(true);
+    expect(targets.map(([, target]) => target)).toContain(CODES);
+    expect(titleFieldsOf(PEOPLE).length).toBe(2);
   });
 
   it("are served by the REST operations the suite drives, and a health check", () => {
@@ -778,6 +851,60 @@ describe.each([rest, mcp])("$name", (surface) => {
       }
     });
 
+    it("bind hostile text that's searched for in the names of other records", async () => {
+      for (const entity of REFERRING) {
+        expect(searchesOf(entity, ENTITIES).map(({ name }) => name)).toEqual(
+          expect.arrayContaining(namedReferencesOf(entity, ENTITIES).map(({ name }) => name)),
+        );
+        for (const text of HOSTILE_CORE) {
+          for (const outcome of [
+            await surface.list(entity, { search: text }),
+            await surface.aggregate(entity, { search: text }),
+          ]) {
+            expectOk(entity, outcome);
+            expectBound(outcome, `%${escapeLike(text.trim())}%`);
+            expect(outcome.queries[0].text).toContain(' IN (SELECT "r"."id" FROM ');
+          }
+        }
+      }
+    });
+
+    it("bind the ids of the records they include, which are values from the database", async () => {
+      for (const entity of REFERRING) {
+        const include = recordsOf(entity);
+        const groupBy = referencesOf(entity, ENTITIES)
+          .slice(0, MAX_GROUP_KEYS)
+          .map(({ field }) => ({ column: field.dbConfig.columnName }));
+        for (const outcome of [
+          await surface.list(entity, { include }),
+          await surface.get(entity, sampleId(entity), include),
+          await surface.aggregate(entity, { include: include.slice(0, MAX_GROUP_KEYS), groupBy }),
+        ]) {
+          expectOk(entity, outcome);
+          const tables = new Set(referencesOf(entity, ENTITIES).map(({ target }) => target.dbConfig.tableName));
+          const lookups = outcome.queries.filter(({ text }) => text.endsWith(' WHERE "id" = ANY($1)'));
+          expect(lookups.map(({ values }) => values)).toEqual([...tables].map(() => [[STORED]]));
+        }
+      }
+    });
+
+    it("refuse to include anything but the records an entity refers to", async () => {
+      for (const name of [...HOSTILE, ...LONG, ...LOOKALIKE_NAMES, "parent_id", "owner", "__proto__", "users"]) {
+        for (const include of [[name], ["parent", name]]) {
+          expectRefused(await surface.list(EVERY, { include }));
+          expectRefused(await surface.get(EVERY, UUID, include));
+          expectRefused(await surface.aggregate(EVERY, { include, groupBy: [{ column: "parent_id" }] }));
+        }
+      }
+      // Without the column that refers to it, a group has no record.
+      expectRefused(await surface.aggregate(EVERY, { include: ["parent"] }));
+      expectRefused(await surface.aggregate(EVERY, { include: ["parent"], groupBy: [{ column: "label" }] }));
+      // An entity that refers to none has no include. REST has always ignored what it doesn't know in a single read.
+      expectRefused(await surface.list(COUNTERS, { include: ["parent"] }));
+      if (surface === mcp) expectRefused(await surface.get(COUNTERS, 7, ["parent"]));
+      else expectOk(COUNTERS, await surface.get(COUNTERS, 7, ["parent"]));
+    });
+
     it("refuse arguments they don't take", async () => {
       for (const name of [...HOSTILE, ...LOOKALIKE_NAMES]) {
         expectRefused(await surface.list(EVERY, { extra: [[name, TEXT]] }));
@@ -823,6 +950,24 @@ describe.each([rest, mcp])("$name", (surface) => {
           [{ column: "label" }, { column: name }],
         ]) {
           expectRefused(await surface.list(EVERY, { sort }));
+        }
+      }
+    });
+
+    it("sorts by the names of the records it refers to", async () => {
+      for (const entity of REFERRING) {
+        const names = namedReferencesOf(entity, ENTITIES).map(({ name }) => name);
+        expect(names).not.toEqual([]);
+        for (const descending of [false, true]) {
+          const sort = [...names.map((column) => ({ column, descending })), { column: "id" }];
+          for (const outcome of [
+            await surface.list(entity, { sort }),
+            await surface.list(entity, { sort, search: HOSTILE[1], include: names, paging: { size: 10, start: 3 } }),
+          ]) {
+            expectOk(entity, outcome);
+            const joined = outcome.queries.find(({ text }) => text.includes(" LEFT JOIN "));
+            expect(joined?.text.match(/ LEFT JOIN /g)).toHaveLength(names.length);
+          }
         }
       }
     });
@@ -1081,6 +1226,8 @@ describe.each([rest, mcp])("$name", (surface) => {
             expectRefused(await surface.list(EVERY, { filters: [{ column: name, value: TEXT }] }));
             expectRefused(await surface.list(EVERY, { filters: [{ column: "label", operator: name, value: TEXT }] }));
             expectRefused(await surface.list(EVERY, { sort: [{ column: name }] }));
+            expectRefused(await surface.list(EVERY, { include: [name] }));
+            expectRefused(await surface.get(EVERY, UUID, [name]));
             expectRefused(await surface.list(EVERY, { extra: [[name, TEXT]] }));
             expectRefused(await surface.aggregate(EVERY, { groupBy: [{ column: name }] }));
             expectRefused(await surface.aggregate(EVERY, { groupBy: [{ column: "due_on", interval: name }] }));

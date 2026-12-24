@@ -320,7 +320,17 @@ const checkEntity = (definition: unknown, isWellFormed: (path: Path) => boolean,
   listOf(property(dbConfig, "indexes")).forEach((index, position) => {
     checkNames(property(index, "fields"), ["dbConfig", "indexes", position, "fields"]);
   });
-  checkNames(property(property(definition, "display"), "titleFields"), ["display", "titleFields"]);
+  const titleFields = property(property(definition, "display"), "titleFields");
+  checkNames(titleFields, ["display", "titleFields"]);
+  listOf(titleFields).forEach((name, place) => {
+    const [, field] = [...columns].find(([column, { key }]) => column === name || key === name) ?? [];
+    const isReference = field?.dbConfig.references !== undefined;
+    if (!isReference && field?.dbConfig.type !== "jsonb") return;
+    report(
+      ["display", "titleFields", place],
+      `"${name}" holds ${isReference ? "another record's id" : "JSON"}, which doesn't tell people what record this is. Use text, a number or a date.`,
+    );
+  });
 
   const ownKey = keyOf(definition) ?? "";
   listOf(property(definition, "relations")).forEach((relation, index) => {

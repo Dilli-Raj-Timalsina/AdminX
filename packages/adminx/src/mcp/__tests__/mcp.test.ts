@@ -245,6 +245,78 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("reads records along with the rows that refer to them", async () => {
+    const book = { id: "b1", title: "SICP", author_id: USER_ID };
+    query.mockImplementation(async (sql: string) => ({
+      rows: sql.startsWith('SELECT * FROM "users"') ? [ada] : [{ ...book, g0: USER_ID, count: "3" }],
+    }));
+    const include = ["author"];
+    const list = await client.callTool({
+      name: "books_list",
+      arguments: { include, search: "ada", sort: [{ column: "author" }] },
+    });
+    expect(list.structuredContent).toMatchObject({ rows: [{ ...book, author: ada }], hasMore: false });
+    expect(query.mock.calls[0][0]).toContain('LEFT JOIN "users" AS "r0" ON "r0"."id" = "row"."author_id"');
+    expect(query).toHaveBeenCalledWith('SELECT * FROM "users" WHERE "id" = ANY($1)', [[USER_ID]]);
+    const single = await client.callTool({ name: "books_get", arguments: { id: USER_ID, include } });
+    expect(single.structuredContent).toMatchObject({ ...book, author: ada });
+    const groups = await client.callTool({
+      name: "books_aggregate",
+      arguments: { groupBy: [{ column: "author_id" }], include },
+    });
+    expect(groups.structuredContent).toEqual({
+      groups: [{ group: { author_id: USER_ID, author: ada }, count: 3 }],
+      hasMore: false,
+    });
+
+    const refused = await client.callTool({ name: "books_aggregate", arguments: { include } });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toContain("Can't include author without its column. Add author_id to groupBy");
+  });
+
+  it("says where a column's ids come from, and what deleting a record does to others", async () => {
+    const { tools } = await client.listTools();
+    const tool = (name: string) => tools.find((candidate) => candidate.name === name);
+    expect(tool("books_create")?.inputSchema.properties?.author_id).toMatchObject({
+      type: ["string", "null"],
+      format: "uuid",
+      description: expect.stringContaining("The id of a record in users."),
+    });
+    expect(tool("books_list")?.description).toContain("Read the records they refer to with include: author.");
+    expect(tool("books_get")?.inputSchema.properties?.include).toMatchObject({ items: { enum: ["author"] } });
+    expect(tool("users_get")?.inputSchema.properties).not.toHaveProperty("include");
+    expect(tool("users_delete")?.description).toBe(
+      "Delete a User by id. This can't be undone. It can't be deleted while insights refer to it. The posts that belong to it are deleted too. The books that refer to it stay, without it.",
+    );
+    expect(tool("books_delete")?.description).toBe("Delete a Book by id. This can't be undone.");
+
+    const { structuredContent } = await client.callTool({ name: "describe_entities", arguments: {} });
+    const { entities } = structuredContent as { entities: Array<Record<string, any>> };
+    const books = entities.find(({ table }) => table === "books");
+    expect(books?.fields.find(({ column }: { column: string }) => column === "author_id").references).toEqual({
+      table: "users",
+      onDelete: "set-null",
+      include: "author",
+    });
+    expect(books).not.toHaveProperty("referencedBy");
+    expect(entities.find(({ table }) => table === "users")?.referencedBy).toEqual([
+      { table: "posts", column: "author_id", onDelete: "cascade" },
+      { table: "insights", column: "created_by", onDelete: "restrict" },
+      { table: "books", column: "author_id", onDelete: "set-null" },
+    ]);
+  });
+
+  it("explains why a reference is refused, so the model can correct it", async () => {
+    const fail = (error: object) => query.mockRejectedValueOnce(Object.assign(new Error("violates"), error));
+    fail({ code: "23503", table: "books", detail: `Key (author_id)=(${USER_ID}) is not present in table "users".` });
+    const update = { id: USER_ID, changes: { author_id: USER_ID } };
+    const refused = await client.callTool({ name: "books_update", arguments: update });
+    expect(refused).toMatchObject({ isError: true, content: [{ text: `author_id: No user has the id "${USER_ID}"` }] });
+    fail({ code: "23503", table: "insights", constraint: "insights_created_by_fkey" });
+    const kept = await client.callTool({ name: "users_delete", arguments: { id: USER_ID } });
+    expect(text(kept)).toBe("Can't delete this user: insights still refer to it. Change or delete those first.");
+  });
+
   it("reports a record that doesn't exist", async () => {
     query.mockResolvedValue({ rows: [] });
     const result = await client.callTool({ name: "users_get", arguments: { id: USER_ID } });

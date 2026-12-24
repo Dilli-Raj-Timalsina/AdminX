@@ -14,7 +14,16 @@ export {
   isSortable,
 } from "./columns";
 export { defineEntity } from "./define";
-export { type Reference, describeDeletion, referencesOf, referrersOf, titleFieldsOf, titleOf } from "./references";
+export {
+  type Reference,
+  describeDeletion,
+  namedReferencesOf,
+  referencesOf,
+  referrersOf,
+  searchesOf,
+  titleFieldsOf,
+  titleOf,
+} from "./references";
 export { COLUMN_INPUT_TYPES, resolveEntity, toLabel, toSnakeCase } from "./resolve";
 export { type FieldRules, brokenRules, describeRules, fieldRules } from "./rules";
 export type {
