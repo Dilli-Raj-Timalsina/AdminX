@@ -15,6 +15,7 @@ import {
   withArticle,
 } from "@/entities/utils";
 import { type EntitySource, loadEntities } from "@/load-entities";
+import { tableCell } from "./markdown";
 
 export type ReferenceOptions = {
   /** Default: "AdminX API". */
@@ -27,7 +28,6 @@ export type ReferenceOptions = {
 };
 
 const code = (text: string) => `\`${text}\``;
-const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
 const anchor = (text: string) =>
   text
     .toLowerCase()
@@ -130,7 +130,7 @@ const entitySection = (entity: IEntity, apiPath: string, mcpPath: string | null)
     "| --- | --- | --- | --- | --- |",
     ...entity.fields.map(
       (field) =>
-        `| ${code(field.dbConfig.columnName)} | ${field.dbConfig.type}${field.dbConfig.nullable ? ", nullable" : ""} | ${requiredOnCreate(entity, field)} | ${filterOperators(field).join(", ")} | ${cell(fieldNotes(entity, field))} |`,
+        `| ${code(field.dbConfig.columnName)} | ${field.dbConfig.type}${field.dbConfig.nullable ? ", nullable" : ""} | ${requiredOnCreate(entity, field)} | ${filterOperators(field).join(", ")} | ${tableCell(fieldNotes(entity, field))} |`,
     ),
     "",
     "### Listing",

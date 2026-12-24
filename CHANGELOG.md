@@ -30,6 +30,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Fixed
 
+- `/llms.txt` and the reference that `adminx generate docs` writes keep the backslashes in labels and help texts. One before a pipe or other punctuation, as in `a\|b`, was missing from the rendered table.
 - AdminX starts when a definition gains an indexed field that its table doesn't have yet, or a unique index that the rows don't allow. It used to fail at startup, or to answer every request with a 503 when mounted in an app. Now it warns about what's missing ([#9](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/9)).
 - Several servers can start at the same time on an empty database. All but one could fail, because they created the same tables.
 - `Could not prepare the database tables on localhost:5432/…` says why, such as a refused connection. The reason was missing for a host with more than one address, as `localhost` often has.
@@ -43,6 +44,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Security
 
+- The API docs no longer redirect to another site. In an app that mounts AdminX on a regular expression, or under a parameter such as `/:tenant` after merging repeated slashes, a link such as `https://your-app.example//evil.example/api-docs` led to `evil.example`. Apps that mount AdminX at the root or a fixed path were not affected by such links.
 - The admin panel sends a Content Security Policy and other security headers with every response, wherever AdminX is mounted: scripts only from the panel's own files, no `eval`, requests only to its own server, no framing by other sites (`frame-ancestors 'none'` and `X-Frame-Options: DENY`), plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and a restrictive `Permissions-Policy`. `admin.contentSecurityPolicy` adds sources to its directives, or `false` turns the policy off for an app that sends its own ([#64](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/64)).
 
 ## [0.4.0] - 2026-12-20

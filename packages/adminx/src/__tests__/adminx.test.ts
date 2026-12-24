@@ -99,7 +99,7 @@ describe("adminx() in an Express app", () => {
     // The page needs its trailing slash, so its relative links resolve.
     const page = await fetch(`${url}/backoffice/api-docs`, { redirect: "manual" });
     expect(page.status).toBe(301);
-    expect(page.headers.get("location")).toBe("/backoffice/api-docs/");
+    expect(new URL(page.headers.get("location") ?? "", page.url).pathname).toBe("/backoffice/api-docs/");
     const html = await (await fetch(`${url}/backoffice/api-docs/`)).text();
     expect(html).toContain("<title>Shop API</title>");
     expect(html).not.toMatch(/<script>(?!<\/script>)/);

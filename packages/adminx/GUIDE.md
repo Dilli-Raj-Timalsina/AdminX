@@ -137,6 +137,7 @@ src/
     responses.ts         wraps a schema in the response envelope, for the docs
     docs-ui.ts           Swagger UI and openapi.json
     llms-txt.ts          builds and serves /llms.txt
+    markdown.ts          tableCell: escapes text for a markdown table
     reference.ts         generateReference: a Markdown reference, for adminx generate docs
   mcp/
     handler.ts           the /mcp route: host and origin checks, then the MCP handler
@@ -434,7 +435,7 @@ The request and response schemas are the Zod schemas above, converted by [zod-to
 
 The list and aggregate endpoints are the exception: their query strings are documented by `ListQueryDocsSchema` and `AggregateQueryDocsSchema`, which list every filter operator as its own parameter, such as `price` and `price[gte]`. OpenAPI can't describe operators that take lists inside one object parameter (its `deepObject` style), and Swagger UI would fill such a parameter with an example of every operator. The docs schemas are built from `filterOperators` and the same value schemas, and a test checks the document's parameters.
 
-[`docs-ui.ts`](src/openapi/docs-ui.ts) serves Swagger UI at `/api-docs/`, and redirects `/api-docs` there so the page's relative links resolve. It serves the document at `/api-docs/openapi.json`, with the mount path as its `servers` URL. The page has no inline scripts, so it works under a strict Content Security Policy: `swagger-initializer.js` starts Swagger UI. Swagger UI's own files come from `swaggerUiDir()` in [`assets.ts`](src/assets.ts), are read once, and are served with a one-day cache.
+[`docs-ui.ts`](src/openapi/docs-ui.ts) serves Swagger UI at `/api-docs/`, and redirects `/api-docs` there so the page's relative links resolve. The redirect is relative and never repeats the request's path, which could name another site. It serves the document at `/api-docs/openapi.json`, with the mount path as its `servers` URL. The page has no inline scripts, so it works under a strict Content Security Policy: `swagger-initializer.js` starts Swagger UI. Swagger UI's own files come from `swaggerUiDir()` in [`assets.ts`](src/assets.ts), are read once, and are served with a one-day cache.
 
 Each operation's `operationId` is the name of its MCP tool, such as `users_list` or `users_aggregate`, and the health check's is `health_check`. A test checks that they're unique and match the tools.
 
@@ -612,6 +613,8 @@ const { baseUrl, close } = await listen(app);
 | [`query.test.ts`](src/http/__tests__/query.test.ts) | `parseQuery` | Unit tests |
 | [`mcp.test.ts`](src/mcp/__tests__/mcp.test.ts) | The MCP endpoint, its tools, its host checks, and an app that parses JSON first | Connects the SDK's client over HTTP, once for each protocol version |
 | [`document.test.ts`](src/openapi/__tests__/document.test.ts) | The documented filter and aggregate parameters, and the operationIds | Generates the OpenAPI document and inspects it |
+| [`docs-ui.test.ts`](src/openapi/__tests__/docs-ui.test.ts) | The redirect to the docs page, which never leaves the site | Sends raw request targets to an app |
+| [`markdown.test.ts`](src/openapi/__tests__/markdown.test.ts) | Text escaped for a markdown table | Calls `tableCell` |
 | [`llms-txt.test.ts`](src/openapi/__tests__/llms-txt.test.ts) | `/llms.txt`, including under a mount path | Fetches it from an app, and generates it for a test entity |
 | [`reference.test.ts`](src/openapi/__tests__/reference.test.ts) | The Markdown reference that `adminx generate docs` writes | Generates it for the example entities |
 
