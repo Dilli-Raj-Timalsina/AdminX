@@ -419,7 +419,6 @@ Before you open a pull request:
 ## Known limitations
 
 - **No authentication** ([#13](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/13)). Anyone who can open the panel can change every record. Put your app's authentication in front of AdminX before you expose it.
-- **Tables** search text columns, but don't offer the API's column filters yet.
 - **Functions in definitions** don't run in the browser. The form can't check `saveOptions.validate` before sending, and `displayOptions.format` is ignored.
 - **The dev server** assumes the default paths. See [Configuration](#configuration).
 
