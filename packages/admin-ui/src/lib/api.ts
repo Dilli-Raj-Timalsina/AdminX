@@ -10,8 +10,11 @@ type ApiBody = { success?: boolean; message?: string; responseObject?: any };
  */
 export type ActionResult = { data?: any; error?: string; status: number; fieldErrors?: Record<string, string> };
 
+/** Column filters as query parameters: "price[gte]" to its values. */
+export type Filters = Record<string, string[]>;
+
 /** The list endpoint's query parameters. `sort` is like "-created_at,name"; leave out `search` when there's none. */
-export type ListParams = { page: number; pageSize: number; sort?: string; search?: string };
+export type ListParams = { page: number; pageSize: number; sort?: string; search?: string; filters?: Filters };
 
 /** The API's errors about body properties, by column name: the first message for each. */
 const toFieldErrors = (errors: ApiFieldError[] | undefined) => {
@@ -53,6 +56,9 @@ export const getAllEntities = (table: string, params: ListParams) => {
   const query = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
   if (params.sort) query.set("sort", params.sort);
   if (params.search) query.set("search", params.search);
+  for (const [key, values] of Object.entries(params.filters ?? {})) {
+    for (const value of values) query.append(key, value);
+  }
   return request("GET", `${entityPath(table)}?${query}`);
 };
 
