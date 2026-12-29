@@ -324,6 +324,8 @@ Entities with [timestamps](entities.md#timestamps) also return `created_at` and 
 
 A `date` column comes back as `YYYY-MM-DD` text, such as `"2019-09-13"`, the same calendar day whatever the server's time zone. A `timestamp` column comes back as it's stored, without an offset, such as `"2026-12-20T09:30:00"`. A `timestamptz` column comes back as an ISO 8601 date-time in UTC, such as `"2026-12-20T06:45:00.000Z"`.
 
+Times come back with every digit that Postgres stores, up to microseconds, as in `"2026-12-20T06:45:00.123456Z"`. So a returned time finds its row again, and `created_at[gt]` with the last `created_at` you saw returns only the rows after it. JavaScript's `Date` reads such a time and drops the microseconds: keep the text to filter by it.
+
 ### Dates and times
 
 Dates and times are ISO 8601, in request bodies, filters and MCP tools alike. Anything else gets a 400 that names the field and the format, before any query runs.

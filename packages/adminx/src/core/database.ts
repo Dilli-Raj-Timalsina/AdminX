@@ -54,6 +54,28 @@ const toExactNumber = (value: string): number | string => {
   return digits.length > EXACT_DIGITS ? value : Number(value);
 };
 
+/** `2025-01-31 15:15:00.123456+05:45`, as Postgres writes a TIMESTAMPTZ. An old one's offset can have seconds. */
+const INSTANT = /^(\d+)-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)(?:\.(\d+))?([+-])(\d\d)(?::(\d\d))?(?::(\d\d))?( BC)?$/;
+
+/**
+ * A moment as ISO 8601 text in UTC, with every digit that Postgres keeps: a Date has only milliseconds, so filtering by
+ * one that was returned would miss its row. One without microseconds is written as a Date writes it.
+ */
+const toInstant = (value: string): string => {
+  const [text, year, month, day, hours, minutes, seconds, fraction = "", sign, ...rest] = INSTANT.exec(value) ?? [];
+  if (text === undefined) return value; // "infinity"
+  const [offsetHours, offsetMinutes = 0, offsetSeconds = 0, isBefore] = rest;
+  const direction = sign === "-" ? 1 : -1;
+  const date = new Date(0);
+  date.setUTCFullYear(isBefore ? 1 - Number(year) : Number(year), Number(month) - 1, Number(day));
+  date.setUTCHours(
+    Number(hours) + direction * Number(offsetHours),
+    Number(minutes) + direction * Number(offsetMinutes),
+    Number(seconds) + direction * Number(offsetSeconds),
+  );
+  return date.toISOString().replace(/\d+Z$/, `${fraction.padEnd(fraction.length > 3 ? 6 : 3, "0")}Z`);
+};
+
 /**
  * How AdminX reads some types, where node-postgres does something else:
  *
@@ -61,12 +83,15 @@ const toExactNumber = (value: string): number | string => {
  *   read them in the server's time zone and turn them into a Date, which serializes as another day or time unless that
  *   zone is UTC. These return their text instead: YYYY-MM-DD, and ISO 8601 without an offset, such as
  *   2025-01-31T09:30:00.
+ * - A TIMESTAMPTZ is an instant, and returns the text of a Date with the microseconds that a Date would lose, such as
+ *   2025-01-31T09:30:00.123456Z.
  * - BIGINT and NUMERIC, which tables that AdminX didn't make can have, are numbers, as their fields say. node-postgres
  *   returns all of them as text.
  */
 const PARSERS = new Map<number, (value: string) => unknown>([
   [types.builtins.DATE, (value) => value],
   [types.builtins.TIMESTAMP, (value) => value.replace(" ", "T")],
+  [types.builtins.TIMESTAMPTZ, toInstant],
   [types.builtins.INT8, toExactNumber],
   [types.builtins.NUMERIC, toExactNumber],
 ]);
