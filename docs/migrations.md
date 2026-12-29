@@ -103,6 +103,7 @@ Repeat an option to use it for more than one column. Put quotes around a value t
 | `unique` | The rule is added or removed. While rows repeat a value it can't be added, and `migrate` prints the query that finds them. |
 | `indexed`, `dbConfig.indexes` | Missing indexes are created, as they are when AdminX starts. One that's no longer in the definition stays, and a note shows how to delete it. A unique one is deleted, because it would refuse rows that the definition allows. |
 | `references`, `onDelete` | The column's foreign key is added or changed. One that's no longer in the definition stays, and a note shows how to remove it. See [References to other tables](#references-to-other-tables). |
+| `autoTimestamp` | New rows get the current time, instead of the fixed default that the column had. The rows that are there keep their values, and those that have none get the current time when the column is required. |
 | `dbConfig.timestamps` | `created_at` and `updated_at` are added, with the current time in the rows that are there. |
 | Another `key` or `dbConfig.tableName` | There's a new, empty table, and the old one stays as it is. To give an entity another key and keep its table, set `dbConfig.tableName` to the table's name. |
 | An entity is gone | The table stays, with its rows. |

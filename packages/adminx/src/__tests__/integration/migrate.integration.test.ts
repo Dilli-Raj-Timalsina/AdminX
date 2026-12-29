@@ -281,6 +281,34 @@ describe("a field that gets another type", () => {
     },
   );
 
+  it("gets the current time in new rows once a fixed default gives way to it", async () => {
+    const after = patients({ code: name, x: { type: "date", autoTimestamp: "create" } });
+    await create(patients({ code: name, x: { type: "date", default: "2025-01-31" } }));
+    await db.query("INSERT INTO patients (code) VALUES ('a')");
+
+    expect(await migrate([after])).toMatchObject({ problems: [] });
+    await db.query("INSERT INTO patients (code) VALUES ('b')");
+    const [{ today }] = await read("SELECT current_date::TEXT AS today");
+    expect(await read("SELECT x::TEXT FROM patients ORDER BY code")).toEqual([{ x: "2025-01-31" }, { x: today }]);
+    expect(await tableOf(after)).toEqual(liveTable(after));
+    expect((await migrate([after])).summaries).toEqual([]);
+  });
+
+  it("stops being a reference when a whole number becomes a float, which Postgres lets refer to none", async () => {
+    const wards = resolveEntity({ key: "wards", fields: [{ key: "id", dbConfig: { type: "integer" } }] });
+    const after = patients({ ward: { type: "float", indexed: true } });
+    await create(wards, patients({ ward: { type: "integer", references: "wards" } }));
+    await db.query("INSERT INTO wards DEFAULT VALUES");
+    await db.query("INSERT INTO patients (ward) VALUES (1)");
+
+    expect(await migrate([wards, after])).toEqual({
+      problems: [],
+      summaries: ["stop ward from referring to wards", "change the type of ward from INTEGER to DOUBLE PRECISION"],
+    });
+    expect(await read("SELECT ward FROM patients")).toEqual([{ ward: 1 }]);
+    expect(await tableOf(after)).toEqual(liveTable(after));
+  });
+
   it("leaves empty text empty in a timestamp that may be", async () => {
     const after = patients({ x: { type: "date", autoTimestamp: "create", nullable: true } });
     await create(patients({ x: name }));
