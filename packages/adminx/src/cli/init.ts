@@ -128,6 +128,8 @@ Next:
      ${dim("docker run -d --name adminx-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17")}
   2. Run ${cyan(`${run} dev`)}, then open http://localhost:8080/admin
 
+Does the database have tables already? ${cyan(`${run} pull`)} writes a definition for each.
+
 Already have an Express app? Mount AdminX in it instead:
 
   ${dim(`import config from "./${configFile.replace(/\.ts$/, ".js")}";

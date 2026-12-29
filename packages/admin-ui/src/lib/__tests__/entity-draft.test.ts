@@ -1,4 +1,4 @@
-import { type IDbColumnType, type IEntity, defineEntity } from "adminxjs/entities";
+import { COLUMN_INPUT_TYPES, type IDbColumnType, type IEntity, defineEntity } from "adminxjs/entities";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -56,6 +56,47 @@ describe("checkDraft", () => {
     const definition = definitionIn(code);
     expect(defineEntity(definition).fields.map(({ key }) => key)).toEqual(["id", "title", "pages", "state", "notes"]);
     expect(definition.fields[3].inputOptions).not.toHaveProperty("selectOptions");
+  });
+
+  it("puts defaults in the code as values of their column's type", () => {
+    const withDefault = (type: IDbColumnType, text: string, inputOptions: object = {}) => {
+      const { dbConfig, ...rest } = field("it", type, { type: COLUMN_INPUT_TYPES[type][0], ...inputOptions });
+      return draft({ fields: [{ ...rest, dbConfig: { ...dbConfig, default: text } } as DraftField] });
+    };
+    const inCode = (entity: EntityDraft) => definitionIn(entityCode(entity)).fields[0].dbConfig;
+    for (const [type, text, value] of [
+      ["varchar", "new", "new"],
+      ["varchar", "5", "5"],
+      ["integer", " 5 ", 5],
+      ["float", "-0.5", -0.5],
+      ["boolean", "true", true],
+      ["boolean", "False", false],
+      ["date", "2026-01-31", "2026-01-31"],
+      ["jsonb", '{"a":[1]}', { a: [1] }],
+      ["jsonb", "5", 5],
+    ] as Array<[IDbColumnType, string, unknown]>) {
+      const entity = withDefault(type, text);
+      expect(checkDraft(entity), `${type} ${text}`).toEqual({ errors: {}, general: [], ok: true });
+      expect(inCode(entity).default, `${type} ${text}`).toEqual(value);
+    }
+    expect(inCode(withDefault("varchar", ""))).not.toHaveProperty("default");
+
+    const errorFor = (...args: Parameters<typeof withDefault>) => checkDraft(withDefault(...args)).errors;
+    expect(errorFor("integer", "many")).toEqual({
+      "field-0-default": 'Must be a number in an integer column, not "many"',
+    });
+    expect(errorFor("boolean", "maybe")["field-0-default"]).toMatch(/^Must be true or false/);
+    expect(errorFor("jsonb", "{a}")["field-0-default"]).toMatch(/^Write the default as JSON/);
+    expect(errorFor("varchar", "old", { type: "select", selectOptions: options })["field-0-default"]).toBe(
+      '"old" isn\'t one of the options, which are "new", "used"',
+    );
+  });
+
+  it("leaves the default out of a field that refers to a record", () => {
+    const { dbConfig, ...rest } = field("author");
+    const author = { ...rest, dbConfig: { ...dbConfig, default: "Ada" } } as DraftField;
+    const entity = draft({ fields: [referTo(author, THIS_ENTITY, draft())] });
+    expect(definitionIn(entityCode(entity)).fields[0].dbConfig).not.toHaveProperty("default");
   });
 
   it("marks every input that's still empty", () => {

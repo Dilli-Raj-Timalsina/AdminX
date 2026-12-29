@@ -1,7 +1,13 @@
 // The entity format and the rules the server and the admin panel share. Safe to import in a browser: nothing here
 // depends on Node.js, Express or Postgres.
 
-export { type CheckOptions, EntityDefinitionError, type EntityProblem, findEntityProblems } from "./check";
+export {
+  type CheckOptions,
+  EntityDefinitionError,
+  type EntityProblem,
+  findEntityProblems,
+  findEntityWarnings,
+} from "./check";
 export {
   FILTER_OPERATORS,
   type FilterOperator,

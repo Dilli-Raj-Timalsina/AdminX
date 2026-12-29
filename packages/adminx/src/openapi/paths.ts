@@ -31,8 +31,8 @@ const jsonBody = (schema: z.ZodType) => ({
 });
 
 /**
- * Document the six endpoints of one of these entities (list, aggregate, get, create, update and delete), served under
- * `apiPath`, in the registry.
+ * Document the endpoints of one of these entities (list, aggregate, export, get, create, import, update and delete),
+ * served under `apiPath`, in the registry.
  */
 export const registerCrudPaths = (
   registry: OpenAPIRegistry,
@@ -44,7 +44,7 @@ export const registerCrudPaths = (
   const path = `${apiPath}/${dbConfig.tableName}`;
   const tags = [display.pluralName];
   // The same names as the MCP tools, such as users_list, so a client generated from this document and an agent's
-  // tool calls name each operation alike.
+  // tool calls name each operation alike. Export and import have no tool.
   const operationId = (action: string) => `${dbConfig.tableName}_${action}`;
   const {
     EntitySchema,
@@ -54,6 +54,8 @@ export const registerCrudPaths = (
     UpdateEntitySchema,
     ListQueryDocsSchema,
     AggregateQueryDocsSchema,
+    ExportQueryDocsSchema,
+    ImportQuerySchema,
     GetQuerySchema,
     IdParamsSchema,
   } = generateCrudModels(entity, entities);
@@ -90,6 +92,24 @@ export const registerCrudPaths = (
 
   registry.registerPath({
     method: "get",
+    path: `${path}/export`,
+    tags,
+    operationId: operationId("export"),
+    summary: `Export ${display.pluralName} as CSV`,
+    description:
+      'Every row that matches the filters and search, on all pages of the list, as a CSV file to download. The first line names the columns. Empty (NULL) values are empty cells, empty text is `""`, and JSON columns hold JSON. Text that a spreadsheet would run as a formula starts with an apostrophe, which the import takes away again.',
+    request: { query: ExportQueryDocsSchema },
+    responses: {
+      [StatusCodes.OK]: {
+        description: `${display.pluralName} as CSV`,
+        content: { "text/csv": { schema: z.string() } },
+      },
+      ...errorResponses(StatusCodes.BAD_REQUEST),
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
     path: `${path}/{id}`,
     tags,
     operationId: operationId("get"),
@@ -111,6 +131,38 @@ export const registerCrudPaths = (
     responses: {
       ...createApiResponse(EntitySchema, `Created ${display.singularName}`, StatusCodes.CREATED),
       ...errorResponses(StatusCodes.BAD_REQUEST, StatusCodes.CONFLICT),
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: `${path}/import`,
+    tags,
+    operationId: operationId("import"),
+    summary: `Import ${display.pluralName} from CSV`,
+    description:
+      "Creates a record for each row of a CSV file, with the same rules as a single create: all of them, or none when anything in the file is wrong. The first row names the columns. Each error's `path` is the row's number, counting that first row as 1, and the column. Cells may be separated by commas, semicolons or tabs. Columns that the database sets, such as created_at, are skipped, so an exported file can be imported again.",
+    request: {
+      query: ImportQuerySchema,
+      body: {
+        content: { "text/csv": { schema: z.string().describe("The CSV file, in UTF-8.") } },
+        required: true,
+      },
+    },
+    responses: {
+      ...createApiResponse(
+        z.object({
+          created: z.number().int().describe("How many records are new."),
+          updated: z.number().int().describe("How many were there already, and are changed."),
+        }),
+        `Imported ${display.pluralName}`,
+      ),
+      ...errorResponses(
+        StatusCodes.BAD_REQUEST,
+        StatusCodes.CONFLICT,
+        StatusCodes.REQUEST_TOO_LONG,
+        StatusCodes.UNSUPPORTED_MEDIA_TYPE,
+      ),
     },
   });
 

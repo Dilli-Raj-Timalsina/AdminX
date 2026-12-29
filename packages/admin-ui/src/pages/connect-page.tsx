@@ -41,7 +41,11 @@ const serverName = (title: string) =>
 export default function ConnectPage() {
   const { title, entities, paths } = useConfig();
   if (!paths.mcp) {
-    return <div className="p-10 text-slate-600">The MCP server is turned off in this app's AdminX configuration.</div>;
+    return (
+      <div className="p-10 text-slate-600 dark:text-slate-400">
+        The MCP server is turned off in this app's AdminX configuration.
+      </div>
+    );
   }
   const url = absoluteUrl(paths.mcp);
   const name = serverName(title);
@@ -55,7 +59,7 @@ export default function ConnectPage() {
     <div className="container mx-auto p-6 space-y-6 max-w-3xl">
       <div>
         <h1 className="text-3xl font-bold">Connect an AI client</h1>
-        <p className="text-slate-600 mt-1">
+        <p className="text-slate-600 dark:text-slate-400 mt-1">
           This app serves an MCP server at <code className="font-mono">{url}</code>. Connect Claude or another MCP
           client to it, and the client can describe, list, create, update and delete the records here.
         </p>
@@ -117,7 +121,7 @@ export default function ConnectPage() {
         </CardContent>
       </Card>
 
-      <p className="text-sm text-slate-500">
+      <p className="text-sm text-slate-500 dark:text-slate-400">
         The endpoint has no authentication of its own: anyone who can reach it can change the data. Keep it on a private
         network, or put it behind your app's authentication before you deploy.
       </p>

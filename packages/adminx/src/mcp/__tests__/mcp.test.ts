@@ -287,7 +287,7 @@ describe.each(["2025", "2026-07-28"] as const)("MCP over HTTP, %s protocol", (pr
     });
     expect(result.isError).toBeFalsy();
     expect(query).toHaveBeenCalledWith(
-      `SELECT * FROM "users" WHERE ("name" ILIKE $1 ESCAPE '\\' OR "role" ILIKE $1 ESCAPE '\\' OR "email" ILIKE $1 ESCAPE '\\') ORDER BY "name" DESC, "email", "id" LIMIT $2 OFFSET $3`,
+      `SELECT * FROM "users" WHERE ("name" ILIKE $1 ESCAPE '\\' OR "role"::TEXT ILIKE $1 ESCAPE '\\' OR "email" ILIKE $1 ESCAPE '\\') ORDER BY "name" DESC, "email", "id" LIMIT $2 OFFSET $3`,
       ["%ada%", 11, 0],
     );
     expect(result.structuredContent).toEqual({ rows: [ada], hasMore: false });

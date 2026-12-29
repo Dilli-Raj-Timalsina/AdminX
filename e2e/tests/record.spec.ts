@@ -19,7 +19,7 @@ test("a record has a page of its own, which survives a reload and deletes it", a
 
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
-  await expect(page).toHaveURL(/\/admin\/books\/list$/);
+  await expect(page).toHaveURL(`/admin/books/list?search=${title}`); // where it was opened
   expect(await findBooks(request, title)).toEqual([]);
 
   // The record's link still opens, and says that it's gone.

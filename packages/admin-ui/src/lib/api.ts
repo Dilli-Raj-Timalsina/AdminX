@@ -38,12 +38,21 @@ const toFieldErrors = (errors: ApiFieldError[] | undefined) => {
   return Object.keys(fieldErrors).length ? fieldErrors : undefined;
 };
 
-const request = async (method: string, path: string, body?: unknown): Promise<ActionResult> => {
+/** Sends JSON, or a CSV file as it is. `errors` are the API's own, for the caller to make sense of. */
+const send = async (
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<ActionResult & { errors?: ApiFieldError[] }> => {
+  const isFile = body instanceof Blob;
   try {
     const response = await fetch(`${getConfig().paths.api}${path}`, {
       method,
-      headers: body === undefined ? { accept: "application/json" } : { "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers:
+        body === undefined
+          ? { accept: "application/json" }
+          : { "content-type": isFile ? "text/csv" : "application/json" },
+      body: body === undefined || isFile ? body : JSON.stringify(body),
       credentials: "same-origin",
     });
     const data = (await response.json().catch(() => undefined)) as ApiBody | undefined;
@@ -51,26 +60,70 @@ const request = async (method: string, path: string, body?: unknown): Promise<Ac
     return {
       error: data?.message ?? `The API answered ${response.status} ${response.statusText}`.trim(),
       status: response.status,
-      fieldErrors: toFieldErrors(data?.responseObject?.errors),
+      errors: data?.responseObject?.errors,
     };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Could not reach the API", status: 0 };
   }
 };
 
+const request = async (method: string, path: string, body?: unknown): Promise<ActionResult> => {
+  const { errors, ...result } = await send(method, path, body);
+  return result.status && result.error !== undefined ? { ...result, fieldErrors: toFieldErrors(errors) } : result;
+};
+
 const entityPath = (table: string, id?: string) =>
   `/${encodeURIComponent(table)}${id === undefined ? "" : `/${encodeURIComponent(id)}`}`;
+
+/** Adds what decides which rows there are, and their order. */
+const addSelection = (
+  query: URLSearchParams,
+  { sort, search, filters = {} }: Omit<ListParams, "page" | "pageSize">,
+) => {
+  if (sort) query.set("sort", sort);
+  if (search) query.set("search", search);
+  for (const [key, values] of Object.entries(filters)) {
+    for (const value of values) query.append(key, value);
+  }
+  return query;
+};
 
 /** One page of an entity's rows. On success, `data.responseObject` is `{ rows, total, page, pageSize }`. */
 export const getAllEntities = (table: string, params: ListParams) => {
   const query = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
-  if (params.sort) query.set("sort", params.sort);
-  if (params.search) query.set("search", params.search);
   if (params.include) query.set("include", params.include);
-  for (const [key, values] of Object.entries(params.filters ?? {})) {
-    for (const value of values) query.append(key, value);
-  }
-  return request("GET", `${entityPath(table)}?${query}`);
+  return request("GET", `${entityPath(table)}?${addSelection(query, params)}`);
+};
+
+/** Where a list's rows are as a CSV file: those on all its pages. `apiPath` is where the API is served. */
+export const exportUrl = (apiPath: string, table: string, params: ListParams) => {
+  const query = addSelection(new URLSearchParams(), params).toString();
+  return `${apiPath}${entityPath(table)}/export${query ? `?${query}` : ""}`;
+};
+
+/** What's wrong in a file. `row` counts as a spreadsheet does, and is missing when it's about the whole file. */
+export type ImportProblem = { row?: number; column?: string; message: string };
+
+/**
+ * Creates a record for each row of a CSV file, or none when something in it is wrong: `problems` then says where. With
+ * `update`, rows with the id of a record change that one. On success, `data.responseObject` is `{ created, updated }`.
+ */
+export const importEntities = async (
+  table: string,
+  file: Blob,
+  { update }: { update: boolean },
+): Promise<ActionResult & { problems: ImportProblem[] }> => {
+  const { errors = [], ...result } = await send(
+    "POST",
+    `${entityPath(table)}/import${update ? "?existing=update" : ""}`,
+    file,
+  );
+  const problems = errors.flatMap(({ path = [], message }) => {
+    const row = path.find((part) => typeof part === "number");
+    const column = path.find((part) => typeof part === "string");
+    return message ? [{ message, ...(row !== undefined && { row }), ...(column !== undefined && { column }) }] : [];
+  });
+  return { ...result, problems };
 };
 
 /**

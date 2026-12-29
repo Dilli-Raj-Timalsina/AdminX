@@ -7,11 +7,14 @@ import { generateAggregateQueryDocsSchema, generateAggregateQuerySchema } from "
 import {
   generateCreateSchema,
   generateEntitySchema,
+  generateExportQueryDocsSchema,
+  generateExportQuerySchema,
   generateGetQuerySchema,
   generateListQueryDocsSchema,
   generateListQuerySchema,
   generateReadSchema,
   generateUpdateSchema,
+  importQuerySchema,
   noNulString,
 } from "./crud-schema";
 
@@ -61,6 +64,12 @@ export const generateCrudModels = (entity: IEntity, entities: readonly IEntity[]
     AggregateQuerySchema: generateAggregateQuerySchema(entity, entities),
     // The same query string in the API docs
     AggregateQueryDocsSchema: generateAggregateQueryDocsSchema(entity, entities),
+    // GET /{entity}/export?column[gte]=value&sort=-column&search=text
+    ExportQuerySchema: generateExportQuerySchema(entity, entities),
+    // The same query string in the API docs
+    ExportQueryDocsSchema: generateExportQueryDocsSchema(entity, entities),
+    // POST /{entity}/import?existing=update
+    ImportQuerySchema: importQuerySchema(),
     // GET /{entity}/{id}?include=record
     GetQuerySchema: generateGetQuerySchema(entity, entities),
     // GET, PATCH, DELETE /{entity}/{id}

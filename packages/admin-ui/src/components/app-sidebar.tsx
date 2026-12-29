@@ -21,7 +21,7 @@ function NavItem({ href, icon: Icon, children }: { href: string; icon: typeof Pl
   const [location] = useLocation();
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={location === href} className="hover:bg-slate-200">
+      <SidebarMenuButton asChild isActive={location === href} className="hover:bg-slate-200 dark:hover:bg-slate-800">
         <Link href={href}>
           <Icon />
           <span>{children}</span>
@@ -62,7 +62,7 @@ export function AppSidebar() {
         {entities.map((entity) => (
           <SidebarGroup key={entity.key}>
             <SidebarGroupLabel className="font-semibold text-base">{entity.display.pluralName}</SidebarGroupLabel>
-            <SidebarGroupContent className="pl-2 text-slate-700">
+            <SidebarGroupContent className="pl-2 text-slate-700 dark:text-slate-300">
               <SidebarMenu>
                 <NavItem href={`/${entity.dbConfig.tableName}/list`} icon={Edit}>
                   {`Browse ${entity.display.pluralName.toLowerCase()}`}
@@ -77,7 +77,7 @@ export function AppSidebar() {
 
         <SidebarGroup>
           <SidebarGroupLabel className="font-semibold text-base">Developers</SidebarGroupLabel>
-          <SidebarGroupContent className="pl-2 text-slate-700">
+          <SidebarGroupContent className="pl-2 text-slate-700 dark:text-slate-300">
             <SidebarMenu>
               <NavItem href="/entities" icon={Table2}>
                 Entity definitions
@@ -92,7 +92,7 @@ export function AppSidebar() {
               )}
               {paths.docs && (
                 <SidebarMenuItem>
-                  <SidebarMenuButton asChild className="hover:bg-slate-200">
+                  <SidebarMenuButton asChild className="hover:bg-slate-200 dark:hover:bg-slate-800">
                     <a href={`${paths.docs}/`} target="_blank" rel="noreferrer">
                       <BookOpen />
                       <span>API docs</span>
@@ -106,7 +106,7 @@ export function AppSidebar() {
       </SidebarContent>
       <SidebarSeparator />
       <SidebarFooter>
-        <p className="px-4 py-2 text-xs text-slate-500">
+        <p className="px-4 py-2 text-xs text-slate-500 dark:text-slate-400">
           <a
             href="https://github.com/Dilli-Raj-Timalsina/AdminX"
             target="_blank"

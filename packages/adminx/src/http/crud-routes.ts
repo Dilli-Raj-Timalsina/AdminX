@@ -3,16 +3,30 @@ import { Router } from "express";
 
 import { generateCrudModels } from "@/core/crud-model";
 import type { CrudService } from "@/core/crud-service";
+import { importFailure, readRecords } from "@/core/import-csv";
+import { readCsvBody, sendCsv } from "@/http/csv";
 import { asyncHandler, handleServiceResponse, validateRequest } from "@/http/http-handler";
 
+export type CrudRouterOptions = {
+  /** The largest file that can be imported, in bytes. */
+  importLimit: number;
+};
+
 /** Build the CRUD router for one of these entities; it is mounted at <api path>/<tableName>. */
-export const createCrudRouter = (entity: IEntity, entities: readonly IEntity[], crudService: CrudService): Router => {
+export const createCrudRouter = (
+  entity: IEntity,
+  entities: readonly IEntity[],
+  crudService: CrudService,
+  { importLimit }: CrudRouterOptions,
+): Router => {
   const router = Router();
   const {
     CreateEntitySchema,
     UpdateEntitySchema,
     ListQuerySchema,
     AggregateQuerySchema,
+    ExportQuerySchema,
+    ImportQuerySchema,
     GetQuerySchema,
     IdParamsSchema,
   } = generateCrudModels(entity, entities);
@@ -27,7 +41,7 @@ export const createCrudRouter = (entity: IEntity, entities: readonly IEntity[], 
     }),
   );
 
-  // Before /:id, which would otherwise take "aggregate" for an id.
+  // This and the export come before /:id, which would otherwise take "aggregate" and "export" for ids.
   router.get(
     "/aggregate",
     validateRequest({ query: AggregateQuerySchema }),
@@ -36,6 +50,18 @@ export const createCrudRouter = (entity: IEntity, entities: readonly IEntity[], 
         res.locals.validated.query;
       const query = { filters, search, include, groupBy, sum, avg, min, max, sort, limit, timeZone };
       handleServiceResponse(await crudService.aggregate(entity, query), res);
+    }),
+  );
+
+  router.get(
+    "/export",
+    validateRequest({ query: ExportQuerySchema }),
+    asyncHandler(async (_req, res) => {
+      const { sort, search, ...filters } = res.locals.validated.query;
+      const response = await crudService.exportRows(entity, { filters, search, sort });
+      const rows = response.responseObject;
+      if (!rows || "errors" in rows) return handleServiceResponse(response, res);
+      await sendCsv(entity, rows, res);
     }),
   );
 
@@ -54,6 +80,22 @@ export const createCrudRouter = (entity: IEntity, entities: readonly IEntity[], 
     asyncHandler(async (_req, res) => {
       const { body } = res.locals.validated;
       handleServiceResponse(await crudService.create(entity, body), res);
+    }),
+  );
+
+  router.post(
+    "/import",
+    validateRequest({ query: ImportQuerySchema }),
+    readCsvBody(importLimit),
+    asyncHandler(async (_req, res) => {
+      const { query, body } = res.locals.validated;
+      const update = query.existing === "update";
+      const file = await readRecords(entity, CreateEntitySchema, body, { update });
+      const response =
+        "problems" in file
+          ? importFailure(file.problems)
+          : await crudService.importRows(entity, file.records, { update });
+      handleServiceResponse(response, res);
     }),
   );
 

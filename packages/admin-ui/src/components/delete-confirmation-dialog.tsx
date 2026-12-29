@@ -60,7 +60,7 @@ export default function DeleteConfirmationDialog({
             }}
             disabled={deleting}
             aria-busy={deleting}
-            className="bg-red-600 hover:bg-red-700"
+            className="bg-red-600 hover:bg-red-700 dark:text-white"
           >
             {deleting ? "Deleting…" : "Delete"}
           </AlertDialogAction>

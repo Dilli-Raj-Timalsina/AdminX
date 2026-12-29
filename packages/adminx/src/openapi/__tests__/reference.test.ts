@@ -12,6 +12,8 @@ describe("generateReference", () => {
     expect(reference.startsWith("# Shop API\n")).toBe(true);
     expect(reference).toContain("- [Books](#books): `/api/books`");
     expect(books).toContain("| GET | `/api/books/aggregate` | Count books and total their columns, by group |");
+    expect(books).toContain("| GET | `/api/books/export` | Export books as CSV,");
+    expect(books).toContain("| POST | `/api/books/import` | Import books from a CSV file, all of them or none |");
     expect(books).toContain("| DELETE | `/api/books/:id` | Delete a book |");
   });
 

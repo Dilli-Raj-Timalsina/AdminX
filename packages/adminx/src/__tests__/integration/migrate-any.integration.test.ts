@@ -10,6 +10,7 @@ import { syncEntityTables } from "@/core/sync-tables";
 import { type IDbColumnType, type OnDelete, resolveEntity } from "@/entities";
 import { silentLogger } from "@/logger";
 import { REPORTED } from "@/migrate/__tests__/live";
+import { isSameDefault } from "@/migrate/defaults";
 import { readLiveTables } from "@/migrate/live-tables";
 import { applyMigration, changesOf, planMigration } from "@/migrate/migration";
 import { readRequests } from "@/migrate/requests";
@@ -50,6 +51,21 @@ const NEW: Record<IDbColumnType, unknown> = {
   jsonb: { new: [true] },
   uuid: `${UUID}9`,
 };
+/** Defaults of each type. Two that look alike have to be told apart, and text has to stay text. */
+const DEFAULTS: Record<IDbColumnType, unknown[]> = {
+  boolean: [true, false],
+  char: ["'", "\\"],
+  varchar: ["", 'it\'s "new"', "\\'; DROP TABLE things; --", "$1 $$", "'x'::text", "5"],
+  text: ["", "\\\\'", "नयाँ\n\ttext", "now()"],
+  smallint: [0, -32768],
+  integer: [0, -5],
+  float: [0.1, -1e300],
+  date: ["2025-01-31", "0001-01-01"],
+  timestamp: ["2025-01-31T09:30", "2025-01-31"],
+  timestamptz: ["2025-01-31T09:30Z", "2025-01-31T09:30:00-03:30"],
+  jsonb: [{ "it's": ["\\", null] }, "text", [], 0, false],
+  uuid: [`${UUID}1`, `${UUID}9`],
+};
 const DATES: readonly IDbColumnType[] = ["date", "timestamp", "timestamptz"];
 
 const COLUMNS = ["a", "b", "c", "d"];
@@ -62,6 +78,8 @@ const columnArbitrary = fc.record({
   unique: fc.nat(3).map((number) => number === 0),
   indexed: fc.boolean(),
   isStamped: fc.nat(3).map((number) => number === 0),
+  /** Which of the type's defaults it has, or none. */
+  default: fc.option(fc.nat(9), { freq: 2 }),
   references: fc.constantFrom("things", "others", "others", undefined),
   onDelete: fc.constantFrom<OnDelete>("restrict", "cascade", "set-null"),
 });
@@ -90,6 +108,13 @@ const others = resolveEntity({ key: "others", fields: [{ key: "label", dbConfig:
 const targetOf = ({ id }: Table, { type, references }: Column) =>
   type === (references === "things" ? id : "uuid") ? references : undefined;
 
+/** The column's default, which one that's unique or refers to another table can't have. */
+const defaultOf = (table: Table, column: Column): unknown => {
+  const { type, unique } = column;
+  if (column.default === null || unique || isStamped(column) || targetOf(table, column)) return undefined;
+  return DEFAULTS[type][column.default % DEFAULTS[type].length];
+};
+
 const entityOf = (table: Table) => {
   const { id, timestamps, columns, indexes } = table;
   return resolveEntity({
@@ -101,8 +126,19 @@ const entityOf = (table: Table) => {
         const { type, nullable, unique, indexed } = column;
         if (isStamped(column)) return { key, dbConfig: { type, indexed, autoTimestamp: "create" as const } };
         const references = targetOf(table, column);
+        const value = defaultOf(table, column);
         const onDelete = column.onDelete === "set-null" && !nullable ? "restrict" : column.onDelete;
-        return { key, dbConfig: { type, nullable, unique, indexed, ...(references && { references, onDelete }) } };
+        return {
+          key,
+          dbConfig: {
+            type,
+            nullable,
+            unique,
+            indexed,
+            ...(references && { references, onDelete }),
+            ...(value !== undefined && { default: value }),
+          },
+        };
       }),
     ],
   });
@@ -216,7 +252,7 @@ it(
     timeout: 10_000 + runs * 400,
   },
   async () => {
-    const seen = { migrated: 0, refused: 0, referring: 0 };
+    const seen = { migrated: 0, refused: 0, referring: 0, defaults: 0 };
 
     const check = async (before: Table, after: Table, count: number, pick: fc.GeneratorValue) => {
       const [old, wanted] = [entityOf(before), entityOf(after)];
@@ -266,7 +302,8 @@ it(
         const field = after.columns[now];
         if (field ? field.type !== type : drop.has(name)) continue;
         const isStampedNow = field && isStamped(field);
-        const filled = isStampedNow || type === "timestamptz" ? expect.any(String) : fill.get(now);
+        const given = fill.get(now) ?? (field && defaultOf(after, field));
+        const filled = isStampedNow || type.startsWith("timestamp") ? expect.any(String) : given;
         const wasEmpty = !field || (field.nullable && !isStampedNow) ? [null] : [filled];
         if (type === "jsonb") wasEmpty.push(null); // JSON has a null of its own, which is a value.
         for (const [index, row] of unchanged.rows.entries()) {
@@ -277,7 +314,11 @@ it(
       // The API works with it. It takes a new row, unless another row has the same value.
       const service = new CrudService(db);
       const given = Object.entries(after.columns).filter(([, column]) => !isStamped(column));
-      const record = Object.fromEntries(given.map(([name, { type }]) => [name, NEW[type]]));
+      const defaults = given.filter(([, column]) => defaultOf(after, column) !== undefined && pick(fc.boolean));
+      const isLeftOut = (name: string) => defaults.some(([other]) => other === name);
+      const record = Object.fromEntries(
+        given.filter(([name]) => !isLeftOut(name)).map(([name, { type }]) => [name, NEW[type]]),
+      );
       if (after.id === "varchar") record.id = "new";
       const created = await service.create(wanted, generateCreateSchema(wanted).parse(record));
       const isUnique = given.some(([, { unique }]) => unique) || wanted.dbConfig.indexes?.some(({ unique }) => unique);
@@ -290,6 +331,24 @@ it(
       for (const [name, column] of Object.entries(after.columns)) {
         if (isStamped(column)) expect(new Date(String(row[name])).getTime()).toBeGreaterThan(recently);
       }
+      for (const [name, column] of defaults) {
+        seen.defaults++;
+        const value = defaultOf(after, column);
+        expect(isSameDefault(column.type, row[name], value), `${row[name]} is ${value}`).toBe(true);
+      }
+      if (created.statusCode !== 201 || after.id === "varchar" || isUnique) return;
+
+      // Whatever else writes to the table gets the same defaults, from Postgres.
+      const required = given.filter(([name, { nullable }]) => !isLeftOut(name) && !nullable);
+      const columns = required.map(([name]) => `"${name}"`);
+      const values = required.map(([, { type }]) => (type === "jsonb" ? JSON.stringify(NEW[type]) : NEW[type]));
+      const places = values.map((_value, index) => `$${index + 1}`);
+      const insert = columns.length ? `(${columns.join(", ")}) VALUES (${places.join(", ")})` : "DEFAULT VALUES";
+      const written = await db.query<{ row: Row }>(
+        `INSERT INTO things ${insert} RETURNING to_jsonb(things) AS row`,
+        values,
+      );
+      for (const [name] of defaults) expect(written.rows[0].row[name]).toEqual(row[name]);
     };
 
     await fc.assert(
@@ -303,5 +362,6 @@ it(
     expect(seen.migrated).toBeGreaterThan(runs / 10);
     expect(seen.refused).toBeGreaterThan(runs / 10);
     expect(seen.referring).toBeGreaterThan(runs / 40);
+    expect(seen.defaults).toBeGreaterThan(runs / 40);
   },
 );

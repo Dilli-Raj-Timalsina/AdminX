@@ -7,7 +7,7 @@ import { CrudService } from "@/core/crud-service";
 import { createDatabase, reasonOf } from "@/core/database";
 import { ServiceResponse } from "@/core/service-response";
 import { syncEntityTables } from "@/core/sync-tables";
-import type { IEntity } from "@/entities";
+import { type IEntity, findEntityWarnings } from "@/entities";
 import { type ServedPaths, createAdminRouter } from "@/http/admin-ui";
 import { createCrudRouter } from "@/http/crud-routes";
 import { jsonErrorHandler, notFound } from "@/http/error-handler";
@@ -53,6 +53,7 @@ export function adminx(config: AdminxConfig): AdminxHandler {
 
 export function createHandler(options: ResolvedConfig): AdminxHandler {
   const { entities, logger, paths } = options;
+  for (const warning of findEntityWarnings(entities)) logger.warn(warning);
   const db = createDatabase(options.database, logger);
   const crudService = new CrudService(db, { entities, logger, exposeErrors: options.exposeErrors });
   const openapi = generateOpenApiDocument(entities, {
@@ -118,7 +119,7 @@ export function createHandler(options: ResolvedConfig): AdminxHandler {
   const api = express.Router();
   api.use(waitUntilReady, express.json({ limit: options.bodyLimit }), express.urlencoded({ extended: true }));
   for (const entity of entities) {
-    api.use(`/${entity.dbConfig.tableName}`, createCrudRouter(entity, entities, crudService));
+    api.use(`/${entity.dbConfig.tableName}`, createCrudRouter(entity, entities, crudService, options));
   }
   api.use(notFound, jsonErrorHandler(logger));
   router.use(paths.api, api);

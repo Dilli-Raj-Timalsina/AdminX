@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { defineEntity } from "adminxjs/entities";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,6 +77,16 @@ beforeEach(() => {
 });
 
 describe("the record page", () => {
+  it("links back to the list as it was, when it was opened from there", async () => {
+    api.getEntity.mockResolvedValue(found(sprocket));
+    window.history.replaceState({ list: "?page=2&search=50%25" }, "");
+    renderRecord();
+    await screen.findByRole("heading", { name: "Sprocket" });
+    expect(screen.getByRole("link", { name: "Gadgets" })).toHaveAttribute("href", "/gadgets/list?page=2&search=50%25");
+    act(() => window.history.replaceState(null, ""));
+    expect(screen.getByRole("link", { name: "Gadgets" })).toHaveAttribute("href", "/gadgets/list");
+  });
+
   it("shows every field, with whole text, option labels and indented JSON", async () => {
     api.getEntity.mockResolvedValue(found(sprocket));
     renderRecord();

@@ -46,6 +46,11 @@ export interface IEntityField<
     unique?: boolean;
     indexed?: boolean;
     /**
+     * The value that a new record has when nobody gives one, as JSON: "todo", 0, false or ["new"]. The field is then
+     * optional on create. It's one value for every record, and it has to follow the field's own options and rules.
+     */
+    default?: unknown;
+    /**
      * The key of another entity, or of this one, when the column holds the id of one of its records: "users" for the
      * author of a post. Postgres then refuses ids that no record has. The type is that of the other entity's id, which
      * is uuid unless it has its own. The column gets an index, unless `indexed` is false.

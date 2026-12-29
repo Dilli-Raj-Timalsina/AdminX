@@ -33,7 +33,7 @@ export default function AdminDashboard() {
     <div className="container mx-auto p-6 space-y-10">
       <div>
         <h1 className="text-3xl font-bold">{title}</h1>
-        <p className="text-slate-600 mt-1">
+        <p className="text-slate-600 dark:text-slate-400 mt-1">
           {entities.length === 1 ? "1 entity" : `${entities.length} entities`}, each with a REST API
           {paths.docs ? ", API docs" : ""}
           {paths.mcp ? ", MCP tools for AI agents" : ""} and the pages below.
@@ -63,7 +63,7 @@ export default function AdminDashboard() {
                 <CardHeader>
                   <CardTitle className="flex items-baseline justify-between gap-4">
                     <span>{entity.display.pluralName}</span>
-                    <span className="text-2xl tabular-nums text-slate-700" title="Records">
+                    <span className="text-2xl tabular-nums text-slate-700 dark:text-slate-300" title="Records">
                       {count === undefined ? "…" : count === null ? "—" : count.toLocaleString()}
                     </span>
                   </CardTitle>
@@ -71,7 +71,7 @@ export default function AdminDashboard() {
                     {entity.display.description || `${entity.fields.length} fields, in the ${table} table`}
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex-1 text-sm text-slate-500 font-mono">
+                <CardContent className="flex-1 text-sm text-slate-500 dark:text-slate-400 font-mono">
                   {paths.api}/{table}
                 </CardContent>
                 <CardFooter className="gap-2">
@@ -97,7 +97,7 @@ export default function AdminDashboard() {
           <a href={`${paths.docs}/`} target="_blank" rel="noreferrer" className="block">
             <Card className="h-full transition-shadow hover:shadow-md">
               <CardHeader>
-                <BookOpen className="h-6 w-6 text-amber-600" />
+                <BookOpen className="h-6 w-6 text-amber-600 dark:text-amber-400" />
                 <CardTitle className="text-lg">API docs</CardTitle>
                 <CardDescription>Try every endpoint in Swagger UI, or download the OpenAPI document.</CardDescription>
               </CardHeader>
@@ -108,7 +108,7 @@ export default function AdminDashboard() {
           <Link href="/connect" className="block">
             <Card className="h-full transition-shadow hover:shadow-md">
               <CardHeader>
-                <Bot className="h-6 w-6 text-purple-600" />
+                <Bot className="h-6 w-6 text-purple-600 dark:text-purple-400" />
                 <CardTitle className="text-lg">Connect an AI client</CardTitle>
                 <CardDescription>Let Claude or another MCP client read and change this data.</CardDescription>
               </CardHeader>
@@ -118,7 +118,7 @@ export default function AdminDashboard() {
         <Link href="/entities" className="block">
           <Card className="h-full transition-shadow hover:shadow-md">
             <CardHeader>
-              <Table2 className="h-6 w-6 text-blue-600" />
+              <Table2 className="h-6 w-6 text-blue-600 dark:text-blue-400" />
               <CardTitle className="text-lg">Entity definitions</CardTitle>
               <CardDescription>See each entity's fields, columns and definition code.</CardDescription>
             </CardHeader>

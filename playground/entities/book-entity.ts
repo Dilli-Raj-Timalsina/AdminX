@@ -87,7 +87,7 @@ export const BookEntity: IEntity = {
     },
     {
       key: "inPrint",
-      dbConfig: { columnName: "in_print", type: "boolean" },
+      dbConfig: { columnName: "in_print", type: "boolean", default: true },
       inputOptions: { type: "checkbox", label: "In print" },
     },
     {
