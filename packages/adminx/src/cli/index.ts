@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { swaggerUiDir } from "@/assets";
 import { resolveConfig } from "@/config";
 import { generateSql } from "@/core/table-definition";
+import { findEntityWarnings } from "@/entities";
 import { SWAGGER_UI_FILES, docsPageHtml, swaggerInitializer } from "@/openapi/docs-ui";
 import { generateOpenApiDocument } from "@/openapi/document";
 import { generateReference } from "@/openapi/reference";
@@ -16,7 +17,7 @@ import { formatListenError } from "./listen-error";
 import { isDefinitionError, loadConfig, loadEnv } from "./load";
 import { mcp } from "./mcp";
 import { migrate } from "./migrate";
-import { CliError, bold, cyan, dim, green, red, runCommand } from "./output";
+import { CliError, bold, cyan, dim, green, red, runCommand, yellow } from "./output";
 import { pull } from "./pull";
 
 const HELP = `${bold("adminx")} ${dim(VERSION)}: a REST API, API docs, an admin panel and MCP tools from your entity definitions
@@ -228,6 +229,11 @@ const check = async (cwd: string, values: Values) => {
     ["Health", paths.health],
   ] as const) {
     console.log(`  ${label.padEnd(16)} ${path ?? dim("off")}`);
+  }
+  const warnings = findEntityWarnings(resolved.entities);
+  if (warnings.length) {
+    console.log("");
+    for (const warning of warnings) console.log(`  ${yellow("Warning:")} ${warning}`);
   }
 };
 

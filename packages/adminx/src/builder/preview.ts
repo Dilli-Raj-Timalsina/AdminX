@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { columnDefinitions, generateTable, indexDefinitions } from "@/core/table-definition";
-import { type EntityDefinition, type IEntity, resolveEntity } from "@/entities";
+import { type EntityDefinition, type IEntity, findEntityWarnings, resolveEntity } from "@/entities";
 import { type FoundDefinition, displayPath } from "@/load-entities";
 import { ENTITY_ACTIONS } from "@/mcp/server";
 import { formatJson, schemaPathFrom } from "./json";
@@ -108,11 +108,15 @@ export const HOW_TO_MIGRATE =
   "run `npx adminx migrate --dry-run`, show the person what it would change, and run `npx adminx migrate --yes` once they agree";
 
 const warningsAbout = (changes: EntityChange[]): string[] => {
+  const warnings: string[] = [];
   const tables = changes.filter(({ tableDiffers }) => tableDiffers).map(({ entity }) => entity.dbConfig.tableName);
-  if (!tables.length) return [];
-  return [
-    `A table that already exists doesn't change with its definition, and requests can fail until it does. That may go for ${tables.map((table) => `"${table}"`).join(", ")}. After you apply this, ${HOW_TO_MIGRATE}. It says which options to add when only the person can decide something, such as whether a field has a new name, or what to put in the rows that are there. Never delete a table or a column to get there without their agreement.`,
-  ];
+  if (tables.length) {
+    warnings.push(
+      `A table that already exists doesn't change with its definition, and requests can fail until it does. That may go for ${tables.map((table) => `"${table}"`).join(", ")}. After you apply this, ${HOW_TO_MIGRATE}. It says which options to add when only the person can decide something, such as whether a field has a new name, or what to put in the rows that are there. Never delete a table or a column to get there without their agreement.`,
+    );
+  }
+  warnings.push(...findEntityWarnings(changes.map(({ entity }) => entity)));
+  return warnings;
 };
 
 /**

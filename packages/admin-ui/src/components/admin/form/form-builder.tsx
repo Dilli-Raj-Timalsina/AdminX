@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type IEntity, referencesOf } from "adminxjs/entities";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useForm, useFormState } from "react-hook-form";
 
 import { FieldInput } from "@/components/admin/form/field-input";
@@ -46,8 +46,10 @@ export function FormBuilder({
   });
   // True from the click until onSubmit settles, validation included, so a second click can't save twice.
   const { isSubmitting } = useFormState({ control: form.control });
+  const [formErrors, setFormErrors] = useState<string[]>([]);
 
   const handleValid = async (values: Record<string, unknown>) => {
+    setFormErrors([]);
     // An edit sends only what changed, so values nobody touched can't fail rules added since they were saved.
     const changed = (column: string) => JSON.stringify(form.getValues(column)) !== JSON.stringify(defaults[column]);
     const data =
@@ -59,10 +61,20 @@ export function FormBuilder({
 
     const result = await onSubmit(data);
     // Put the API's messages on their inputs, and bring the first one into view.
-    const fieldErrors = Object.entries(result?.fieldErrors ?? {}).filter(([column]) => column in values);
+    const entries = Object.entries(result?.fieldErrors ?? {});
+    const fieldErrors = entries.filter(([column]) => column in values);
     fieldErrors.forEach(([column, message], index) =>
       form.setError(column, { type: "server", message }, { shouldFocus: index === 0 }),
     );
+    // Errors for fields without an input (such as hidden or read-only fields on create) stay visible above Save.
+    const unshownErrors = entries
+      .filter(([column]) => !(column in values))
+      .map(([column, message]) => {
+        const field = entity.fields.find((item) => item.dbConfig.columnName === column);
+        const label = field?.inputOptions.label ?? column;
+        return message.toLowerCase().startsWith(label.toLowerCase()) ? message : `${label}: ${message}`;
+      });
+    setFormErrors(unshownErrors);
   };
 
   return (
@@ -111,6 +123,16 @@ export function FormBuilder({
               />
             );
           })}
+        {formErrors.length > 0 && (
+          <div
+            role="alert"
+            className="space-y-1 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {formErrors.map((message) => (
+              <p key={message}>{message}</p>
+            ))}
+          </div>
+        )}
         <Button type="submit" isLoading={isSubmitting} disabled={isSubmitting}>
           {submitLabel}
         </Button>
