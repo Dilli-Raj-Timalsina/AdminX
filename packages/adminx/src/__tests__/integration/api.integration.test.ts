@@ -1,3 +1,4 @@
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TicketEntity, WidgetEntity } from "./entities";
@@ -173,6 +174,43 @@ describe("timestamp columns, on a server that isn't in UTC", () => {
   it("still returns a timestamptz as the same instant, in UTC", async () => {
     const created = await app.post("/api/widgets", widget({ seen_at: "2024-06-01T09:30:00+05:45" }));
     expect(created.body.responseObject.seen_at).toBe("2024-06-01T03:45:00.000Z");
+  });
+});
+
+// Postgres's now() has microseconds, which a JavaScript Date doesn't.
+describe("a returned created_at", () => {
+  const create = async () => (await app.post("/api/widgets", widget())).body.responseObject;
+
+  it("finds its row, and what comes after it leaves the row out", async () => {
+    // A time that ends in three zeros is one in a thousand, so one of a few rows has microseconds.
+    const rows = [await create(), await create(), await create()];
+    expect(rows.map(({ created_at }) => created_at)).toContainEqual(expect.stringMatching(/\.\d{6}Z$/));
+
+    for (const { id, code, created_at } of rows) {
+      const found = async (filter: string) => (await rowsOf(`code=${code}&${filter}`)).map((row) => row.id);
+      expect(await found(`created_at=${created_at}`)).toEqual([id]);
+      expect(await found(`created_at[in]=${created_at}`)).toEqual([id]);
+      expect(await found(`created_at[gte]=${created_at}&created_at[lte]=${created_at}`)).toEqual([id]);
+      expect(await found(`created_at[gt]=${created_at}`)).toEqual([]);
+      expect(await found(`created_at[lt]=${created_at}`)).toEqual([]);
+    }
+  });
+
+  it("does the same over MCP", async () => {
+    const client = new Client({ name: "timestamps-test", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${app.baseUrl}/mcp`)));
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const { content } = await client.callTool({ name, arguments: args });
+      return JSON.parse((content as Array<{ text: string }>)[0].text);
+    };
+    const { id, code } = await create();
+    const { created_at } = await call("widgets_get", { id });
+    const found = async (condition: unknown) =>
+      (await call("widgets_list", { where: { code, created_at: condition } })).rows.map((row: any) => row.id);
+    expect(await found(created_at)).toEqual([id]);
+    expect(await found({ gte: created_at })).toEqual([id]);
+    expect(await found({ gt: created_at })).toEqual([]);
+    await client.close();
   });
 });
 

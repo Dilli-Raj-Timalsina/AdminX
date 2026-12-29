@@ -547,8 +547,8 @@ curl -X POST http://localhost:8080/api/products \
     "tags": null,
     "in_stock": true,
     "released_on": null,
-    "created_at": "2026-12-23T20:57:15.856Z",
-    "updated_at": "2026-12-23T20:57:15.856Z"
+    "created_at": "2026-12-23T20:57:15.856214Z",
+    "updated_at": "2026-12-23T20:57:15.856214Z"
   },
   "statusCode": 201
 }

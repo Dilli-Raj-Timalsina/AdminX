@@ -230,8 +230,8 @@ describe("a field that gets another type", () => {
     ],
     ["integer", "jsonb", [[5, 5]]],
     ["timestamptz", "jsonb", [["2025-01-31T09:30:00Z", "2025-01-31T09:30:00Z"]]],
-    ["date", "timestamptz", [["2025-01-31", new Date("2025-01-31T00:00:00Z")]]],
-    ["timestamp", "timestamptz", [["2025-01-31T09:30:00", new Date("2025-01-31T09:30:00Z")]]],
+    ["date", "timestamptz", [["2025-01-31", "2025-01-31T00:00:00.000Z"]]],
+    ["timestamp", "timestamptz", [["2025-01-31T09:30:00", "2025-01-31T09:30:00.000Z"]]],
   ])("turns %s into %s", async (from, to, cases, inputOptions) => {
     const definition = (type: DbConfig["type"], input?: FieldDefinition["inputOptions"]) =>
       resolveEntity({

@@ -15,6 +15,24 @@ describe("database type parsers", () => {
     expect(parse("2025-01-31 09:30:00.123456")).toBe("2025-01-31T09:30:00.123456");
   });
 
+  it.each([
+    ["2025-01-31 09:30:00+00", "2025-01-31T09:30:00.000Z"],
+    ["2025-01-31 09:30:00.1+00", "2025-01-31T09:30:00.100Z"],
+    ["2025-01-31 09:30:00.123+00", "2025-01-31T09:30:00.123Z"],
+    ["2025-01-31 09:30:00.123456+00", "2025-01-31T09:30:00.123456Z"],
+    ["2025-01-31 09:30:00.1234+00", "2025-01-31T09:30:00.123400Z"],
+    ["1969-12-31 23:59:59.999999+00", "1969-12-31T23:59:59.999999Z"],
+    // Whatever the connection's time zone is, it's the same moment in UTC.
+    ["2025-01-01 05:15:00.000001+05:45", "2024-12-31T23:30:00.000001Z"],
+    ["2024-12-31 20:00:00-03:30", "2024-12-31T23:30:00.000Z"],
+    ["1900-01-01 05:41:16+05:41:16", "1900-01-01T00:00:00.000Z"],
+    ["0099-01-01 00:00:00+00", "0099-01-01T00:00:00.000Z"],
+    ["0044-03-15 12:00:00+00 BC", "-000043-03-15T12:00:00.000Z"],
+    ["infinity", "infinity"],
+  ])("reads the TIMESTAMPTZ %s as %s, with every digit it has", (stored, returned) => {
+    expect(queryTypes.getTypeParser(types.builtins.TIMESTAMPTZ)(stored)).toBe(returned);
+  });
+
   it("reads BIGINT and NUMERIC as numbers, and as text when a number would change the value", () => {
     const read = (oid: number, value: string) => queryTypes.getTypeParser(oid)(value);
     expect(read(types.builtins.INT8, "-42")).toBe(-42);
@@ -27,7 +45,7 @@ describe("database type parsers", () => {
 
   it("leaves other types to node-postgres, and its global parsers alone", () => {
     expect(queryTypes.getTypeParser(types.builtins.INT4)("42")).toBe(42);
-    expect(queryTypes.getTypeParser(types.builtins.TIMESTAMPTZ)("2025-01-31 09:30:00+00")).toBeInstanceOf(Date);
+    expect(types.getTypeParser(types.builtins.TIMESTAMPTZ)("2025-01-31 09:30:00+00")).toBeInstanceOf(Date);
     expect(types.getTypeParser(types.builtins.DATE)("2024-02-29")).toBeInstanceOf(Date);
     expect(types.getTypeParser(types.builtins.TIMESTAMP)("2025-01-31 09:30:00")).toBeInstanceOf(Date);
   });
