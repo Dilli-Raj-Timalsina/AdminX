@@ -80,6 +80,8 @@ npx adminx migrate
 
 Loads the config and [checks every entity definition](entities.md#checks) without connecting to a database, then lists the entities and where each part will be served. If a definition has mistakes, it lists all of them, each with its place and how to fix it, and exits with an error, which makes it a quick check for CI and for coding agents.
 
+It warns, without an error, about a required field that's `hidden` or `readOnly` and has no `default`. The admin panel's create form leaves such a field out, so only API clients can create records.
+
 ### `adminx mcp`
 
 Runs the [builder](builder.md), an MCP server that lets an AI agent add and change entities. Your MCP client starts it and talks to it over standard input and output, so you add it to the client rather than run it yourself:

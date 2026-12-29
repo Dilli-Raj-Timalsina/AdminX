@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { adminx } from "@/adminx";
 import { startServer } from "@/server";
 import { formatListenError } from "../listen-error";
 
@@ -147,5 +148,54 @@ describe("formatListenError", () => {
   it("returns undefined for unrelated errors", () => {
     expect(formatListenError(new Error("something else"))).toBeUndefined();
     expect(formatListenError(err({ code: "ECONNREFUSED" }))).toBeUndefined();
+  });
+});
+
+describe("uneditable required field warnings", { timeout: 60_000 }, () => {
+  it("adminx check warns about required hidden and read-only fields and still exits with 0", async () => {
+    writeFileSync(
+      join(dir, "adminx.config.ts"),
+      `export default {
+  entities: [{
+    key: "tickets",
+    fields: [
+      { key: "subject", dbConfig: { type: "varchar" } },
+      { key: "source", dbConfig: { type: "varchar" }, inputOptions: { hidden: true } },
+      { key: "reference", dbConfig: { type: "varchar" }, inputOptions: { readOnly: true } },
+    ],
+  }],
+  database: { query: async () => ({ rows: [] }) },
+  syncTables: false,
+  logger: false,
+};`,
+    );
+    const result = await runCli("check");
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('tickets, field "source": the create form leaves it out, and the API requires it.');
+    expect(result.stdout).toContain(
+      'tickets, field "reference": the create form leaves it out, and the API requires it.',
+    );
+  });
+
+  it("logs warnings at startup via the configured logger", async () => {
+    const warnings: string[] = [];
+    const handler = adminx({
+      entities: [
+        {
+          key: "tickets",
+          fields: [
+            { key: "subject", dbConfig: { type: "varchar" } },
+            { key: "source", dbConfig: { type: "varchar" }, inputOptions: { hidden: true } },
+          ],
+        },
+      ],
+      database: { query: async () => ({ rows: [] }) },
+      syncTables: false,
+      logger: { info: () => {}, warn: (message) => warnings.push(message), error: () => {} },
+    });
+    await handler.close();
+    expect(warnings).toEqual([
+      'tickets, field "source": the create form leaves it out, and the API requires it. Make it nullable, add a default, or let people edit it.',
+    ]);
   });
 });
