@@ -872,6 +872,17 @@ describe("a reference", () => {
     expect(sql[0]).toBe('ALTER TABLE "visits" DROP CONSTRAINT "visits_staff_id_fkey";');
     expect(notes).toEqual([]);
 
+    // Postgres compares a whole number with a float, and still refuses a foreign key from the float.
+    const numbered = resolveEntity({ key: "doctors", fields: [{ key: "id", dbConfig: { type: "integer" } }] });
+    const measured = compareAll(
+      [numbered, visits({ type: "integer", references: "doctors" })],
+      [numbered, visits({ type: "float", indexed: true })],
+    );
+    expect(measured.summaries).toEqual([
+      "visits: stop staff_id from referring to doctors",
+      "visits: change the type of staff_id from INTEGER to DOUBLE PRECISION",
+    ]);
+
     // Longer text can still be an id.
     const codes = resolveEntity({ key: "doctors", fields: [{ key: "id", dbConfig: { type: "varchar" } }] });
     const longer = compareAll(
@@ -993,6 +1004,19 @@ describe("defaults", () => {
     const stamped: DbConfig = { type: "timestamptz", autoTimestamp: "create" };
     expect(summariesWith(stamped)).toEqual(["let the same name and status be in more than one row"]);
     expect(summariesWith(optional)).toEqual([]);
+  });
+
+  it.each(["date", "timestamp", "timestamptz"] as const)("give way to the current time in a %s", (type) => {
+    const before = patients({ seenOn: { type, default: "2025-01-31" } });
+    const after = patients({ seenOn: { type, autoTimestamp: "create" } });
+    const { summaries, sql } = compare(before, after);
+    expect(summaries).toEqual(["give seen_on the current time in new rows instead of '2025-01-31'"]);
+    expect(sql).toEqual(['ALTER TABLE "patients" ALTER COLUMN "seen_on" SET DEFAULT now();']);
+
+    // One that Postgres works out for each row stays: it can be the current time in other words.
+    const live = liveTable(before);
+    for (const column of live.columns) if (column.name === "seen_on") column.default = "CURRENT_TIMESTAMP";
+    expect(compare(live, after).changes).toEqual([]);
   });
 
   it("give way to --fill in the rows there", () => {

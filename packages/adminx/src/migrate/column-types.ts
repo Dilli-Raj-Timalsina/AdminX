@@ -58,9 +58,16 @@ export const holds = (live: LiveType, wanted: IDbColumnType, maxLength = Number.
   return live.type === wanted;
 };
 
-/** Whether Postgres can compare the values of two types, so that a column of one can refer to one of the other. */
+/** Whether Postgres can compare the values of two types. */
 export const isComparable = (a: IDbColumnType, b: IDbColumnType): boolean =>
   a === b || [TEXT_TYPES, NUMBER_TYPES].some((types) => types.has(a) && types.has(b));
+
+/**
+ * Whether a column of one type can have a foreign key to a column of the other. Postgres compares a float with a whole
+ * number, and still refuses a foreign key from the float to it.
+ */
+export const canReferTo = (type: IDbColumnType, idType: IDbColumnType): boolean =>
+  isComparable(type, idType) && (type !== "float" || idType === "float");
 
 /** How a column's values become another type. */
 export type Conversion = {
