@@ -52,6 +52,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Fixed
 
+- The admin panel asks "Discard your changes?" before it throws away what you typed: when a click outside, Escape or the close button would close the edit dialog, and when a link or the Back button would leave a form. The browser asks in its own words before a reload or a closed tab. Without changes, or once they're saved, nothing asks ([#133](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/133)).
 - List pages in the admin panel now show an error state with a **Try again** button instead of the empty state when the first load fails, and keep the current rows on screen with a retry banner when a later request (such as paging or sorting) fails ([#129](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/129)).
 - NUL characters (`U+0000`) in text fields, JSON values or keys, `search`, and text filters are now refused with a 400 naming the field (and the same message in MCP tools), instead of failing in Postgres with a 500. Postgres error codes `22021` and `22P05` are also mapped to 400 ([#126](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/126)).
 - `/llms.txt` and the reference that `adminx generate docs` writes keep the backslashes in labels and help texts. One before a pipe or other punctuation, as in `a\|b`, was missing from the rendered table.

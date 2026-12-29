@@ -1,6 +1,8 @@
 import { FormBuilder } from "@/components/admin/form/form-builder";
+import { useUnsavedChanges } from "@/components/unsaved-changes";
 import { createEntity } from "@/lib/api";
 import { useEntity } from "@/lib/config";
+import { useState } from "react";
 import { toast } from "sonner";
 import { useLocation, useParams } from "wouter";
 
@@ -9,6 +11,9 @@ export default function CreatePage() {
   const { table: tableName = "" } = useParams<{ table: string }>();
   const entity = useEntity(tableName);
   const [, navigate] = useLocation();
+  // Bumped to start with an empty form, when the page stays after its changes are discarded.
+  const [formCount, setFormCount] = useState(0);
+  const changes = useUnsavedChanges(() => setFormCount((count) => count + 1));
 
   const handleSubmit = async (data: Record<string, unknown>) => {
     const res = await createEntity(tableName, data);
@@ -25,6 +30,7 @@ export default function CreatePage() {
       duration: 3000,
       className: "text-blue-500 dark:text-blue-400",
     });
+    changes.forget();
     navigate(`/${tableName}/list`);
     return res;
   };
@@ -39,7 +45,15 @@ export default function CreatePage() {
         <h1 className="text-3xl font-bold">Create {entity.display.pluralName}</h1>
       </div>
       <div className="rounded-md border p-4 max-w-lg">
-        <FormBuilder entity={entity} onSubmit={handleSubmit} />
+        {/* The page stays when it changes from one entity to another. The form doesn't, or it would keep its values. */}
+        {changes.guarded(
+          <FormBuilder
+            key={`${tableName} ${formCount}`}
+            entity={entity}
+            onSubmit={handleSubmit}
+            onDirtyChange={changes.setIsDirty}
+          />,
+        )}
       </div>
     </div>
   );

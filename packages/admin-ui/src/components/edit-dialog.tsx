@@ -12,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { useUnsavedChanges } from "@/components/unsaved-changes";
 import { editEntity } from "@/lib/api";
 import { type Row, idOf } from "@/lib/records";
 
@@ -24,6 +25,12 @@ type EditDialogProps = {
 
 export function EditDialog({ entity, initialData, onSaved }: EditDialogProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const changes = useUnsavedChanges(() => setIsDialogOpen(false));
+
+  const close = () => {
+    changes.forget();
+    setIsDialogOpen(false);
+  };
 
   const handleSubmit = async (changes: Record<string, unknown>) => {
     const res = await editEntity(idOf(entity, initialData), entity.dbConfig.tableName, changes);
@@ -40,18 +47,22 @@ export function EditDialog({ entity, initialData, onSaved }: EditDialogProps) {
       duration: 3000,
       className: "text-blue-500 dark:text-blue-400",
     });
-    setIsDialogOpen(false);
+    close();
     onSaved?.();
     return res;
   };
 
   const handleUnchanged = () => {
     toast.info("Nothing changed", { position: "bottom-right", duration: 3000 });
-    setIsDialogOpen(false);
+    close();
   };
 
   return (
-    <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+    // Closed by Escape, a click outside it or its close button, it asks first when that would lose changes.
+    <Dialog
+      open={isDialogOpen}
+      onOpenChange={(open) => (!open && changes.isDirty ? changes.ask() : setIsDialogOpen(open))}
+    >
       <DialogTrigger asChild>
         <Button variant="outline">Edit</Button>
       </DialogTrigger>
@@ -61,14 +72,17 @@ export function EditDialog({ entity, initialData, onSaved }: EditDialogProps) {
           <DialogDescription>Update the fields below, then save your changes.</DialogDescription>
         </DialogHeader>
         {/* The dialog's content mounts each time it opens, so the form starts from the row's current values. */}
-        <FormBuilder
-          entity={entity}
-          mode="edit"
-          initialData={initialData}
-          onSubmit={handleSubmit}
-          onUnchanged={handleUnchanged}
-          submitLabel="Save changes"
-        />
+        {changes.guarded(
+          <FormBuilder
+            entity={entity}
+            mode="edit"
+            initialData={initialData}
+            onSubmit={handleSubmit}
+            onUnchanged={handleUnchanged}
+            onDirtyChange={changes.setIsDirty}
+            submitLabel="Save changes"
+          />,
+        )}
       </DialogContent>
     </Dialog>
   );
