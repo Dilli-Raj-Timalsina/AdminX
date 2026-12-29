@@ -52,6 +52,7 @@ All notable changes to AdminX are documented here. The format follows [Keep a Ch
 
 ### Fixed
 
+- `adminx check`, the start of AdminX and the builder's preview warn about a required field that's `hidden` or `readOnly` and has no `default`: the admin panel's create form leaves it out, so saving always failed. The form now shows what the API says about fields without an input, above the Save button. `findEntityWarnings`, from `adminxjs/entities`, returns the same warnings ([#131](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/131)).
 - List pages in the admin panel now show an error state with a **Try again** button instead of the empty state when the first load fails, and keep the current rows on screen with a retry banner when a later request (such as paging or sorting) fails ([#129](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/129)).
 - NUL characters (`U+0000`) in text fields, JSON values or keys, `search`, and text filters are now refused with a 400 naming the field (and the same message in MCP tools), instead of failing in Postgres with a 500. Postgres error codes `22021` and `22P05` are also mapped to 400 ([#126](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/126)).
 - `/llms.txt` and the reference that `adminx generate docs` writes keep the backslashes in labels and help texts. One before a pipe or other punctuation, as in `a\|b`, was missing from the rendered table.
