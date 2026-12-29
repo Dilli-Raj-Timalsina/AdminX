@@ -49,6 +49,8 @@ export interface AdminxConfig {
     path?: string;
     /** The largest request body the API and the MCP endpoint accept: bytes, or a size such as "1mb". Default: "100kb". */
     bodyLimit?: string | number;
+    /** The largest CSV file that can be imported: bytes, or a size such as "50mb". Default: "10mb". */
+    importLimit?: string | number;
   };
   /** OpenAPI document and Swagger UI. false turns them off. */
   docs?:
@@ -131,12 +133,12 @@ const list = (value: string | undefined): string[] | undefined => {
 const BYTE_UNITS: Record<string, number> = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
 
 /** A body size in bytes: a number, or text such as "100kb" or "1.5mb", as body-parser reads it. */
-export const parseByteSize = (size: string | number): number => {
+export const parseByteSize = (size: string | number, option = "api.bodyLimit"): number => {
   const match = typeof size === "number" ? null : /^\s*(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?\s*$/i.exec(size);
   const bytes =
     typeof size === "number" ? size : match && Number(match[1]) * BYTE_UNITS[(match[2] ?? "b").toLowerCase()];
   if (bytes === null || !Number.isFinite(bytes) || bytes <= 0) {
-    throw new Error(`AdminX: api.bodyLimit ${JSON.stringify(size)} isn't a size such as 102400, "100kb" or "1mb"`);
+    throw new Error(`AdminX: ${option} ${JSON.stringify(size)} isn't a size such as 102400, "100kb" or "1mb"`);
   }
   return Math.floor(bytes);
 };
@@ -181,6 +183,7 @@ export const resolveConfig = (config: AdminxConfig) => {
     syncTables: config.syncTables ?? true,
     paths,
     bodyLimit: parseByteSize(config.api?.bodyLimit ?? "100kb"),
+    importLimit: parseByteSize(config.api?.importLimit ?? "10mb", "api.importLimit"),
     docs: {
       title: docs.title ?? "AdminX API",
       version: docs.version,

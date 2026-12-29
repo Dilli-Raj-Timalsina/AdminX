@@ -172,6 +172,30 @@ describe("FormBuilder", () => {
     expect(await screen.findByText("Name is taken")).toBeInTheDocument();
   });
 
+  it("shows API errors for fields without an input above the Save button", async () => {
+    const tickets = defineEntity({
+      key: "tickets",
+      fields: [
+        { key: "subject", dbConfig: { type: "varchar" } },
+        { key: "source", dbConfig: { type: "varchar" }, inputOptions: { hidden: true } },
+        { key: "reference", dbConfig: { type: "varchar" }, inputOptions: { readOnly: true } },
+      ],
+    });
+    const onSubmit = vi.fn().mockResolvedValue({
+      status: 400,
+      error: "Invalid input",
+      fieldErrors: { source: "Required", reference: "Required" },
+    });
+    render(<FormBuilder entity={tickets} onSubmit={onSubmit} />);
+
+    await userEvent.type(screen.getByLabelText("Subject"), "Printer jammed");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Source: Required")).toBeInTheDocument();
+    expect(within(alert).getByText("Reference: Required")).toBeInTheDocument();
+  });
+
   describe("with fields that refer to other records", () => {
     const visits = defineEntity({
       key: "visits",

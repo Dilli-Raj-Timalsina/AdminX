@@ -147,11 +147,11 @@ describe("a reference to rows that aren't there", () => {
     expect(problems.map(({ reason }) => reason)).toEqual(["2 rows have a staff_id that no row of doctors has"]);
 
     const [find, empty] = problems[0].solutions.map((solution) => solution.slice(solution.indexOf(": ") + 2));
-    expect(await read(find)).toEqual([{ value: NOBODY, count: "2" }]);
+    expect(await read(find)).toEqual([{ value: NOBODY, count: 2 }]);
     await db.query(empty);
     expect(await read("SELECT staff_id, count(*) FROM visits GROUP BY 1 ORDER BY 1")).toEqual([
-      { staff_id: UUID, count: "1" },
-      { staff_id: null, count: "3" },
+      { staff_id: UUID, count: 1 },
+      { staff_id: null, count: 3 },
     ]);
     expect(await migrate(after)).toEqual({ problems: [], summaries: ["make staff_id refer to doctors"] });
     await expectMatch(after);
@@ -168,7 +168,7 @@ describe("a reference to rows that aren't there", () => {
     const { problems } = await migrate(after);
     expect(problems.map(({ reason }) => reason)).toEqual(["1 row has a value that no row of given has"]);
     const [find, empty] = problems[0].solutions.map((solution) => solution.slice(solution.indexOf(": ") + 2));
-    expect(await read(find)).toEqual([{ value: NOBODY, count: "1" }]);
+    expect(await read(find)).toEqual([{ value: NOBODY, count: 1 }]);
     await db.query(empty);
     expect(await read("SELECT value, stray FROM record ORDER BY stray")).toEqual([
       { value: UUID, stray: "fine" },

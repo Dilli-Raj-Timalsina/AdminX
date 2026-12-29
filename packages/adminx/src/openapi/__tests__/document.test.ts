@@ -62,6 +62,23 @@ describe("OpenAPI document", () => {
     expect(aggregate?.summary).toBe("Aggregate Books");
   });
 
+  it("documents the export with the list's parameters but its pages, and the import with its file", () => {
+    const names = (document.paths["/api/books/export"].get.parameters as Array<{ name: string }>).map(
+      ({ name }) => name,
+    );
+    expect(names).toEqual(
+      parameters.map(({ name }) => name).filter((name) => !["page", "pageSize", "include"].includes(name)),
+    );
+    expect(document.paths["/api/books/export"].get.responses["200"].content).toEqual({
+      "text/csv": { schema: { type: "string" } },
+    });
+    const { post } = document.paths["/api/books/import"];
+    expect(post.requestBody).toMatchObject({ required: true, content: { "text/csv": { schema: { type: "string" } } } });
+    expect(post.parameters).toEqual([
+      expect.objectContaining({ name: "existing", schema: expect.objectContaining({ enum: ["refuse", "update"] }) }),
+    ]);
+  });
+
   it("names each operation after its MCP tool", () => {
     const operations = Object.values(document.paths).flatMap((item) =>
       Object.values(item ?? {}).map((operation) => (operation as { operationId?: string }).operationId),
@@ -73,7 +90,8 @@ describe("OpenAPI document", () => {
       .flatMap(([, item]) =>
         Object.values(item ?? {}).map((operation) => (operation as { operationId?: string }).operationId),
       );
-    expect(books.sort()).toEqual(describeEntity(entityList.find((entity) => entity.key === "books")!).tools.sort());
+    const { tools } = describeEntity(entityList.find((entity) => entity.key === "books")!);
+    expect(books.sort()).toEqual([...tools, "books_export", "books_import"].sort());
   });
 
   it("lists the paging, sort, search and include parameters after the filters", () => {

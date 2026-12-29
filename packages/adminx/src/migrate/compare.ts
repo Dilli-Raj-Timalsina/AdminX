@@ -19,8 +19,9 @@ import {
 import type { IEntity, OnDelete } from "@/entities";
 import { TEXT_TYPES } from "@/entities/columns";
 import { closest } from "@/entities/shape";
-import { getPrimaryKeyField, withArticle } from "@/entities/utils";
+import { getPrimaryKeyField, storedDefault, withArticle } from "@/entities/utils";
 import { type LiveType, conversion, describeType, failOn, holds, isComparable, parseType } from "./column-types";
+import { isConstant, isSameDefault, readDefault } from "./defaults";
 import type { LiveColumn, LiveForeignKey, LiveIndex, LiveTable } from "./live-tables";
 import { type Statement, toSql } from "./statement";
 
@@ -219,9 +220,12 @@ const renameColumns = (draft: Draft) => {
   }
 };
 
+const holdsAll = (live: LiveType, { field }: ColumnSpec) =>
+  holds(live, field.dbConfig.type, field.saveOptions?.maxLength);
+
 const needsAnotherType = (column: LiveColumn, spec: ColumnSpec) => {
   const live = parseType(column.type);
-  return live !== undefined && !holds(live, spec.field.dbConfig.type);
+  return live !== undefined && !holdsAll(live, spec);
 };
 
 const dropColumns = (draft: Draft) => {
@@ -260,6 +264,10 @@ const takeFill = (draft: Draft, column: string): Fill | undefined => {
   return fill;
 };
 
+/** The definition's default, for the rows that have no value. */
+const defaultFill = ({ field, default: sql }: ColumnSpec): Fill | undefined =>
+  sql === undefined ? undefined : { value: storedDefault(field), shown: sql };
+
 const NOW = "now()";
 
 const fillRows = ({ table }: Draft, column: string, fill: typeof NOW | Fill): Statement => {
@@ -284,7 +292,7 @@ const startOver = (table: string, column: string) =>
 const addColumn = (draft: Draft, wanted: ColumnSpec) => {
   const { table, indexes } = draft;
   const [spec] = withForeignKeys(draft, [wanted]);
-  const { name, required, unique, primaryKey, filledBy } = spec;
+  const { name, required, unique, primaryKey, filledBy, default: value } = spec;
   const change: Change = { kind: "add", summary: `add the column ${name} (${columnSql(spec)})`, statements: [] };
   draft.changes.push(change);
 
@@ -302,17 +310,20 @@ const addColumn = (draft: Draft, wanted: ColumnSpec) => {
   if (fill) {
     change.summary += `, with ${fill.shown} in the rows there`;
     change.statements = [
-      alter(draft, `ADD COLUMN ${quoteIdent(name)} ${columnSql({ ...spec, required: false })}`),
+      // Its default comes last, or the rows there would get that.
+      alter(draft, `ADD COLUMN ${quoteIdent(name)} ${columnSql({ ...spec, required: false, default: undefined })}`),
       fillRows(draft, name, fill),
       ...(required ? [alterColumn(draft, name, "SET NOT NULL")] : []),
+      ...(value !== undefined ? [alterColumn(draft, name, `SET DEFAULT ${value}`)] : []),
     ];
   } else {
     if (filledBy === "DEFAULT now()") change.summary += ", with the current time in the rows there";
+    if (value !== undefined) change.summary += ", with its default in the rows there";
     change.statements = [alter(draft, `ADD COLUMN ${quoteIdent(name)} ${columnSql(spec)}`)];
   }
 
   // A new column has nothing for the rows that are there. That's fine when it may be empty, or Postgres fills it in.
-  const needsValues = required && !filledBy && !fill;
+  const needsValues = required && !filledBy && value === undefined && !fill;
   if (needsValues || (fill && unique)) {
     const check: Check = {
       sql: `SELECT count(*) AS count FROM ${quoteIdent(table)}`,
@@ -343,16 +354,23 @@ const addColumn = (draft: Draft, wanted: ColumnSpec) => {
     change.checks = [check];
   }
 
-  const given = fill ?? (filledBy === "DEFAULT now()" ? NOW : undefined);
-  const value = given && filledWith(given, spec);
-  const filled = filledBy !== undefined;
-  draft.columns.set(name, { name, type: "", required, filled, stamped: false, value, addedBy: change });
+  const given = fill ?? (filledBy === "DEFAULT now()" ? NOW : defaultFill(spec));
+  draft.columns.set(name, {
+    name,
+    type: "",
+    required,
+    filled: filledBy !== undefined || value !== undefined,
+    stamped: false,
+    default: value ?? null,
+    value: given && filledWith(given, spec),
+    addedBy: change,
+  });
   if (unique) indexes.push({ name: "", columns: [name], unique, primary: false, constraint: true, plain: true });
 };
 
 const changeType = (draft: Draft, column: DraftColumn, spec: ColumnSpec, from: LiveType) => {
   const { table } = draft;
-  const { name, field, required, primaryKey } = spec;
+  const { name, field, required, primaryKey, filledBy } = spec;
   const [was, becomes] = [describeType(column.type), spec.type];
   const summary = `change the type of ${name} from ${was} to ${becomes}`;
   const change: Change = { kind: "change", summary, statements: [] };
@@ -394,8 +412,11 @@ const changeType = (draft: Draft, column: DraftColumn, spec: ColumnSpec, from: L
   if (!converted.using) return;
 
   // Text that's empty becomes no value at all, which a required column refuses until the rows are filled in.
-  const fill = required ? takeFill(draft, name) : undefined;
-  if (fill && column.required) {
+  // matchRequired does that, with the value of --fill, the default, or the current time where AdminX fills that in.
+  const fill = required ? (takeFill(draft, name) ?? (column.required ? undefined : defaultFill(spec))) : undefined;
+  const getsNow = required && filledBy === "DEFAULT now()" && TEXT_TYPES.has(from.type);
+  const isFilledIn = getsNow || fill !== undefined;
+  if (isFilledIn && column.required) {
     change.statements.unshift(alterColumn(draft, name, "DROP NOT NULL"));
     column.required = false;
   }
@@ -413,7 +434,7 @@ const changeType = (draft: Draft, column: DraftColumn, spec: ColumnSpec, from: L
           solutions: ["correct those values first", startOver(table, name)],
         };
       }
-      if (emptied && required && !fill) {
+      if (emptied && required && !isFilledIn) {
         const reason = `it's required, and empty in ${rows(emptied)}`;
         return { reason, solutions: [giveValue(table, name), letBeEmpty] };
       }
@@ -424,14 +445,28 @@ const changeType = (draft: Draft, column: DraftColumn, spec: ColumnSpec, from: L
   change.checks = [check];
 };
 
+/** Postgres doesn't change the type of a default along with its column's, so one that's a plain value goes first. */
+const dropDefault = (draft: Draft, column: DraftColumn, { name, field }: ColumnSpec, from: LiveType) => {
+  const isText = TEXT_TYPES.has(from.type) && TEXT_TYPES.has(field.dbConfig.type);
+  if (isText || readDefault(column.default, from.type) === undefined) return;
+  const change = draft.changes[draft.changes.length - 1];
+  change.summary += `, without its default ${column.default}`;
+  if (change.statements.length) change.statements.unshift(alterColumn(draft, name, "DROP DEFAULT"));
+  column.default = null;
+  column.filled = false;
+};
+
 const matchType = (draft: Draft, column: DraftColumn, spec: ColumnSpec) => {
   const live = parseType(column.type);
   if (!live) {
     draft.notes.push(`${spec.name} is ${column.type}, a type that AdminX doesn't use. It stays as it is.`);
-  } else if (!holds(live, spec.field.dbConfig.type)) {
+  } else if (!holdsAll(live, spec)) {
     changeType(draft, column, spec, live);
+    dropDefault(draft, column, spec, live);
   } else if (live.type !== spec.field.dbConfig.type) {
-    draft.notes.push(`${spec.name} stays ${describeType(column.type)}, which holds every ${spec.type} value.`);
+    const { type } = spec.field.dbConfig;
+    const what = holds(live, type) ? `${spec.type} value` : `value of ${spec.field.saveOptions?.maxLength} characters`;
+    draft.notes.push(`${spec.name} stays ${describeType(column.type)}, which holds every ${what}.`);
   }
 };
 
@@ -443,6 +478,7 @@ const loosen = (draft: Draft, column: DraftColumn, { name, required, filledBy }:
       summary: `stop giving ${name} the current time in new rows`,
       statements: [alterColumn(draft, name, "DROP DEFAULT")],
     });
+    column.default = null;
   }
   const isInKey = draft.indexes.some((index) => index.primary && index.columns.includes(name));
   if (!required && column.required && !isInKey) {
@@ -481,7 +517,29 @@ const matchPrimaryKey = (draft: Draft, column: DraftColumn, { name }: ColumnSpec
   indexes.push({ name: "", columns: [name], unique: true, primary: true, constraint: true, plain: true });
 };
 
-const matchDefault = (draft: Draft, column: DraftColumn, { name, primaryKey, filledBy }: ColumnSpec) => {
+/** The definition's default. One that only the table has stays: something else than AdminX may need it. */
+const matchFixedDefault = (draft: Draft, column: DraftColumn, { name, field, default: sql }: ColumnSpec) => {
+  const { type, default: value } = field.dbConfig;
+  const live = readDefault(column.default, type);
+  if (sql === undefined) {
+    if (live === undefined) return;
+    const drop = alterColumn(draft, name, "DROP DEFAULT").sql;
+    draft.notes.push(
+      `${name} has the default ${column.default}, which the definition doesn't say. It stays. To remove it: ${drop}`,
+    );
+    return;
+  }
+  if (live !== undefined && isSameDefault(type, live, value)) return;
+  draft.changes.push({
+    kind: "change",
+    summary: `give ${name} the default ${sql} in new rows${column.default ? ` instead of ${column.default}` : ""}`,
+    statements: [alterColumn(draft, name, `SET DEFAULT ${sql}`)],
+  });
+};
+
+const matchDefault = (draft: Draft, column: DraftColumn, spec: ColumnSpec) => {
+  const { name, primaryKey, filledBy } = spec;
+  if (!primaryKey && !filledBy) matchFixedDefault(draft, column, spec);
   if (!filledBy || column.filled) return;
   const isIdentity = filledBy === "GENERATED BY DEFAULT AS IDENTITY";
   const [table, sequence] = [
@@ -502,7 +560,7 @@ const matchDefault = (draft: Draft, column: DraftColumn, { name, primaryKey, fil
 const matchRequired = (draft: Draft, column: DraftColumn, spec: ColumnSpec) => {
   const { name, required, primaryKey, filledBy } = spec;
   if (!required || column.required || primaryKey) return;
-  const fill = filledBy === "DEFAULT now()" ? NOW : takeFill(draft, name);
+  const fill = filledBy === "DEFAULT now()" ? NOW : (takeFill(draft, name) ?? defaultFill(spec));
   const shownFill = fill === NOW ? "the current time" : fill?.shown;
   const change: Change = {
     kind: "change",
@@ -626,6 +684,13 @@ const uniqueColumns = ({ specs }: Draft) => [...specs.values()].filter(({ unique
 /** Allows rows to repeat what the definition doesn't want to be unique any more. */
 const dropUnique = (draft: Draft, wanted: IndexSpec[]) => {
   const { entity, table, specs } = draft;
+  // A column without a field is empty in new rows, and a row can repeat the others as long as one of them is empty.
+  // It isn't when its default can be the same in two rows, as the time is in those of one import.
+  const isRepeated = ({ default: sql, stamped }: DraftColumn) => stamped || isConstant(sql);
+  const isLimited = (name: string) => {
+    const column = draft.columns.get(name);
+    return specs.has(name) || (column !== undefined && isRepeated(column));
+  };
   // AdminX finds a row by its id, also when the table has another primary key.
   const needed = [...uniqueColumns(draft), getPrimaryKeyField(entity).dbConfig.columnName];
   const isWanted = ({ columns }: LiveIndex) =>
@@ -634,8 +699,7 @@ const dropUnique = (draft: Draft, wanted: IndexSpec[]) => {
 
   for (const index of draft.indexes) {
     const { name, columns, unique, primary, constraint, plain } = index;
-    // A row can repeat what's in it as long as one of its columns stays empty, as one without a field does.
-    const isLimiting = unique && !primary && columns.length > 0 && columns.every((column) => specs.has(column));
+    const isLimiting = unique && !primary && columns.length > 0 && columns.every(isLimited);
     if (!isLimiting || isWanted(index)) continue;
     if (!isOurs(table, index)) {
       const what = `${shown(name)} keeps ${list(columns)} unique, which the definition doesn't ask for`;

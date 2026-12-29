@@ -225,7 +225,7 @@ const SidebarTrigger = React.forwardRef<React.ElementRef<typeof Button>, React.C
         data-sidebar="trigger"
         className={cn(
           className,
-          "p-2 my-4 rounded-md hover:drop-shadow-sm hover:border-blue-100 hover:bg-blue-50 hover:text-blue-500",
+          "p-2 my-4 rounded-md hover:drop-shadow-sm hover:border-blue-100 dark:hover:border-blue-900 hover:bg-blue-50 dark:hover:bg-blue-950 hover:text-blue-500 dark:hover:text-blue-300",
         )}
         onClick={(event) => {
           onClick?.(event);

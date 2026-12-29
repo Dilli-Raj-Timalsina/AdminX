@@ -127,8 +127,11 @@
                 "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
               },
               "nullable": {
-                "description": "Whether the column can be empty. Other columns must be given on create. Default: false.",
+                "description": "Whether the column can be empty. Other columns must be given on create, unless they have a default. Default: false.",
                 "type": "boolean"
+              },
+              "default": {
+                "description": "The value that a new record has when nobody gives one, such as \"todo\", 0, false or [\"new\"]. The field is then optional on create. It's one value for every record: for the current time, use autoTimestamp."
               },
               "unique": {
                 "description": "Whether no two rows can have the same value. Default: false.",
@@ -339,7 +342,8 @@
           "key": "status",
           "dbConfig": {
             "type": "varchar",
-            "indexed": true
+            "indexed": true,
+            "default": "todo"
           },
           "inputOptions": {
             "selectOptions": [

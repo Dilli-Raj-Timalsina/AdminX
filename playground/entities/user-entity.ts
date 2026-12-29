@@ -53,6 +53,7 @@ export const UserEntity: IEntity = {
       dbConfig: {
         columnName: "role",
         type: "varchar",
+        default: "user",
       },
       inputOptions: {
         type: "select",
@@ -88,6 +89,7 @@ export const UserEntity: IEntity = {
       dbConfig: {
         columnName: "is_active",
         type: "boolean",
+        default: true,
       },
       inputOptions: {
         type: "checkbox",

@@ -20,6 +20,28 @@ export const hasGeneratedPrimaryKey = (field: EntityField): boolean =>
 /** The database sets this column's value (see `dbConfig.autoTimestamp`), so clients never send it. */
 export const isAutoTimestamp = (field: EntityField): boolean => field.dbConfig.autoTimestamp !== undefined;
 
+/**
+ * The field's default as the database takes it in a parameter: JSON text for a jsonb column. Undefined when it has none.
+ */
+export const storedDefault = ({ dbConfig: { type, default: value } }: EntityField): unknown =>
+  type === "jsonb" && value !== undefined ? JSON.stringify(value) : value;
+
+/** Whether creating a record takes a value for this field: it can't be empty, and nothing else fills it in. */
+export const isRequiredOnCreate = (entity: IEntity, field: EntityField): boolean =>
+  !field.dbConfig.nullable &&
+  field.dbConfig.default === undefined &&
+  !isAutoTimestamp(field) &&
+  !(field === getPrimaryKeyField(entity) && hasGeneratedPrimaryKey(field));
+
+/** True when a value is a string with U+0000, or a JSON array/object holding one in any string or key. */
+export const hasNul = (value: unknown, seen = new Set<object>()): boolean => {
+  if (typeof value === "string") return value.includes("\0");
+  if (value === null || typeof value !== "object" || seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) return value.some((item) => hasNul(item, seen));
+  return Object.entries(value).some(([key, entry]) => key.includes("\0") || hasNul(entry, seen));
+};
+
 /** A multi-select keeps the chosen option values as a JSON array, in a jsonb column (checked at boot). */
 export const isMultiSelect = (field: EntityField): boolean => field.inputOptions.type === "multi-select";
 

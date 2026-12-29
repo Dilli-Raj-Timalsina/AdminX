@@ -55,6 +55,13 @@ describe("holds", () => {
     expect(holds(live(REPORTED[type]), type)).toBe(true);
   });
 
+  it("takes a field's own limit into account, so a shorter column can be enough", () => {
+    expect(holds(live("character varying(80)"), "varchar")).toBe(false);
+    expect(holds(live("character varying(80)"), "varchar", 80)).toBe(true);
+    expect(holds(live("character varying(80)"), "varchar", 81)).toBe(false);
+    expect(holds(live("character varying(500)"), "text", 500)).toBe(true);
+  });
+
   it("says which other columns hold every value the definition allows", () => {
     const others = TYPES.flatMap((from) =>
       TYPES.filter((to) => from !== to && holds(live(REPORTED[from]), to)).map((to) => `${to} in ${from}`),

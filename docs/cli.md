@@ -8,7 +8,7 @@ npx adminx <command> [options]
 
 With pnpm, Yarn or Bun, use `pnpm adminx`, `yarn adminx` or `bunx adminx`.
 
-Every command except `init` loads `adminx.config.ts` from the current folder (or `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`), after loading `.env` if there is one. TypeScript config and entity files need no build step.
+Every command except `init` loads `adminx.config.ts` from the current folder (or `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`), after loading `.env` if there is one. `pull` also works without a config, and writes one. TypeScript config and entity files need no build step.
 
 ## Commands
 
@@ -21,6 +21,24 @@ Sets AdminX up in the current folder:
 - `.env` with a `DATABASE_URL` line, or that line added to an existing `.env` that has none
 
 It doesn't overwrite existing files unless you pass `--force`. If the folder has a `.gitignore` that doesn't list `.env`, it says so, so the database password doesn't get committed. `--js` writes `adminx.config.mjs` and `entities/products.mjs` instead.
+
+### `adminx pull [table...]`
+
+Writes an entity definition for each table that the database has and the project doesn't, or only for the tables you name:
+
+```sh
+npx adminx pull
+npx adminx pull customers orders
+```
+
+It only reads the database. The definitions are JSON files in the folder that the config's `entities` list, and it never overwrites one. Without a config, it uses `entities/` and writes `adminx.config.ts` too, with `syncTables: false`. It lists what it left out of a definition, such as columns that look like secrets, and which tables it skipped, with the reason.
+
+| Option | Does |
+| --- | --- |
+| `--dry-run` | Prints the definitions, and writes nothing |
+| `--js` | Writes `adminx.config.mjs` instead of `adminx.config.ts`, when there's no config yet |
+
+It exits with 1 when a table you named isn't there or can't be pulled. [Use a database you already have](existing-database.md) says what becomes of each type, key and index, and what to do before you let others in.
 
 ### `adminx dev`
 
@@ -61,6 +79,8 @@ npx adminx migrate
 ### `adminx check`
 
 Loads the config and [checks every entity definition](entities.md#checks) without connecting to a database, then lists the entities and where each part will be served. If a definition has mistakes, it lists all of them, each with its place and how to fix it, and exits with an error, which makes it a quick check for CI and for coding agents.
+
+It warns, without an error, about a required field that's `hidden` or `readOnly` and has no `default`. The admin panel's create form leaves such a field out, so only API clients can create records.
 
 ### `adminx mcp`
 

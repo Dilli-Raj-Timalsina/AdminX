@@ -19,5 +19,20 @@ services:
       timeout: 5s
       retries: 30
 
+  # The AdminX server, built from the Dockerfile. Only with the "app" profile:
+  # docker compose --profile app up -d --build --wait
+  app:
+    profiles: [app]
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://adminx:adminx@postgres:5432/adminx
+    ports:
+      # Only this machine can reach it, since AdminX has no login yet. See docs/deployment.md.
+      - "127.0.0.1:${ADMINX_PORT:-8080}:8080"
+
 volumes:
   adminx-pgdata:

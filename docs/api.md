@@ -1,6 +1,6 @@
 # Generated API
 
-Each entity gets six endpoints under `/api/<tableName>`. Every request is validated against the entity's definition, and every endpoint appears in the OpenAPI docs.
+Each entity gets eight endpoints under `/api/<tableName>`. Every request is validated against the entity's definition, and every endpoint appears in the OpenAPI docs.
 
 - Swagger UI: http://localhost:8080/api-docs
 - OpenAPI document: http://localhost:8080/api-docs/openapi.json (also served as `swagger.json`)
@@ -8,12 +8,12 @@ Each entity gets six endpoints under `/api/<tableName>`. Every request is valida
 
 The paths here are the defaults. `api.path`, `docs.path` and the others in the [configuration](configuration.md#options) change them, and so does the path you mount AdminX at in your own app.
 
-AI agents can call the same operations as MCP tools, with the same validation: see the [MCP guide](mcp.md).
+AI agents can call the same operations as MCP tools, with the same validation, except for the CSV ones: see the [MCP guide](mcp.md).
 
 ### For language models
 
 - `/llms.txt` is a markdown summary of the API in the [llms.txt](https://llmstxt.org) format: how responses, filters and aggregates work, links to the OpenAPI document and the MCP endpoint, and a table of each entity's fields with their types, whether they're required, their rules, their filter operators and their allowed values. It's built from the entity definitions, so a new entity appears on its own, and its links follow the configured paths. `llmsTxt: false` turns it off.
-- Each operation's `operationId` in the OpenAPI document is the name of the MCP tool that does the same thing: `<table>_list`, `<table>_aggregate`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`, and `health_check`. Clients generated from the document, and models given it as function definitions, use the same names as agents over MCP.
+- Each operation's `operationId` in the OpenAPI document is the name of the MCP tool that does the same thing: `<table>_list`, `<table>_aggregate`, `<table>_get`, `<table>_create`, `<table>_update` and `<table>_delete`, and `health_check`. Clients generated from the document, and models given it as function definitions, use the same names as agents over MCP. `<table>_export` and `<table>_import` have no tool.
 
 ## Endpoints
 
@@ -21,12 +21,14 @@ AI agents can call the same operations as MCP tools, with the same validation: s
 | --- | --- | --- | --- |
 | `GET` | `/api/<table>` | List records a page at a time, with filters, sorting and search | 200 |
 | `GET` | `/api/<table>/aggregate` | Count records, and sum, average or find the lowest and highest values of their columns, in groups | 200 |
+| `GET` | `/api/<table>/export` | Download the matching records [as CSV](#exporting-csv) | 200 |
 | `GET` | `/api/<table>/:id` | Get one record | 200 |
 | `POST` | `/api/<table>` | Create a record | 201 |
+| `POST` | `/api/<table>/import` | Create or update records [from a CSV file](#importing-csv) | 200 |
 | `PATCH` | `/api/<table>/:id` | Update some fields of a record | 200 |
 | `DELETE` | `/api/<table>/:id` | Delete a record | 200 |
 
-`:id` is checked against the primary key's type: a UUID for `uuid` ids, digits for `integer` and `smallint` ids. Anything else is rejected with 400 before the database is queried. In an entity with a text primary key, `GET /api/<table>/aggregate` is the aggregate endpoint, so a record whose id is `aggregate` can't be read by id.
+`:id` is checked against the primary key's type: a UUID for `uuid` ids, digits for `integer` and `smallint` ids. Anything else is rejected with 400 before the database is queried. In an entity with a text primary key, `GET /api/<table>/aggregate` and `GET /api/<table>/export` are these endpoints, so a record whose id is `aggregate` or `export` can't be read by id.
 
 ## Examples
 
@@ -58,7 +60,7 @@ curl -X DELETE http://localhost:8080/api/users/<id>
 
 ## Response format
 
-Every response, successful or not, has the same shape:
+Every response, successful or not, has the same shape. Only a [CSV export](#exporting-csv) is a file instead.
 
 ```json
 {
@@ -79,7 +81,7 @@ Every response, successful or not, has the same shape:
 | --- | --- |
 | `success` | `true` for 2xx responses |
 | `message` | What happened, or what went wrong |
-| `responseObject` | The record, a [page of records](#listing), the [inputs at fault](#errors), or `null` |
+| `responseObject` | The record, a [page of records](#listing), the [inputs at fault](#errors), or `null`. It has only the columns that the definition has, whatever else is in the table. |
 | `statusCode` | The HTTP status, repeated |
 
 ## Listing
@@ -226,9 +228,93 @@ curl 'http://localhost:8080/api/users/aggregate?groupBy=created_at:day&timeZone=
 
 Over MCP, the same aggregate is the [`<table>_aggregate`](mcp.md#table_aggregate) tool.
 
+## Exporting CSV
+
+`GET /api/<table>/export` returns every matching row, on all pages, as a CSV file to download:
+
+```sh
+# The lighting products, the most expensive ones first
+curl -o products.csv 'http://localhost:8080/api/products/export?category=lighting&sort=-price'
+```
+
+```csv
+id,name,price,category,tags,in_stock,released_on,created_at,updated_at
+b0b0e2e3-a4c5-4f5f-b5d2-a3b528994d24,Arc lamp,129,lighting,,true,,2026-12-26T18:26:41.061803Z,2026-12-26T18:26:41.061803Z
+```
+
+It takes the list's [filters](#filters), `search` and `sort`, and refuses the same mistakes. It has no pages, and no `include`: a column that refers to another record holds its id.
+
+- **Any size.** The rows are read and sent 2,000 at a time, so a large table doesn't have to fit into memory. A row that changes while the file is being written can be in it as it was before or after. If the database fails halfway, the connection closes early, so the download fails instead of looking complete.
+- **Values** are written so that they can be imported again: booleans as `true` and `false`, dates and times as [ISO 8601](#dates-and-times) with every digit the database has, and `jsonb` columns as JSON. An empty (`NULL`) value is an empty cell, and empty text is `""`.
+- **For spreadsheets,** the file is UTF-8 with a byte order mark, so Excel shows every letter as it is. Text that a spreadsheet would run as a formula, such as `=HYPERLINK(…)`, gets an apostrophe in front. Otherwise, somebody could store a formula that runs on the computer of whoever opens the file. An import takes the apostrophe away again.
+
+In the admin panel, **Export CSV** on a list page downloads the rows that the page's filters and search leave, in its order.
+
+## Importing CSV
+
+`POST /api/<table>/import` creates a record for each row of a CSV file. The file is the request's body, and its first row names the columns:
+
+```csv
+name,price,category,in_stock
+Arc lamp,129,lighting,yes
+Desk mat,24.5,accessories,no
+```
+
+```sh
+curl -X POST http://localhost:8080/api/products/import \
+  -H 'Content-Type: text/csv' --data-binary @products.csv
+```
+
+```json
+{
+  "success": true,
+  "message": "Records imported",
+  "responseObject": { "created": 2, "updated": 0 },
+  "statusCode": 200
+}
+```
+
+**All of the file is imported, or nothing is.** Every row follows the same [rules](entities.md#rules) as a `POST`. When something is wrong, the response lists it with its row, as a spreadsheet numbers them, and its column. It lists at most 100 problems:
+
+```json
+{
+  "success": false,
+  "message": "Nothing was imported. Row 2, price: Expected a number, such as 1234.5; Row 3, price: Price must be at least 0",
+  "responseObject": {
+    "errors": [
+      { "in": "body", "path": [2, "price"], "message": "Expected a number, such as 1234.5" },
+      { "in": "body", "path": [3, "price"], "message": "Price must be at least 0" }
+    ]
+  },
+  "statusCode": 400
+}
+```
+
+| Parameter | Default | Does |
+| --- | --- | --- |
+| `existing` | `refuse` | What to do about a row whose id a record has already. `refuse` imports nothing, and answers with a 409. `update` changes that record. Columns that the file doesn't have keep their values. |
+
+So to change many records at once, export them, edit the file, and import it with `?existing=update`. The file has to have the id and every required column. [Defaults](entities.md#default-values) are only for the new records. A row without an id, or with one that no record has, becomes a new record.
+
+What a file can look like:
+
+- **Columns** can be in any order, and are named after the column, the field's key or its label, in upper or lower case. Leave out the ones that can be empty or have a [default](entities.md#default-values), and an id that Postgres generates. A name that the entity doesn't have is a 400 that suggests the closest one.
+- **Separators** can be commas, semicolons or tabs. Quote cells that contain one, as `"Paperback, signed"`.
+- **An empty cell** is no value (`NULL`) in a column that can be empty. In any other column with a [default](entities.md#default-values), it's the default, unless it's in quotes (`""`). In a required text column without one, it's empty text.
+- **Booleans** can be `true`, `yes`, `y`, `t` or `1`, and `false`, `no`, `n`, `f` or `0`.
+- **Dates and times** are [ISO 8601](#dates-and-times). Times as Postgres writes them, such as `2025-01-31 09:30:00+00`, work too.
+- **`jsonb` columns** take JSON. A [multi-select](entities.md#multi-select) also takes its options separated by commas, such as `"hardcover,ebook"`.
+- **Timestamps that the database sets,** such as `created_at`, are skipped, so an exported file can be imported as it is.
+
+The file has to be UTF-8, or the encoding that the `Content-Type` names, as in `text/csv; charset=windows-1252`. It can have at most 10 MB, or what [`api.importLimit`](configuration.md#options) says. It has to be sent as `Content-Type: text/csv`: anything else gets a 415.
+
+In the admin panel, **Import CSV** on a list page does the same, and shows the problems next to their rows.
+
+Neither has an MCP tool. An agent that needs many rows can call these endpoints itself, and `/llms.txt` describes them.
+
 ## Creating, updating and deleting
 
-- **`POST`** takes every column except a generated id and nullable columns. Properties that aren't columns are ignored. It returns 201 and the created row, including generated values.
+- **`POST`** needs every column except a generated id, nullable columns and those with a [default](entities.md#default-values). Properties that aren't columns are ignored. It returns 201 and the created row, including generated values.
 - **`PATCH`** takes at least one column and can't change the id. It returns 200 and the updated row.
 - **`DELETE`** returns 200 with `responseObject: null`. When records refer to this one, [`onDelete`](entities.md#when-a-record-is-deleted) in their definition says whether they're deleted too, are emptied, or keep it from being deleted with a 409.
 
@@ -260,7 +346,8 @@ Dates and times are ISO 8601, in request bodies, filters and MCP tools alike. An
 | 400 | The request failed validation, has an unknown filter or sort column, isn't valid JSON, or holds a value Postgres rejects |
 | 404 | No record has that id, or the route doesn't exist |
 | 409 | A unique value is taken, a column refers to a record that doesn't exist, or other records refer to the one to delete |
-| 413 | The JSON body is larger than 100 kB |
+| 413 | The JSON body is larger than 100 kB, or a CSV file larger than 10 MB |
+| 415 | An [import](#importing-csv) whose `Content-Type` isn't `text/csv` |
 | 429 | The client exceeded the [rate limit](#rate-limiting). Only the standalone server has one. |
 | 500 | Something unexpected failed. In production the message is generic. |
 | 503 | Only from `/health-check`: the database is unreachable |
@@ -284,7 +371,7 @@ Error messages say what to fix. A 400 or 409 also lists the inputs at fault in `
 | Property | Contents |
 | --- | --- |
 | `in` | The part of the request: `body`, `query` or `params` |
-| `path` | The property, such as `["email"]`, or `["formats", 1]` for an item of a list. Empty when the problem is the whole part, such as an unknown query parameter. |
+| `path` | The property, such as `["email"]`, or `["formats", 1]` for an item of a list. In a CSV file it's the row and the column, such as `[3, "price"]`. Empty when the problem is the whole part, such as an unknown query parameter. |
 | `message` | What's wrong with it |
 
 A duplicate value returns 409 with one item for each column of the unique constraint, an id that no record has returns 409 with its column, and a value Postgres rejects returns 400 with its column, when Postgres names one. When an error isn't about particular inputs, `responseObject` is `null`.
@@ -306,6 +393,7 @@ Some other messages:
 | Page size over 100 | `Invalid input: pageSize: Too big: expected number to be <=100` |
 | Malformed id | `Invalid input: id: Invalid GUID` |
 | Empty `PATCH` body | `Invalid input: Provide at least one field to update` |
+| Column in a CSV file that the entity doesn't have | `Nothing was imported. Row 1: There's no column "prize". Did you mean "price"?` |
 | Unknown route | `Route not found: GET /api/nope` |
 
 ## Rate limiting

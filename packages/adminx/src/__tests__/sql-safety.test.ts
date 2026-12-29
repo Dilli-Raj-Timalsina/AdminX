@@ -8,7 +8,10 @@ import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MAX_GROUP_KEYS } from "@/core/aggregate-schema";
+import { EXPORT_BATCH } from "@/core/crud-service";
+import { csvLine } from "@/core/csv";
 import { MAX_IDENTIFIER_LENGTH, escapeLike, isIdentifier } from "@/core/sql";
+import { generateTable } from "@/core/table-definition";
 import {
   COLUMN_INPUT_TYPES,
   FILTER_OPERATORS,
@@ -16,6 +19,7 @@ import {
   type IDbColumnType,
   type IEntity,
   defaultFilterOperator,
+  defineEntity,
   filterOperators,
   isSearchable,
   isSortable,
@@ -94,13 +98,41 @@ const SQL_WORDS = new Set([
   "SET",
   "now",
   "DELETE",
+  "TEXT",
+  "to_jsonb",
+  "AT",
+  "TIME",
+  "ZONE",
+  "WITH",
+  "ON",
+  "EXISTS",
+  "OVERRIDING",
+  "SYSTEM",
+  "VALUE",
+  "jsonb_populate_recordset",
+  "setval",
+  "nextval",
+  "pg_get_serial_sequence",
+  "regclass",
+  "GREATEST",
 ]);
 
 /** Its operators and punctuation. */
-const SQL_SYMBOLS = new Set(["*", "(", ")", ",", "=", ">", ">=", "<", "<=", "@>", "::", "."]);
+const SQL_SYMBOLS = new Set(["*", "(", ")", ",", "=", ">", ">=", "<", "<=", "@>", "::", "#>>", "||", "."]);
 
-/** Its string literals: the LIKE escape character, the space in a name, and the date buckets' intervals and format. */
-const SQL_STRINGS = new Set(["'\\'", "' '", "'YYYY-MM-DD'", ...DATE_INTERVALS.map((interval) => `'${interval}'`)]);
+/**
+ * Its string literals: the LIKE escape character, the space in a name, the date buckets' intervals and format, and what
+ * times need as text.
+ */
+const SQL_STRINGS = new Set([
+  "'\\'",
+  "' '",
+  "'YYYY-MM-DD'",
+  "'{}'",
+  "'UTC'",
+  "'Z'",
+  ...DATE_INTERVALS.map((interval) => `'${interval}'`),
+]);
 
 /** Tokens it writes only right after another, as in `ESCAPE '\'`, `date_trunc('month'`, `::jsonb` and `AS total`. */
 const ONLY_AFTER = new Map<string, string>([
@@ -108,7 +140,12 @@ const ONLY_AFTER = new Map<string, string>([
   ["' '", "("],
   ["'YYYY-MM-DD'", ","],
   ...DATE_INTERVALS.map((interval): [string, string] => [`'${interval}'`, "("]),
+  ["'{}'", "#>>"],
+  ["'UTC'", "ZONE"],
+  ["'Z'", "||"],
   ["jsonb", "::"],
+  ["TEXT", "::"],
+  ["regclass", "::"],
   ["total", "AS"],
 ]);
 
@@ -116,10 +153,10 @@ const ONLY_AFTER = new Map<string, string>([
 const GROUP_POSITIONS = new Set(Array.from({ length: MAX_GROUP_KEYS }, (_, index) => String(index + 1)));
 
 const TOKEN =
-  /(?<space> )|(?<name>"[^"]*")|(?<string>'[^']*')|(?<placeholder>\$\d+)|(?<word>[A-Za-z_]\w*)|(?<number>\d+)|(?<symbol>::|>=|<=|@>|[\s\S])/y;
+  /(?<space> )|(?<name>"[^"]*")|(?<string>'[^']*')|(?<placeholder>\$\d+)|(?<word>[A-Za-z_]\w*)|(?<number>\d+)|(?<symbol>::|>=|<=|@>|#>>|\|\||[\s\S])/y;
 
 /**
- * The names an entity's queries may quote: its table, its columns and the aliases aggregate() generates and, for the
+ * The names an entity's queries may quote: its table, its columns and the aliases the service generates and, for the
  * records it refers to, their tables with the ids and names in them, and the aliases that lists and search give those.
  */
 const quotedNames = (entity: IEntity): Set<string> => {
@@ -138,6 +175,9 @@ const quotedNames = (entity: IEntity): Set<string> => {
       `r${index}`,
     ]),
     ...(references.length ? ["row", "r"] : []),
+    ...Array.from({ length: 10 }, (_, index) => `adminx_key_${index}`),
+    ...entity.fields.map((_, index) => `adminx_time_${index}`),
+    ...["row", "file", "updated", "created", "given", "generated"].map((name) => `adminx_${name}`),
   ]);
 };
 
@@ -281,7 +321,10 @@ const SLOW = 30_000;
 type Query = { text: string; values: unknown[] };
 const queries: Query[] = [];
 
-/** What the database has in every column that refers to a record. It's looked up with it, so it's bound too. */
+/**
+ * What the database has in every column that refers to a record, and in every sort key of an export. Both are looked up
+ * with it, so it's bound too.
+ */
 const STORED = `${MARKER}"'; DROP TABLE every_types; --`;
 const SERVED = [EveryTypeEntity, CodeEntity, CounterEntity, ProductEntity, PersonEntity, ...exampleEntities];
 const stored = Object.fromEntries([
@@ -290,10 +333,15 @@ const stored = Object.fromEntries([
   ),
   ...Array.from({ length: MAX_GROUP_KEYS }, (_, index) => [`g${index}`, STORED]),
 ]);
+const FULL_BATCH = Array(EXPORT_BATCH).fill(
+  Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`adminx_key_${index}`, STORED])),
+);
 
 const { app, handler } = createTestApp(
   (text, values) => {
     queries.push({ text, values });
+    // An export reads a second batch after a full one, by the values that its last row has in the sort keys.
+    if (text.includes("adminx_key_0") && queries.length === 1) return { rows: FULL_BATCH };
     // Enough for every operation to succeed: a row, a total and an aggregate group.
     return { rows: [{ ...stored, id: "1", total: "0", count: "0" }] };
   },
@@ -637,6 +685,14 @@ describe("the SQL check", () => {
       [`INSERT INTO "every_types" ("label", "notes") VALUES ($1, $2) RETURNING *`, 2],
       [`UPDATE "every_types" SET "label" = $1, "updated_at" = now() WHERE "id" = $2 RETURNING *`, 2],
       [`DELETE FROM "every_types" WHERE "id" = $1 RETURNING *`, 1],
+      [
+        `SELECT "label", (to_jsonb("happened_at" AT TIME ZONE 'UTC') #>> '{}') || 'Z' AS "adminx_time_1", "id"::TEXT AS "adminx_key_0" FROM "every_types" WHERE ("id" > $1) ORDER BY "id" LIMIT $2`,
+        2,
+      ],
+      [
+        `WITH "adminx_file" AS (SELECT "id", "label" FROM jsonb_populate_recordset(NULL::"every_types", $1::jsonb)), "adminx_updated" AS (UPDATE "every_types" AS "adminx_row" SET "label" = "adminx_file"."label", "updated_at" = now() FROM "adminx_file" WHERE "adminx_row"."id" = "adminx_file"."id" RETURNING "adminx_row"."id"), "adminx_created" AS (INSERT INTO "every_types" ("id", "label") OVERRIDING SYSTEM VALUE SELECT "id", "label" FROM "adminx_file" WHERE NOT EXISTS (SELECT FROM "adminx_updated" WHERE "adminx_updated"."id" = "adminx_file"."id")) SELECT COUNT(*) AS total FROM "adminx_updated"`,
+        1,
+      ],
     ];
     for (const [text, count] of written) expect(sqlProblems(EVERY, text, Array(count).fill(0)), text).toEqual([]);
 
@@ -719,6 +775,8 @@ describe("the test entities", () => {
     const driven = ENTITIES.flatMap(({ dbConfig: { tableName } }) => [
       `GET /api/${tableName}`,
       `GET /api/${tableName}/aggregate`,
+      `GET /api/${tableName}/export`,
+      `POST /api/${tableName}/import`,
       `GET /api/${tableName}/{id}`,
       `POST /api/${tableName}`,
       `PATCH /api/${tableName}/{id}`,
@@ -1304,5 +1362,117 @@ describe.each([rest, mcp])("$name", (surface) => {
       },
       SLOW,
     );
+  });
+});
+
+describe("a default in CREATE TABLE, which takes no parameters", () => {
+  it("is one literal, whatever text it is", () => {
+    const tableWith = (value: string) =>
+      generateTable(
+        defineEntity({ key: "notes", fields: [{ key: "text", dbConfig: { type: "text", default: value } }] }),
+      );
+    const [before, after] = tableWith("safe").split("'safe'");
+    for (const text of HOSTILE.filter((text) => !text.includes("\0"))) {
+      const sql = tableWith(text);
+      expect(sql.startsWith(before) && sql.endsWith(after), sql).toBe(true);
+      const literal = sql.slice(before.length, sql.length - after.length);
+      // Every quote inside it is doubled. So is every backslash, which only an E'' string can have.
+      expect(literal).toMatch(/^(?:'(?:[^'\\]|'')*'|E'(?:[^'\\]|''|\\\\)*')$/);
+      const inner = literal.replace(/^E?'/, "").slice(0, -1).replaceAll("''", "'");
+      expect(literal.startsWith("E") ? inner.replaceAll("\\\\", "\\") : inner).toBe(text);
+    }
+  });
+});
+
+// Only REST has these. They take the list's filters and the values of a create, so this covers what's their own.
+describe("REST export", () => {
+  const exportOf = (entity: IEntity, params: Array<[string, unknown]>) =>
+    restCall("GET", `${entity.dbConfig.tableName}/export?${new URLSearchParams(restParams(params))}`);
+
+  it("sorts by every sortable column, and binds the values that a batch starts after", async () => {
+    for (const entity of ENTITIES) {
+      for (const column of sortableColumns(entity)) {
+        for (const sort of [column, `-${column}`]) {
+          const outcome = await exportOf(entity, [["sort", sort]]);
+          expectOk(entity, outcome);
+          expect(outcome.queries).toHaveLength(2);
+          expect(outcome.queries[1].values).toContain(STORED);
+        }
+      }
+    }
+  });
+
+  it("binds hostile text in filters and search, and refuses NUL bytes and hostile names", async () => {
+    for (const text of HOSTILE) {
+      const outcome = await exportOf(EVERY, [
+        ["label", text],
+        ["notes[contains]", text],
+        ["search", text],
+      ]);
+      if (text.includes("\0")) {
+        expectRefused(outcome);
+      } else {
+        expectOk(EVERY, outcome);
+        expectBound(outcome, text, `%${escapeLike(text)}%`, `%${escapeLike(text.trim())}%`);
+      }
+      for (const params of [[["sort", text]], [[text, TEXT]], [[`label[${text}]`, TEXT]]] as Array<
+        [string, string][]
+      >) {
+        expectRefused(await exportOf(EVERY, params));
+      }
+    }
+  });
+});
+
+describe("REST import", () => {
+  const importInto = async (entity: IEntity, rows: string[][], query = ""): Promise<Outcome> => {
+    queries.length = 0;
+    const response = await fetch(`${baseUrl}/api/${entity.dbConfig.tableName}/import${query}`, {
+      method: "POST",
+      headers: { "content-type": "text/csv" },
+      body: rows.map(csvLine).join(""),
+    });
+    const detail = `${response.status} ${(await response.text()).slice(0, 300)}`;
+    const result = response.ok ? "ok" : response.status === 400 ? "refused" : "other";
+    return { result, detail, queries: [...queries] };
+  };
+  const cell = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+  /** A file of one record, with its id unless Postgres is to generate it. */
+  const fileOf = (entity: IEntity, body: Body, id?: unknown) => {
+    const entries = Object.entries(id === undefined ? body : { id, ...body });
+    return [entries.map(([name]) => name), entries.map(([, value]) => cell(value))];
+  };
+
+  it("binds every column's value, on every entity, whether it creates or updates", async () => {
+    for (const entity of ENTITIES) {
+      const file = fileOf(entity, sampleBody(entity), sampleId(entity));
+      for (const query of ["", "?existing=update"]) expectOk(entity, await importInto(entity, file, query));
+      if (!hasGeneratedPrimaryKey(getPrimaryKeyField(entity))) continue;
+      expectOk(entity, await importInto(entity, fileOf(entity, sampleBody(entity))));
+      // Some rows with an id, and some without.
+      expectOk(entity, await importInto(entity, [...file, ["", ...file[1].slice(1)]]));
+    }
+  });
+
+  it("binds hostile text in text and JSON columns", async () => {
+    for (const text of HOSTILE.filter((text) => !text.includes("\0"))) {
+      const details = { [text]: [text] };
+      const outcome = await importInto(
+        EVERY,
+        fileOf(EVERY, { ...sampleBody(EVERY), label: text, notes: text, details }),
+      );
+      expectOk(EVERY, outcome);
+      const [record] = JSON.parse(String(outcome.queries[0].values[0]));
+      expect(record).toMatchObject({ label: text.trim(), notes: text, details });
+      expect((await importInto(CODES, fileOf(CODES, { meaning: text }, text), "?existing=update")).result).toBe("ok");
+    }
+  });
+
+  it("refuses hostile names of columns, and hostile text in typed ones", async () => {
+    for (const text of HOSTILE) {
+      expectRefused(await importInto(EVERY, fileOf(EVERY, { ...sampleBody(EVERY), [text]: TEXT })));
+      expectRefused(await importInto(COUNTERS, fileOf(COUNTERS, { hits: 1 }, text)));
+      expectRefused(await importInto(EVERY, fileOf(EVERY, sampleBody(EVERY)), `?existing=${encodeURIComponent(text)}`));
+    }
   });
 });

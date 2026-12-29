@@ -11,6 +11,8 @@ export type LiveColumn = {
   filled: boolean;
   /** Whether that default is the current time, as AdminX sets it. */
   stamped: boolean;
+  /** The default as Postgres writes it, such as `'todo'::character varying`. */
+  default: string | null;
 };
 
 export type LiveIndex = {
@@ -60,7 +62,8 @@ SELECT c.relname AS name, c.relkind AS kind,
       'type', format_type(a.atttypid, a.atttypmod),
       'required', a.attnotnull,
       'filled', a.atthasdef OR a.attidentity <> '',
-      'stamped', COALESCE(pg_get_expr(d.adbin, d.adrelid) = 'now()', false)
+      'stamped', COALESCE(pg_get_expr(d.adbin, d.adrelid) = 'now()', false),
+      'default', CASE a.attgenerated WHEN '' THEN pg_get_expr(d.adbin, d.adrelid) END
     ) ORDER BY a.attnum)
     FROM pg_attribute a
     LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum

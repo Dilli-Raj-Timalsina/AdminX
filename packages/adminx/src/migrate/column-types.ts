@@ -43,11 +43,14 @@ export const describeType = (reported: string): string => {
   return live.size === undefined ? name : `${name}(${live.size})`;
 };
 
-/** Whether a column of a type holds every value that the definition allows, so that it can stay as it is. */
-export const holds = (live: LiveType, wanted: IDbColumnType): boolean => {
+/**
+ * Whether a column of a type holds every value that the definition allows, so that it can stay as it is. `maxLength` is
+ * the field's own limit for the length of text.
+ */
+export const holds = (live: LiveType, wanted: IDbColumnType, maxLength = Number.POSITIVE_INFINITY): boolean => {
   if (TEXT_TYPES.has(live.type) && TEXT_TYPES.has(wanted)) {
     const { size = Number.POSITIVE_INFINITY } = live;
-    return size >= (MAX_LENGTHS[wanted] ?? Number.POSITIVE_INFINITY);
+    return size >= Math.min(MAX_LENGTHS[wanted] ?? Number.POSITIVE_INFINITY, maxLength);
   }
   if (NUMBERS.includes(live.type) && NUMBERS.includes(wanted)) {
     return NUMBERS.indexOf(live.type) >= NUMBERS.indexOf(wanted);

@@ -24,6 +24,7 @@ const toCode = (entity: IEntity) =>
 const fieldFlags = (field: IEntity["fields"][number]) =>
   [
     field.dbConfig.nullable && "nullable",
+    field.dbConfig.default !== undefined && `${JSON.stringify(field.dbConfig.default)} by default`,
     field.dbConfig.unique && "unique",
     field.dbConfig.indexed && "indexed",
     field.dbConfig.references && `refers to ${field.dbConfig.references}`,
@@ -37,7 +38,7 @@ const fieldFlags = (field: IEntity["fields"][number]) =>
 
 const Detail = ({ label, value, mono }: { label: string; value: string; mono?: boolean }) => (
   <div>
-    <p className="text-slate-500">{label}</p>
+    <p className="text-slate-500 dark:text-slate-400">{label}</p>
     <p className={mono ? "font-mono" : undefined}>{value}</p>
   </div>
 );
@@ -59,14 +60,18 @@ function Relations({
   const references = referencesOf(entity, entities);
   const referrers = referrersOf(entity, entities);
   const link = (other: IEntity) => (
-    <button type="button" className="text-blue-700 hover:underline" onClick={() => onOpen(other.key)}>
+    <button
+      type="button"
+      className="text-blue-700 dark:text-blue-400 hover:underline"
+      onClick={() => onOpen(other.key)}
+    >
       {other.display.pluralName}
     </button>
   );
   return (
     <div className="space-y-2 text-sm">
       <h3 className="text-base font-semibold">Relations</h3>
-      {!references.length && !referrers.length && <p className="text-slate-500">None</p>}
+      {!references.length && !referrers.length && <p className="text-slate-500 dark:text-slate-400">None</p>}
       <ul className="space-y-1">
         {references.map(({ field, target }) => (
           <li key={field.key}>
@@ -81,7 +86,9 @@ function Relations({
         ))}
       </ul>
       {referrers.length > 0 && (
-        <p className="text-slate-500">Deleting one: {describeDeletion(entity, entities).join(" ")}</p>
+        <p className="text-slate-500 dark:text-slate-400">
+          Deleting one: {describeDeletion(entity, entities).join(" ")}
+        </p>
       )}
     </div>
   );
@@ -100,7 +107,7 @@ export default function ManageEntitiesPage() {
       <div className="flex justify-between items-start gap-4 mb-6">
         <div>
           <h1 className="text-3xl font-bold">Entity Definitions</h1>
-          <p className="text-slate-600 mt-1 max-w-2xl">
+          <p className="text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
             The entities this API and admin panel are generated from. They are defined in the TypeScript and JSON files
             that your adminx.config.ts lists; editing them here is not supported yet.
           </p>
@@ -157,7 +164,9 @@ export default function ManageEntitiesPage() {
                           <TableCell className="font-mono">{field.dbConfig.columnName}</TableCell>
                           <TableCell className="font-mono">{field.dbConfig.type}</TableCell>
                           <TableCell>{field.inputOptions.type}</TableCell>
-                          <TableCell className="text-slate-600">{fieldFlags(field) || "—"}</TableCell>
+                          <TableCell className="text-slate-600 dark:text-slate-400">
+                            {fieldFlags(field) || "—"}
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -168,7 +177,7 @@ export default function ManageEntitiesPage() {
 
                 <details>
                   <summary className="cursor-pointer font-semibold">Definition code</summary>
-                  <pre className="mt-2 bg-slate-100 rounded-md p-4 text-sm overflow-auto whitespace-pre-wrap">
+                  <pre className="mt-2 bg-slate-100 dark:bg-slate-900 rounded-md p-4 text-sm overflow-auto whitespace-pre-wrap">
                     {toCode(entity)}
                   </pre>
                 </details>

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Installs a packed adminxjs tarball into a new, empty project and checks it the way a user would: `adminxjs init`,
-// `adminx check`, an entity added through `adminx mcp`, the `generate` commands, `adminx migrate`, then `adminx start` and
+// `adminx check`, an entity added through `adminx mcp`, the `generate` commands, `adminx migrate` and `pull`, then `adminx start` and
 // a request to every part it serves.
 //
 //   node scripts/smoke-test.mjs dist/adminxjs-<version>.tgz
@@ -110,6 +110,12 @@ try {
   check(run("npx", ["adminx", "migrate", "--dry-run"]).includes(addNote), "migrate --dry-run prints what a changed definition needs");
   check(run("npx", ["adminx", "migrate", "--yes"]).includes("Made 1 change"), "migrate changes the table");
   check(run("npx", ["adminx", "migrate"]).includes("match the definitions"), "migrate has nothing left to do");
+  const definition = JSON.parse(readFileSync(customers, "utf8"));
+  rmSync(customers);
+  run("npx", ["adminx", "pull", "customers"]);
+  const pulled = JSON.parse(readFileSync(customers, "utf8"));
+  check(pulled.$schema === $schema && pulled.fields.some(({ key }) => key === "note"), "pull writes the definition of a table");
+  writeFileSync(customers, JSON.stringify(definition));
 
   server = spawn(process.execPath, [cli, "start", "--port", String(port)], {
     cwd: dir,
@@ -143,6 +149,10 @@ try {
   check(filtered.responseObject.total === 1, "list filters with operators work");
   const totals = await (await fetch(`${base}/api/products/aggregate?groupBy=category&sum=price`)).json();
   check(totals.responseObject.groups[0]?.sum?.price === 10, "GET /api/products/aggregate totals it");
+
+  const exported = await (await fetch(`${base}/api/products/export?category=lighting`)).text();
+  const imported = await fetch(`${base}/api/products/import?existing=update`, { method: "POST", headers: { "content-type": "text/csv" }, body: exported });
+  check((await imported.json()).responseObject.updated === 1, "an exported CSV file can be imported again");
 
   const admin = await fetch(`${base}/admin/products/list`);
   check(admin.ok && (await admin.text()).includes('<base href="/admin/"'), "the admin panel serves deep links");

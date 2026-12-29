@@ -27,7 +27,7 @@ export const EXAMPLE_DEFINITION = {
     },
     {
       key: "status",
-      dbConfig: { type: "varchar", indexed: true },
+      dbConfig: { type: "varchar", indexed: true, default: "todo" },
       inputOptions: {
         selectOptions: [
           { label: "To do", value: "todo" },
@@ -84,7 +84,15 @@ const fieldShape = () => ({
       columnName: name().optional().describe("The column's name. Default: the key in snake_case."),
       nullable: flag()
         .optional()
-        .describe("Whether the column can be empty. Other columns must be given on create. Default: false."),
+        .describe(
+          "Whether the column can be empty. Other columns must be given on create, unless they have a default. Default: false.",
+        ),
+      default: z
+        .unknown()
+        .optional()
+        .describe(
+          'The value that a new record has when nobody gives one, such as "todo", 0, false or ["new"]. The field is then optional on create. It\'s one value for every record: for the current time, use autoTimestamp.',
+        ),
       unique: flag().optional().describe("Whether no two rows can have the same value. Default: false."),
       indexed: flag()
         .optional()

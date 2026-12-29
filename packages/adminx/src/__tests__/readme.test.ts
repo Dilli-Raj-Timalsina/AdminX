@@ -58,9 +58,11 @@ describe("the README", () => {
     const cli = ["--import", import.meta.resolve("tsx"), join(PACKAGE, "src/cli/index.ts"), "--help"];
     const env = { ...process.env, TSX_TSCONFIG_PATH: join(PACKAGE, "tsconfig.json"), NO_COLOR: "1" };
     const { stdout: help } = spawnSync(process.execPath, cli, { env, encoding: "utf8" });
-    const commands = [...help.matchAll(/^ {2}([a-z]+(?: [a-z]+)?) {2,}\S/gm)].map(([, name]) => `adminx ${name}`);
+    const commands = [...help.matchAll(/^ {2}([a-z]+(?: (?:[a-z]+|\[\S+\]))?) {2,}\S/gm)].map(
+      ([, name]) => `adminx ${name}`,
+    );
     const options = [...help.matchAll(/^ {2,6}(?:-\w, )?(--[a-z-]+)/gm)].map(([, name]) => name);
-    expect(commands).toContain("adminx generate sql");
+    expect(commands).toEqual(expect.arrayContaining(["adminx generate sql", "adminx pull [table...]"]));
     expect(options).toContain("--port");
     expect(missing([...commands, ...options])).toEqual([]);
   });

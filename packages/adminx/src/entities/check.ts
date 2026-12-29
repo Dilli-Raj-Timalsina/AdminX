@@ -1,10 +1,11 @@
 import { DATE_TIME_TYPES, INTEGER_RANGES, MAX_LENGTHS, NUMBER_TYPES, TEXT_TYPES } from "./columns";
+import { defaultProblem } from "./defaults";
 import { withoutId } from "./references";
 import { COLUMN_INPUT_TYPES, resolveField, timestampFields, toSnakeCase } from "./resolve";
 import { compilePattern } from "./rules";
 import { type Path, type Shape, checkShape, closest, identifierProblem, listOr, startsWith } from "./shape";
 import type { FieldDefinition, IDbColumnType, IEntity } from "./types";
-import { withArticle } from "./utils";
+import { isRequiredOnCreate, withArticle } from "./utils";
 
 /** Something in a definition that AdminX refuses to start with. */
 export type EntityProblem = {
@@ -215,6 +216,8 @@ const checkField = (field: FieldDefinition, report: Report) => {
   }
 
   checkReference(field, report);
+  const badDefault = defaultProblem(resolveField(field));
+  if (badDefault) report(["dbConfig", "default"], badDefault);
 
   const isReference = references !== undefined;
   const { type: input, readOnly, hidden } = resolveField(field).inputOptions;
@@ -447,3 +450,19 @@ export const findEntityProblems = (
     return found.map(({ problem }) => problem);
   });
 };
+
+/**
+ * Things in valid definitions that still work over the API, but keep the admin panel's create form from succeeding —
+ * such as a required field that is hidden or read-only with no default and not filled in by Postgres.
+ */
+export const findEntityWarnings = (entities: readonly IEntity[]): string[] =>
+  entities.flatMap((entity) =>
+    entity.fields
+      .filter(
+        (field) => (field.inputOptions.hidden || field.inputOptions.readOnly) && isRequiredOnCreate(entity, field),
+      )
+      .map(
+        (field) =>
+          `${entity.key}, field "${field.key}": the create form leaves it out, and the API requires it. Make it nullable, add a default, or let people edit it.`,
+      ),
+  );

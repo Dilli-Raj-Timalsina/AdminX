@@ -76,7 +76,7 @@ const NARROW = { width: 920, height: 575 };
 /** For forms, so that the tags fit. */
 const TALL = { width: 1040, height: 650 };
 
-const pictures: Array<{ name: string; size: Size; prepare: (page: Page) => Promise<unknown> }> = [
+const pictures: Array<{ name: string; size: Size; dark?: boolean; prepare: (page: Page) => Promise<unknown> }> = [
   { name: "dashboard", size: WIDE, prepare: (page) => page.goto(`${address}/admin/`) },
   {
     name: "list",
@@ -89,6 +89,7 @@ const pictures: Array<{ name: string; size: Size; prepare: (page: Page) => Promi
       await settled(page);
     },
   },
+  { name: "dark", size: { width: 1280, height: 640 }, dark: true, prepare: openProducts },
   {
     name: "record",
     size: TALL,
@@ -138,6 +139,21 @@ const pictures: Array<{ name: string; size: Size; prepare: (page: Page) => Promi
       // With a key, because a click waits for the dialog to stop moving, and may scroll it.
       await page.getByRole("dialog").getByRole("combobox", { name: "Customer" }).press("Enter");
       await page.getByRole("option").first().waitFor();
+    },
+  },
+  {
+    name: "import",
+    size: TALL,
+    prepare: async (page) => {
+      await openProducts(page);
+      await hideSidebar(page);
+      await page.getByRole("button", { name: "Import CSV" }).click();
+      const rows = ["name,price,category,in_stock", "Wall lamp,cheap,lighting,yes", "Corner sofa,-5,sofas,no"];
+      await page
+        .getByLabel("CSV file")
+        .setInputFiles({ name: "new-products.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n")) });
+      await page.getByRole("button", { name: "Import", exact: true }).click();
+      await page.getByRole("alert").getByText("Price must be at least 0").waitFor();
     },
   },
   {
@@ -197,8 +213,9 @@ const pictures: Array<{ name: string; size: Size; prepare: (page: Page) => Promi
 mkdirSync(images, { recursive: true });
 await withShop(async () => {
   const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP localhost:8080 localhost:${port}`] });
-  const shoot = async (size: Size, prepare: (page: Page) => Promise<unknown>) => {
+  const shoot = async (size: Size, prepare: (page: Page) => Promise<unknown>, dark = false) => {
     const page = await open(browser, size);
+    if (dark) await page.emulateMedia({ colorScheme: "dark" });
     await prepare(page);
     await page.waitForLoadState("networkidle");
     const png = await page.screenshot({ animations: "disabled", caret: "hide" });
@@ -216,7 +233,9 @@ await withShop(async () => {
     ]);
     await draw(browser, "hero", { width: 1600, height: 1000 }, hero({ panel, definition, call, result }));
     await Promise.all(
-      pictures.map(async ({ name, size, prepare }) => draw(browser, name, size, screen(await shoot(size, prepare)))),
+      pictures.map(async ({ name, size, dark, prepare }) =>
+        draw(browser, name, size, screen(await shoot(size, prepare, dark))),
+      ),
     );
   } finally {
     await browser.close();
