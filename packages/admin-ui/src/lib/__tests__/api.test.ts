@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createEntity, editEntity } from "@/lib/api";
+import { createEntity, editEntity, importEntities } from "@/lib/api";
 import { loadConfig } from "@/lib/config";
 
 const respond = (status: number, body?: unknown, statusText = "") =>
@@ -86,5 +86,29 @@ describe("API errors", () => {
     expect(await createEntity("books", {})).toEqual({ error: "Failed to fetch", status: 0 });
     fetchMock.mockRejectedValueOnce("boom");
     expect(await createEntity("books", {})).toEqual({ error: "Could not reach the API", status: 0 });
+  });
+});
+
+describe("importEntities", () => {
+  it("sends the file as it is, and gives back each problem with its place", async () => {
+    const file = new File(["name\n"], "books.csv");
+    fetchMock.mockResolvedValueOnce(respond(200, { success: true, responseObject: { created: 1, updated: 0 } }));
+    expect(await importEntities("books", file, { update: false })).toMatchObject({ status: 200, problems: [] });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/books/import",
+      expect.objectContaining({ method: "POST", body: file, headers: { "content-type": "text/csv" } }),
+    );
+
+    const errors = [
+      { in: "body", path: [3, "name"], message: "Required" },
+      { in: "body", path: [], message: "The file is empty" },
+    ];
+    fetchMock.mockResolvedValueOnce(respond(400, { message: "Nothing was imported.", responseObject: { errors } }));
+    expect(await importEntities("books", file, { update: true })).toEqual({
+      error: "Nothing was imported.",
+      status: 400,
+      problems: [{ row: 3, column: "name", message: "Required" }, { message: "The file is empty" }],
+    });
+    expect(fetchMock.mock.lastCall?.[0]).toBe("/api/books/import?existing=update");
   });
 });

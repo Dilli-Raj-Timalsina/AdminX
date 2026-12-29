@@ -115,6 +115,21 @@ jobs:
             e2e/test-results/
           retention-days: 14
 
+  docker:
+    name: Build the Docker image and run it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Builds the image, without publishing it, and waits until Postgres and the server are healthy.
+      - run: docker compose --profile app up -d --build --wait
+      - run: curl --fail --silent --show-error http://localhost:8080/health-check
+      - run: curl --fail --silent --show-error http://localhost:8080/admin/ > /dev/null
+      - if: failure()
+        run: docker compose --profile app logs
+
   workflows:
     name: Audit the GitHub Actions workflows
     runs-on: ubuntu-latest

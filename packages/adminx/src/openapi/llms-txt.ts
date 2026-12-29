@@ -36,9 +36,9 @@ export const generateLlmsTxt = (
     "",
     `> A REST API over a Postgres database, generated from entity definitions: ${described.map(({ pluralName }) => pluralName).join(", ")}. Each entity can be listed, aggregated, read, created, updated and deleted${mcp ? ", over REST or as MCP tools," : ""} with the same validation.`,
     "",
-    "Paths are relative to this server, and requests and responses are JSON.",
+    "Paths are relative to this server. Requests and responses are JSON, except for the CSV of exports and imports.",
     "",
-    "- Every response is `{ success, message, responseObject, statusCode }`. A 400 or 409 lists the inputs at fault in `responseObject.errors`, each with the request part, the field and a message.",
+    "- Every JSON response is `{ success, message, responseObject, statusCode }`. A 400 or 409 lists the inputs at fault in `responseObject.errors`, each with the request part, the field and a message.",
     `- List: \`GET ${apiPath}/<table>?page=1&pageSize=25&sort=-created_at,name&search=text\` returns \`{ rows, total, page, pageSize }\`. \`pageSize\` is ${LIST_PAGE_SIZE.max} at most, and a leading \`-\` sorts descending.`,
     "- Filter a list or an aggregate by column: `?column=value` matches exactly, and `?column[operator]=value` compares with `ne`, `gt`, `gte`, `lt`, `lte`, `in` (values separated by commas), `contains` (text, ignoring case), `has` (multi-select options) or `null` (`true` or `false`). The tables below list each field's operators.",
     `- Aggregate: \`GET ${apiPath}/<table>/aggregate?groupBy=column,date_column:month&sum=column&avg=column&min=column&max=column&sort=-count\` returns \`{ groups: [{ group, count, sum, avg, min, max }], hasMore }\`. Date columns group by year, quarter, month, week or day; for \`timestamptz\` columns, \`timeZone=Asia/Kathmandu\` sets the time zone of those periods.`,
@@ -48,11 +48,12 @@ export const generateLlmsTxt = (
         ]
       : []),
     `- Create with \`POST ${apiPath}/<table>\` and a JSON body, change with \`PATCH ${apiPath}/<table>/{id}\` and only the fields to change, and delete with \`DELETE ${apiPath}/<table>/{id}\`.`,
+    `- Many rows at once: \`GET ${apiPath}/<table>/export\` takes the list's filters, \`search\` and \`sort\`, and returns every matching row as CSV. \`POST ${apiPath}/<table>/import\` with \`Content-Type: text/csv\` creates a record for each row of a CSV file whose first row names the columns, all of them or none. With \`?existing=update\`, a row changes the record that has its id already.`,
   ];
   if (docsPath !== null || mcp) lines.push("", "## Docs", "");
   if (docsPath !== null) {
     lines.push(
-      `- [OpenAPI document](${docsPath}/openapi.json): every endpoint, parameter and schema. Each operation's operationId is <table>_<action>, such as \`users_list\`${mcp ? ", the name of the matching MCP tool" : ""}.`,
+      `- [OpenAPI document](${docsPath}/openapi.json): every endpoint, parameter and schema. Each operation's operationId is <table>_<action>, such as \`users_list\`${mcp ? ", the name of the matching MCP tool. Exports and imports have none" : ""}.`,
       `- [Swagger UI](${docsPath}/): the same document, to try requests in a browser`,
     );
   }
@@ -67,7 +68,9 @@ export const generateLlmsTxt = (
     lines.push("", `### ${pluralName}`, "");
     if (description) lines.push(description, "");
     const rest = `${apiPath}/${table}`;
-    lines.push(`- REST: ${[rest, `${rest}/aggregate`, `${rest}/{id}`].map(code).join(", ")}`);
+    lines.push(
+      `- REST: ${[rest, `${rest}/aggregate`, `${rest}/export`, `${rest}/import`, `${rest}/{id}`].map(code).join(", ")}`,
+    );
     if (mcp) lines.push(`- MCP tools: ${tools.map(code).join(", ")}`);
     const entity = entities.find(({ dbConfig }) => dbConfig.tableName === table);
     const onDelete = entity ? describeDeletion(entity, entities) : [];
@@ -79,6 +82,7 @@ export const generateLlmsTxt = (
         field.primaryKey && "primary key",
         field.unique && !field.primaryKey && "unique",
         field.nullable && "can be null",
+        field.default !== undefined && `${code(JSON.stringify(field.default))} by default`,
         field.references &&
           `the id of a record in ${field.references.table}, read with include=${field.references.include}`,
         field.options && `${field.multiple ? "a list of" : "one of"} ${field.options.join(", ")}`,

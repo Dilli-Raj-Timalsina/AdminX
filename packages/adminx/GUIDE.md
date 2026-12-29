@@ -92,6 +92,7 @@ src/
     init.ts              adminx init
     dev.ts               adminx dev: runs start in a child process, and restarts it on changes
     migrate.ts           adminx migrate: shows the changes, asks, and applies them or writes their SQL
+    pull.ts              adminx pull: writes the definitions, and a config if there's none
     mcp.ts               adminx mcp: serves the builder on standard input and output
     load.ts              loads .env and adminx.config.ts, and makes the paths in `entities` absolute
     output.ts            colors, CliError and runCommand
@@ -103,15 +104,25 @@ src/
     crud-model.ts        groups an entity's schemas, and validates the :id param
     table-definition.ts  the SQL of tables, foreign keys and indexes, and generateSql
     sync-tables.ts       creates missing tables and indexes at startup, and logs what else differs
+    csv.ts               parseCsv and csvLine, and what keeps text from running as a formula in a spreadsheet
+    export-csv.ts        toCsv: rows as a CSV file, piece by piece
+    import-csv.ts        readRecords: the records in a CSV file, or everything there is to correct
     sql.ts               quoteIdent, quoteExisting and escapeLike
+    literal.ts           literal: a value as SQL text, for DDL, which takes no parameters
     service-response.ts  the response envelope and the field error types
   migrate/               what it takes to make the tables match the definitions
     live-tables.ts       readLiveTables: the tables as they are in the database
     compare.ts           compareTables: the changes, their SQL, and what the rows have to allow
+    defaults.ts          reads the defaults that Postgres reports, and compares them with the definition's
     column-types.ts      how the values of one column type become another
     requests.ts          readRequests: the options --rename, --fill and --drop
     migration.ts         planMigration checks the rows, and applyMigration makes the changes
     statement.ts         a statement and its values, and toSql, which writes them as one text
+  pull/                  definitions from the tables of a database, for adminx pull
+    read-tables.ts       readFoundTables: every table of the schema, with its enums, defaults and comments
+    column-type.ts       fieldTypeOf: the field that suits a column's type
+    definitions.ts       toDefinitions: tables to definitions, and what's left out or skipped
+    pull-tables.ts       pullTables: which tables to read, and checks of what comes out
   entities/              published as adminxjs/entities, which the admin panel imports too
     index.ts             what adminxjs/entities exports
     types.ts             IEntity, EntityDefinition and the other definition types
@@ -120,12 +131,14 @@ src/
     schema.ts            the definition format as a Zod schema, and as the JSON Schema in entity.schema.json
     shape.ts             checkShape: missing, unknown and misplaced properties, and what to write instead
     check.ts             findEntityProblems and EntityDefinitionError: every check run at startup
+    defaults.ts          defaultProblem: why a new record can't have a field's default
     rules.ts             the rules in saveOptions, such as min and pattern: brokenRules and describeRules
     references.ts        what entities refer to, what records are called, and what deleting one does
     columns.ts           what each column type holds, and isSearchable, isSortable and filterOperators
     utils.ts             primary key and column helpers
   http/
     crud-routes.ts       the Express router for one entity
+    csv.ts               sendCsv, and readCsvBody for an import's file
     query.ts             parseQuery: reads the query string, brackets included
     http-handler.ts      validateRequest, handleServiceResponse and asyncHandler
     error-handler.ts     the JSON 404 and the JSON error handler
@@ -173,7 +186,7 @@ The `database` option is a connection string, node-postgres pool options, or a `
 - **A `Queryable`:** AdminX only ever calls `query({ text, values, types })` on it, and `close()` leaves it open. The app owns it. The tests pass a fake one. Only a node-postgres pool can give AdminX a connection for a transaction, so `transaction` is undefined for anything else.
 - **Nothing:** `DATABASE_URL`, or node-postgres's own `PGHOST`, `PGDATABASE` and other `PG*` variables. When none of them is set, `adminx()` throws `AdminX needs a Postgres database…`.
 
-Every query passes `types: queryTypes`, which returns a `DATE` as its `YYYY-MM-DD` text and a `TIMESTAMP` as ISO 8601 text without an offset, rather than a `Date` in the server's time zone. It's set on each query, so the app's own queries and node-postgres's global parsers are left alone.
+Every query passes `types: queryTypes`, which returns a `DATE` as its `YYYY-MM-DD` text and a `TIMESTAMP` as ISO 8601 text without an offset, rather than a `Date` in the server's time zone, and a `BIGINT` or `NUMERIC` as a number, unless it has more digits than a number keeps. It's set on each query, so the app's own queries and node-postgres's global parsers are left alone.
 
 ### Mount paths
 
@@ -243,14 +256,16 @@ Every part can be moved with its `path` option, and every part but the API can b
 
 ### Entity routes
 
-Each entity's router, from [`crud-routes.ts`](src/http/crud-routes.ts), has six routes:
+Each entity's router, from [`crud-routes.ts`](src/http/crud-routes.ts), has eight routes:
 
 | Route | Validates | Calls |
 | --- | --- | --- |
 | `GET /api/<table>` | the query string, with `ListQuerySchema` | `crudService.findPage` |
 | `GET /api/<table>/aggregate` | the query string, with `AggregateQuerySchema`. It's registered before `/:id`, which would otherwise take `aggregate` for an id | `crudService.aggregate` |
+| `GET /api/<table>/export` | the query string, with `ExportQuerySchema`. It comes before `/:id` too | `crudService.exportRows`, and `sendCsv` streams what it returns |
 | `GET /api/<table>/:id` | `:id`, with `IdParamsSchema`, and `include`, with `GetQuerySchema` | `crudService.findById` |
 | `POST /api/<table>` | the body, with `CreateEntitySchema` | `crudService.create` |
+| `POST /api/<table>/import` | the query string, with `ImportQuerySchema`. `readCsvBody` reads the file, and `readRecords` checks each row with `CreateEntitySchema` | `crudService.importRows` |
 | `PATCH /api/<table>/:id` | `:id`, and the body with `UpdateEntitySchema` | `crudService.update` |
 | `DELETE /api/<table>/:id` | `:id` | `crudService.delete` |
 
@@ -307,6 +322,8 @@ They take all the entities, because a definition names the other one only by its
 | `GetQuerySchema` | the query string of `GET /api/<table>/:id`: `include`, and nothing for an entity that refers to no other. It ignores unknown parameters, as the endpoint always did |
 | `ListQuerySchema` | the list endpoint's query string |
 | `ListQueryDocsSchema` | the same query string in the API docs, with a parameter for each column and operator. It never parses requests |
+| `ExportQuerySchema`, `ExportQueryDocsSchema` | the export's query string, and the same in the API docs: the list's without pages and `include` |
+| `ImportQuerySchema` | the import's query string: `existing` |
 | `AggregateQuerySchema` | the aggregate endpoint's query string |
 | `AggregateQueryDocsSchema` | the same query string in the API docs. It never parses requests either |
 | `IdParamsSchema` | the `:id` param, checked against the primary key's type (a uuid, or a whole number) |
@@ -349,7 +366,7 @@ Two input types narrow it: a `select` on a text column takes one of its `selectO
 
 ### Create, update and list
 
-- **Create** takes every column except those the database sets (`autoTimestamp`). A generated primary key (uuid, integer or smallint) is optional, and every other column is required unless it's `nullable`. Keys that aren't columns are dropped.
+- **Create** takes every column except those the database sets (`autoTimestamp`). A generated primary key (uuid, integer or smallint) is optional, and every other column is required unless it's `nullable` or has a `default`, which `CrudService` fills in for REST, MCP and imports alike. The schema only says so, with the `default` keyword. Keys that aren't columns are dropped.
 - **Update** takes any of the create fields except the primary key, and at least one of them. The MCP tool parses it strictly, so an unknown key is an error rather than dropped.
 - **List** takes these query parameters. Any other parameter is a 400, so a typo can't silently match every row.
   - **Column filters:** a bare value matches exactly, and operators in brackets, such as `price[gte]=10`, compare in other ways ([the operators](../../docs/api.md#filters)). `parseQuery` turns the brackets into an object, and `filterSchema` reads a bare value as the column's default operator (`eq`, or `has` for a multi-select), so the handler always gets `{ price: { gte: 10 } }`. Values arrive as text and are parsed by column type: `true` or `false`, a whole number, a number, a UUID, or a date. `in` and `has` take at most 100 values, separated by commas or in repeated parameters. `filterOperators` in [`entities/columns.ts`](src/entities/columns.ts) decides which operators a column takes, and any other operator is a 400 that lists them. A column named like a list parameter can't be filtered.
@@ -383,9 +400,11 @@ The admin panel imports `isSortable` and `searchesOf` from `adminxjs/entities`, 
 | `findAll(entity, query)` | `SELECT * … WHERE … ORDER BY …`, with `LIMIT` and `OFFSET` when `query.limit` is set | the rows |
 | `count(entity, query)` | `SELECT COUNT(*) … WHERE …` | the number of matching rows |
 | `findPage(entity, query)` | `findAll` and `count`, in parallel | `{ rows, total, page, pageSize }` |
+| `exportRows(entity, query)` | `SELECT … WHERE … ORDER BY … LIMIT`, once for every 2,000 rows | an async iterable of batches of rows |
 | `aggregate(entity, query)` | `SELECT <groups>, COUNT(*), SUM(…) … WHERE … GROUP BY … ORDER BY … LIMIT`, or one row without groups | `{ groups, hasMore }` |
 | `findById(entity, id, { include })` | `SELECT * … WHERE "<primary key>" = $1` | the row, or 404 |
 | `create(entity, data)` | `INSERT … RETURNING *`, or `INSERT … DEFAULT VALUES` when no column is given | 201 and the row |
+| `importRows(entity, records, { update })` | one `INSERT … SELECT … FROM jsonb_populate_recordset(…, $1)`. When `update` is set, an `UPDATE` in the same statement comes first, and the `INSERT` is for the others | `{ created, updated }` |
 | `update(entity, id, data)` | `UPDATE … SET … RETURNING *`, which also sets every `autoTimestamp: "update"` column to `now()` | the row, or 404 |
 | `delete(entity, id)` | `DELETE … RETURNING *` | `null`, or 404 |
 
@@ -395,6 +414,10 @@ The admin panel imports `isSortable` and `searchesOf` from `adminxjs/entities`, 
 - **Related records** are read after the rows, with `SELECT * … WHERE "id" = ANY($1)`: one query for each table that `include` leads to, however many rows there are. `withRecords` puts them into the rows, and `null` where there's none. They're one level deep: a record comes as it is on its own.
 - **Aggregates** group by quoted columns, or by `to_char(date_trunc('<period>', "<column>"), 'YYYY-MM-DD')` for a date period (with `"<column>" AT TIME ZONE $n` for a `timestamptz` column when the query has a `timeZone`; Postgres's error for a name only Node knows is a 400), and select `COUNT(*)` and the requested `SUM`, `AVG`, `MIN` and `MAX`. Periods and functions come from fixed tables in the service, and the result columns get generated aliases (`g0`, `a0`), so the only names from a request in the SQL are column names through `quoteIdent`, after the schema has checked them. Groups are ordered by the sort keys, then the grouped columns, and the query asks for one group more than the limit to set `hasMore`. node-postgres returns COUNT, and SUM and AVG of integers, as text, so they're turned into numbers.
 - **Paging:** the REST list asks for `LIMIT pageSize OFFSET (page - 1) * pageSize`. The MCP list tool asks for one row more than its limit, to learn whether another page exists.
+
+- **Exports** don't use `OFFSET`, which gets slower with every page. Each batch asks for the rows after the last one of the batch before, by the sort columns and the primary key (`afterCondition`). The first batch is read before the response starts, so its errors still get a status of their own. Times are selected as text too, because a JavaScript `Date` has only milliseconds.
+- **Imports** are one statement, so Postgres saves all of the file or nothing, on any `Queryable`. Before it, ids that are whole numbers move the column's sequence forward, so that Postgres doesn't generate one of them later.
+- **Columns** that the definition doesn't have are dropped from every row (`ownColumns`), so the table can have some that nobody should see.
 
 ### Keeping SQL safe
 
@@ -509,6 +532,7 @@ In development, the panel's Vite dev server serves it at http://localhost:3000/a
 | Command | Does |
 | --- | --- |
 | `adminx init` | Writes `adminx.config.ts` and `entities/products.ts`, or `.mjs` files with `--js`, and adds `DATABASE_URL` to `.env` unless it's set. It keeps existing files unless you pass `--force` ([`init.ts`](src/cli/init.ts)). |
+| `adminx pull` | Writes a definition for each table that the project has none for, and a config if there's none ([Pulling definitions](#pulling-definitions)) |
 | `adminx dev` | Runs `adminx start` in a child process, and starts it again 150 ms after a source file, a JSON file or a `.env` file in the working directory changes. When the CLI runs from source, it also watches AdminX's own `src/`. It ignores `node_modules`, `dist` and other build folders. A new process gets a fresh module cache and database pool each time ([`dev.ts`](src/cli/dev.ts)). |
 | `adminx start` | Calls `startServer()`, prints the addresses, and closes the server on SIGINT or SIGTERM |
 | `adminx migrate` | Changes the tables to match the definitions once the person agrees, or writes the SQL with `--dry-run` or `--out` ([Migrations](#migrations)) |
@@ -545,6 +569,16 @@ When you change this code:
 - People can run the printed SQL in another database, or later. So the SQL itself has to fail where a check would refuse: see `failOn` in [`column-types.ts`](src/migrate/column-types.ts).
 - Never delete a column, a table or a value that the person didn't ask to delete.
 - A foreign key that the definition doesn't mention stays too, since people add their own. A note says how to remove it. Only one that would be in the way is dropped: when the definition refers to something else, or gives the column a type that the ids can't have.
+
+### Pulling definitions
+
+[`src/pull/`](src/pull/) turns tables into definitions, for `adminx pull` ([`cli/pull.ts`](src/cli/pull.ts)). [Use a database you already have](../../docs/existing-database.md) documents it for users.
+
+- **Reading:** `readFoundTables` builds on `readLiveTables`, and adds what a migration doesn't need: enums, domains, defaults, comments, and whether the user may read the table. It reads only Postgres's catalog. The one query on the tables themselves is for the lowest and highest id of those with a `bigint` id.
+- **Converting:** `toDefinitions` queries nothing, so its tests need no database. It drafts every table first, and then the references, because a table can refer to one that comes later or is skipped.
+- **Checking:** `pullTables` runs `findEntityProblems` on the result, together with the project's own definitions. A definition that AdminX would refuse is dropped, with the reason, and the others are made again without references to it. It also runs `compareTables`, so that `pull` can say what `adminx migrate` would change in the table, which should be nothing.
+
+When you change it, never leave something out without a note, and don't write to the database.
 
 ### The builder
 
@@ -620,15 +654,20 @@ const { baseUrl, close } = await listen(app);
 | [`sql-safety.test.ts`](src/__tests__/sql-safety.test.ts) | That request data never reaches SQL text: every REST endpoint and MCP tool, with hostile values, column names, operators, sort keys and groups, fixed and generated with [fast-check](https://fast-check.dev) | Checks the text of every query the fake database gets: only the SQL `crud-service.ts` writes, the entity's quoted names, and a `$n` for each value. Refused requests must run no query |
 | [`timestamps.test.ts`](src/__tests__/timestamps.test.ts) | `dbConfig.timestamps` and `autoTimestamp`, from definition to SQL | Checks the DDL, schemas and queries |
 | [`crud-service.test.ts`](src/core/__tests__/crud-service.test.ts) | The SQL and parameters for each operation, and error mapping | Calls a `CrudService` and asserts the exact query |
+| [`csv.test.ts`](src/core/__tests__/csv.test.ts) | Reading and writing CSV, and formulas | Unit tests, and random cells with fast-check |
+| [`import-csv.test.ts`](src/core/__tests__/import-csv.test.ts) | What each cell becomes, and every message about a file | Calls `readRecords` |
+| [`csv.test.ts`](src/http/__tests__/csv.test.ts) | The export's and import's requests: headers, limits, encodings, and downloads that break off | Calls an app with `fetch` |
+| [`definitions.test.ts`](src/pull/__tests__/definitions.test.ts) | What `adminx pull` makes of each type, key, index and name, and its notes | Converts tables from [`found.ts`](src/pull/__tests__/found.ts) |
 | [`crud-schema.test.ts`](src/core/__tests__/crud-schema.test.ts) | The schemas for every column type and field option, filters, `where` and `describeField` | Parses sample input |
 | [`aggregate-schema.test.ts`](src/core/__tests__/aggregate-schema.test.ts) | The aggregate query string and MCP input, and their messages | Parses sample input |
 | [`table-definition.test.ts`](src/core/__tests__/table-definition.test.ts) | Table and index DDL | Compares the SQL text |
 | [`sync-tables.test.ts`](src/core/__tests__/sync-tables.test.ts) | What AdminX creates at startup, and what it only logs | Passes a fake database, with tables from [`live.ts`](src/migrate/__tests__/live.ts) |
+| [`defaults.test.ts`](src/__tests__/defaults.test.ts) | Default values from the definition to the table, creates, imports, the API docs and the MCP tools | Calls the API with a fake database |
 | [`compare.test.ts`](src/migrate/__tests__/compare.test.ts) | Every change `adminx migrate` can make, its SQL, its checks and its messages | Compares definitions with tables from `live.ts` |
 | [`column-types.test.ts`](src/migrate/__tests__/column-types.test.ts) | Which column types hold each other's values, and which can become each other | Unit tests, over every column type |
 | [`migration.test.ts`](src/migrate/__tests__/migration.test.ts) | Checks, the lock, the transaction, and `toSql` | Passes a fake database |
 | [`requests.test.ts`](src/migrate/__tests__/requests.test.ts) | `--rename`, `--fill` and `--drop`, and their messages | Unit tests |
-| [`database.test.ts`](src/core/__tests__/database.test.ts) | The `DATE` and `TIMESTAMP` parsers, pools passed in, transactions, descriptions, and the message when no database is set | Calls `createDatabase` with a fake pool |
+| [`database.test.ts`](src/core/__tests__/database.test.ts) | The parsers for `DATE`, `TIMESTAMP`, `BIGINT` and `NUMERIC`, pools passed in, transactions, descriptions, and the message when no database is set | Calls `createDatabase` with a fake pool |
 | [`sql.test.ts`](src/core/__tests__/sql.test.ts) | `quoteIdent` and `escapeLike` | Unit tests |
 | [`define.test.ts`](src/entities/__tests__/define.test.ts) | `defineEntity`'s defaults, and the names it makes | Unit tests |
 | [`check.test.ts`](src/entities/__tests__/check.test.ts) | Every problem `findEntityProblems` finds, its message and its place | Checks definitions with mistakes, and random ones made by [`arbitrary-definition.ts`](src/entities/__tests__/arbitrary-definition.ts) with fast-check: it must never throw, and what it accepts must work |
@@ -660,7 +699,10 @@ The integration tests in [`src/__tests__/integration/`](src/__tests__/integratio
 | [`api.integration.test.ts`](src/__tests__/integration/api.integration.test.ts) | Tables and indexes, every column type, errors, filters and unknown keys |
 | [`json-entities.integration.test.ts`](src/__tests__/integration/json-entities.integration.test.ts) | An entity from a JSON file, its rules, and rows that a new rule would refuse |
 | [`related-records.integration.test.ts`](src/__tests__/integration/related-records.integration.test.ts) | `include`, and sorting and searching by the names of related records, over the API: every kind of id, tables that refer to themselves, pages, groups, and what's refused or deleted along |
+| [`defaults.integration.test.ts`](src/__tests__/integration/defaults.integration.test.ts) | Default values of every type: the same from the API, an import and the table itself, and in migrations and `adminx pull` |
 | [`references.integration.test.ts`](src/__tests__/integration/references.integration.test.ts) | Foreign keys: tables that refer to each other in any order, rows that keep one from being made, references that change, and tables that can't be referred to |
+| [`csv.integration.test.ts`](src/__tests__/integration/csv.integration.test.ts) | Exports and imports over the API: every column type there and back, batches, sorts, updates, sequences, and files that are refused |
+| [`pull.integration.test.ts`](src/__tests__/integration/pull.integration.test.ts) | `adminx pull` on tables that other tools made, and the API that its definitions give |
 | [`migrate.integration.test.ts`](src/__tests__/integration/migrate.integration.test.ts) | Each kind of change `adminx migrate` makes to a table with rows, what it refuses, and tables that AdminX didn't make |
 | [`migrate-command.integration.test.ts`](src/__tests__/integration/migrate-command.integration.test.ts) | The command itself, as a deployment runs it |
 | [`migrate-any.integration.test.ts`](src/__tests__/integration/migrate-any.integration.test.ts) | Random pairs of definitions, rows and options, made with fast-check: a migration that can be made works, keeps every row, and leaves a table that matches and that the API can use. Set `MIGRATE_RUNS` to try more than 200. |
@@ -804,6 +846,9 @@ Hooks and custom endpoints for entities are planned ([#14](https://github.com/Di
 | Grouped columns (3) and columns per function (10) | `MAX_GROUP_KEYS` and `MAX_FUNCTION_COLUMNS` in `core/aggregate-schema.ts` |
 | MCP list rows (50 by default, 200 at most) | `DEFAULT_LIMIT` and `MAX_LIMIT` in `mcp/server.ts` |
 | Request bodies (100 kB) | The `api.bodyLimit` option, for REST and MCP |
+| Imported files (10 MB) | The `api.importLimit` option |
+| Rows in a batch of an export (2,000) | `EXPORT_BATCH` in `core/crud-service.ts` |
+| Problems that an import lists (100) | `MAX_PROBLEMS` in `core/import-csv.ts`, and in `packages/admin-ui/src/components/import-dialog.tsx` |
 | Which columns can be searched and sorted | `isSearchable` and `isSortable` in [`entities/columns.ts`](src/entities/columns.ts), shared with the admin panel |
 | How deep `include` goes (one level) | `withRecords` in `core/crud-service.ts`, and `generateReadSchema` in `core/crud-schema.ts` for the docs |
 

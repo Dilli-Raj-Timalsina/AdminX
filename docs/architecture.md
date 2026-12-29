@@ -40,7 +40,7 @@ flowchart LR
 
 ## The CLI
 
-[`packages/adminx/src/cli/`](../packages/adminx/src/cli/) is the `adminx` command. It loads `.env` with Node's `process.loadEnvFile`, then `adminx.config.ts` with [jiti](https://github.com/unjs/jiti), so TypeScript config and entity files need no build step. `start` runs [`startServer`](../packages/adminx/src/server.ts), which wraps the middleware in an Express app with Helmet, a rate limit and optional CORS. `dev` runs `start` in a child process and restarts it when a file changes. `migrate` makes the same comparison as the startup, asks the database whether the rows allow each change, and applies all of them in one transaction once the person agrees ([Migrations](migrations.md)). The `generate` commands call the same generators as the middleware, without a database. `mcp` serves the [builder](builder.md) from [`src/builder/`](../packages/adminx/src/builder/): an MCP server on standard input and output that previews definitions with those generators, and writes them as JSON files once the person approves.
+[`packages/adminx/src/cli/`](../packages/adminx/src/cli/) is the `adminx` command. It loads `.env` with Node's `process.loadEnvFile`, then `adminx.config.ts` with [jiti](https://github.com/unjs/jiti), so TypeScript config and entity files need no build step. `start` runs [`startServer`](../packages/adminx/src/server.ts), which wraps the middleware in an Express app with Helmet, a rate limit and optional CORS. `dev` runs `start` in a child process and restarts it when a file changes. `migrate` makes the same comparison as the startup, asks the database whether the rows allow each change, and applies all of them in one transaction once the person agrees ([Migrations](migrations.md)). `pull` goes the other way: it reads tables that the project has no definition for, and writes one for each ([Use a database you already have](existing-database.md)). The `generate` commands call the same generators as the middleware, without a database. `mcp` serves the [builder](builder.md) from [`src/builder/`](../packages/adminx/src/builder/): an MCP server on standard input and output that previews definitions with those generators, and writes them as JSON files once the person approves.
 
 ## Request lifecycle
 
@@ -88,7 +88,7 @@ The admin panel ([`packages/admin-ui/`](../packages/admin-ui/)) is a single-page
 The pages call the REST API with `fetch`:
 
 - `/` shows each entity with its record count.
-- `<table>/list` renders a data table that loads one page at a time, sorted and searched by the API, with editing and deleting. Where a record refers to another, it shows the other one's name.
+- `<table>/list` renders a data table that loads one page at a time, sorted and searched by the API, with editing and deleting, and CSV export and import. Where a record refers to another, it shows the other one's name.
 - `<table>/create`, and the edit dialog on the list page, render a form from the entity's fields, with an input for each `inputOptions.type`. A field that refers to another entity gets a list of its records, which the API pages and searches. An edit sends only the fields that changed. When the API names inputs in `responseObject.errors`, the form shows each message on its input.
 - `entities` shows the definitions, `designer` drafts a new one as code, and `connect` shows how to connect MCP clients.
 
@@ -120,6 +120,8 @@ The [library guide](../packages/adminx/GUIDE.md) and the [admin panel guide](../
 | `http/` | Express routes, request validation, request logging, errors, the health check and the admin panel's files |
 | `openapi/` | The OpenAPI document, Swagger UI, llms.txt and the Markdown reference |
 | `mcp/` | The MCP server: tools, schema adapter and the endpoint |
+| `core/csv.ts`, `core/export-csv.ts`, `core/import-csv.ts` | Reading and writing CSV, and what each cell becomes |
+| `pull/` | Definitions from the tables of a database, for `adminx pull` |
 | `builder/` | The MCP server behind `adminx mcp`, which adds and changes entities |
 
 ## Known limitations

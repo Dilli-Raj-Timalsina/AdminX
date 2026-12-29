@@ -28,7 +28,9 @@ describe("GET /llms.txt", () => {
     expect(text).toContain("- [OpenAPI document](/api-docs/openapi.json)");
     expect(text).toContain("- [Swagger UI](/api-docs/)");
     expect(text).toContain("- [MCP endpoint](/mcp)");
-    expect(text).toContain("- REST: `/api/users`, `/api/users/aggregate`, `/api/users/{id}`");
+    expect(text).toContain(
+      "- REST: `/api/users`, `/api/users/aggregate`, `/api/users/export`, `/api/users/import`, `/api/users/{id}`",
+    );
     expect(text).toContain(
       "- MCP tools: `users_list`, `users_aggregate`, `users_get`, `users_create`, `users_update`, `users_delete`",
     );
@@ -93,7 +95,7 @@ describe("llms.txt in an app", () => {
       const text = await (await fetch(`${listening.baseUrl}/backoffice/llms.txt`)).text();
       expect(text.startsWith("# Shop API\n")).toBe(true);
       expect(text).toContain(
-        "- REST: `/backoffice/rest/users`, `/backoffice/rest/users/aggregate`, `/backoffice/rest/users/{id}`",
+        "- REST: `/backoffice/rest/users`, `/backoffice/rest/users/aggregate`, `/backoffice/rest/users/export`, `/backoffice/rest/users/import`, `/backoffice/rest/users/{id}`",
       );
       expect(text).toContain("- [OpenAPI document](/backoffice/docs/openapi.json)");
       expect(text).not.toContain("MCP");

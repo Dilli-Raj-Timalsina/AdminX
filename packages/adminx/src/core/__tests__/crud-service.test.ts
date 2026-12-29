@@ -220,7 +220,7 @@ describe("CrudService", () => {
   it("searches every text column with one parameter, its wildcards escaped", async () => {
     await crudService.findAll(ProductEntity, { filters: { stock: 3 }, search: "50%_off\\" });
     expect(query).toHaveBeenCalledWith(
-      `SELECT * FROM "products" WHERE "stock" = $1 AND ("name" ILIKE $2 ESCAPE '\\' OR "sku" ILIKE $2 ESCAPE '\\' OR "warehouse" ILIKE $2 ESCAPE '\\' OR "status" ILIKE $2 ESCAPE '\\') ORDER BY "id"`,
+      `SELECT * FROM "products" WHERE "stock" = $1 AND ("name" ILIKE $2 ESCAPE '\\' OR "sku" ILIKE $2 ESCAPE '\\' OR "warehouse" ILIKE $2 ESCAPE '\\' OR "status"::TEXT ILIKE $2 ESCAPE '\\') ORDER BY "id"`,
       [3, "%50\\%\\_off\\\\%"],
     );
   });
@@ -235,7 +235,7 @@ describe("CrudService", () => {
     query.mockResolvedValue({ rows: [{ total: "42" }] });
     const response = await crudService.count(ProductEntity, { filters: { is_active: true }, search: "desk" });
     expect(query).toHaveBeenCalledWith(
-      `SELECT COUNT(*) AS total FROM "products" WHERE "is_active" = $1 AND ("name" ILIKE $2 ESCAPE '\\' OR "sku" ILIKE $2 ESCAPE '\\' OR "warehouse" ILIKE $2 ESCAPE '\\' OR "status" ILIKE $2 ESCAPE '\\')`,
+      `SELECT COUNT(*) AS total FROM "products" WHERE "is_active" = $1 AND ("name" ILIKE $2 ESCAPE '\\' OR "sku" ILIKE $2 ESCAPE '\\' OR "warehouse" ILIKE $2 ESCAPE '\\' OR "status"::TEXT ILIKE $2 ESCAPE '\\')`,
       [true, "%desk%"],
     );
     expect(response.responseObject).toBe(42);
@@ -286,6 +286,15 @@ describe("CrudService", () => {
     const response = await crudService.create(ProductEntity, { name: "Desk" });
     expect(response.statusCode).toBe(201);
     expect(response.responseObject).toEqual({ id: "row-1" });
+  });
+
+  it("returns only the entity's own columns, whatever else is in the table", async () => {
+    query.mockResolvedValue({ rows: [{ id: "row-1", name: "Lamp", password_hash: "x" }] });
+    const row = { id: "row-1", name: "Lamp" };
+    expect((await crudService.findAll(ProductEntity)).responseObject).toEqual([row]);
+    expect((await crudService.findById(ProductEntity, "row-1")).responseObject).toEqual(row);
+    expect((await crudService.create(ProductEntity, { name: "Lamp" })).responseObject).toEqual(row);
+    expect((await crudService.update(ProductEntity, "row-1", { name: "Lamp" })).responseObject).toEqual(row);
   });
 
   it("returns 404 when no row matched", async () => {
@@ -463,7 +472,7 @@ describe("CrudService with records that refer to others", () => {
         ["%ada%"],
       ],
       [
-        `SELECT COUNT(*) AS total FROM "people" WHERE ("first_name" ILIKE $1 ESCAPE '\\' OR "last_name" ILIKE $1 ESCAPE '\\' OR "badge" ILIKE $1 ESCAPE '\\' OR concat_ws(' ', "first_name", "last_name") ILIKE $1 ESCAPE '\\' OR "manager_id" IN (SELECT "r"."id" FROM "people" AS "r" WHERE concat_ws(' ', "r"."first_name", "r"."last_name") ILIKE $1 ESCAPE '\\') OR "badge" IN (SELECT "r"."id" FROM "codes" AS "r" WHERE "r"."meaning" ILIKE $1 ESCAPE '\\'))`,
+        `SELECT COUNT(*) AS total FROM "people" WHERE ("first_name" ILIKE $1 ESCAPE '\\' OR "last_name" ILIKE $1 ESCAPE '\\' OR "badge"::TEXT ILIKE $1 ESCAPE '\\' OR concat_ws(' ', "first_name", "last_name") ILIKE $1 ESCAPE '\\' OR "manager_id" IN (SELECT "r"."id" FROM "people" AS "r" WHERE concat_ws(' ', "r"."first_name", "r"."last_name") ILIKE $1 ESCAPE '\\') OR "badge" IN (SELECT "r"."id" FROM "codes" AS "r" WHERE "r"."meaning" ILIKE $1 ESCAPE '\\'))`,
         ["%ada love%"],
       ],
     ]);

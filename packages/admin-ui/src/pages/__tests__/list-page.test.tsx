@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { defineEntity } from "adminxjs/entities";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +8,8 @@ import { memoryLocation } from "wouter/memory-location";
 import { type AdminConfig, ConfigContext } from "@/lib/config";
 import ListPage from "@/pages/list-page";
 
-const api = vi.hoisted(() => ({ getAllEntities: vi.fn(), deleteEntity: vi.fn() }));
-vi.mock("@/lib/api", () => api);
+const api = vi.hoisted(() => ({ getAllEntities: vi.fn(), deleteEntity: vi.fn(), importEntities: vi.fn() }));
+vi.mock("@/lib/api", async (importActual) => ({ ...(await importActual<object>()), ...api }));
 
 const gadgets = defineEntity({
   key: "gadgets",
@@ -58,6 +58,7 @@ const renderList = (table = "gadgets") =>
 
 beforeEach(() => {
   api.getAllEntities.mockReset();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("the list page", () => {
@@ -117,6 +118,148 @@ describe("the list page", () => {
     expect(await screen.findByRole("cell", { name: "Sprocket" })).toBeInTheDocument();
     expect(screen.getByRole("searchbox")).toHaveValue("");
     await waitFor(() => expect(api.getAllEntities).toHaveBeenLastCalledWith("gadgets", { page: 1, pageSize: 25 }));
+  });
+
+  it("exports what it shows: every page, with the filters, the search and the order", async () => {
+    api.getAllEntities.mockResolvedValue(page([{ id: "1", name: "Sprocket" }]));
+    window.history.replaceState(null, "", "/?name[contains]=ro,ck");
+    const user = userEvent.setup();
+    renderList();
+    await screen.findByRole("cell", { name: "Sprocket" });
+    const link = screen.getByRole("link", { name: "Export CSV" });
+    expect(link).toHaveAttribute("download", "gadgets.csv");
+    const asked = () => {
+      const url = new URL(link.getAttribute("href") ?? "", "http://localhost");
+      return [url.pathname, Object.fromEntries(url.searchParams)];
+    };
+    expect(asked()).toEqual(["/api/gadgets/export", { "name[contains]": "ro,ck" }]);
+
+    await user.type(screen.getByRole("searchbox"), "cog & co");
+    await user.click(within(screen.getByRole("columnheader", { name: /Name/ })).getByRole("button"));
+    await waitFor(() =>
+      expect(asked()[1]).toEqual({ "name[contains]": "ro,ck", search: "cog & co", sort: expect.any(String) }),
+    );
+  });
+
+  describe("in the URL", () => {
+    const lastParams = () => api.getAllEntities.mock.lastCall?.[1];
+    const row = { id: "1", name: "Sprocket" };
+
+    it("opens with the page, page size, sort and search of a link", async () => {
+      api.getAllEntities.mockResolvedValue(page([row], 60));
+      window.history.replaceState(null, "", "/?page=2&pageSize=10&sort=-name&search=spro&name[contains]=o");
+      renderList();
+      await screen.findByRole("cell", { name: "Sprocket" });
+      expect(api.getAllEntities).toHaveBeenCalledTimes(1);
+      const filters = { "name[contains]": ["o"] };
+      expect(lastParams()).toEqual({ page: 2, pageSize: 10, sort: "-name", search: "spro", filters });
+      expect(screen.getByRole("searchbox")).toHaveValue("spro");
+      expect(screen.getByRole("columnheader", { name: /Name/ })).toHaveAttribute("aria-sort", "descending");
+      expect(screen.getByText("Page 2 of 6")).toBeInTheDocument();
+    });
+
+    it("keeps what changes in the history entry it has, and tells a record's page where it was", async () => {
+      api.getAllEntities.mockResolvedValue(page([row], 60));
+      window.history.replaceState(null, "", "/?name[contains]=o");
+      const user = userEvent.setup();
+      renderList();
+      await screen.findByRole("cell", { name: "Sprocket" });
+      const entries = window.history.length;
+      const shown = () => Object.fromEntries(new URLSearchParams(window.location.search));
+
+      await user.click(screen.getByRole("button", { name: "Next" }));
+      expect(shown()).toEqual({ "name[contains]": "o", page: "2" });
+      // A new sort or search starts on the first page again, and keeps the filters.
+      await user.click(within(screen.getByRole("columnheader", { name: /Name/ })).getByRole("button"));
+      expect(shown()).toEqual({ "name[contains]": "o", sort: "name" });
+      await user.type(screen.getByRole("searchbox"), "50% %41");
+      await waitFor(() => expect(shown()).toEqual({ "name[contains]": "o", sort: "name", search: "50% %41" }));
+      expect(lastParams()).toMatchObject({ page: 1, sort: "name", search: "50% %41" });
+      await user.click(screen.getByRole("button", { name: /Name contains o/ }));
+      expect(shown()).toEqual({ sort: "name", search: "50% %41" });
+      expect(window.history.length).toBe(entries);
+    });
+
+    it("follows the Back button, and a link to the whole list", async () => {
+      api.getAllEntities.mockResolvedValue(page([row], 60));
+      window.history.replaceState(null, "", "/?search=spro&page=2");
+      renderList();
+      await screen.findByRole("cell", { name: "Sprocket" });
+      act(() => window.history.pushState(null, "", "/"));
+      expect(screen.getByRole("searchbox")).toHaveValue("");
+      await waitFor(() => expect(lastParams()).toEqual({ page: 1, pageSize: 25 }));
+      act(() => window.history.back());
+      await waitFor(() => expect(screen.getByRole("searchbox")).toHaveValue("spro"));
+      expect(lastParams()).toEqual({ page: 2, pageSize: 25, search: "spro" });
+    });
+
+    it("shows a list for a query string that's broken, and the last page for one past it", async () => {
+      api.getAllEntities.mockImplementation(async (_table, params) => page(params.page > 2 ? [] : [row], 30));
+      window.history.replaceState(null, "", "/?page=9&pageSize=7&sort=nope&name[gte]=%&x[=&search=%E0%A4%A");
+      renderList();
+      await screen.findByRole("cell", { name: "Sprocket" });
+      expect(lastParams()).toMatchObject({ page: 2, pageSize: 25 });
+      expect(lastParams()).not.toHaveProperty("sort");
+      expect(lastParams()).not.toHaveProperty("filters");
+      expect(new URLSearchParams(window.location.search).get("page")).toBe("2");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("importing", () => {
+    const file = () => new File(["name\nCog\n"], "gadgets.csv", { type: "text/csv" });
+    const open = async (table = "gadgets") => {
+      const user = userEvent.setup();
+      renderList(table);
+      await user.click(await screen.findByRole("button", { name: "Import CSV" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      return { user, dialog };
+    };
+
+    it("sends the chosen file, says how many records there are now, and loads them", async () => {
+      api.getAllEntities.mockResolvedValue(page([]));
+      api.importEntities.mockResolvedValue({
+        data: { responseObject: { created: 2, updated: 1 } },
+        status: 200,
+        problems: [],
+      });
+      const { user, dialog } = await open("parts");
+      expect(dialog.getByText(/^Its first row names the columns/)).toHaveTextContent(
+        "Needed: code, size. Optional: maker_id, counter_id.",
+      );
+      expect(dialog.getByRole("button", { name: "Import" })).toBeDisabled();
+
+      const chosen = file();
+      await user.upload(dialog.getByLabelText("CSV file"), chosen);
+      await user.click(dialog.getByRole("checkbox"));
+      const before = api.getAllEntities.mock.calls.length;
+      await user.click(dialog.getByRole("button", { name: "Import" }));
+      expect(api.importEntities).toHaveBeenLastCalledWith("parts", chosen, { update: true });
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(api.getAllEntities.mock.calls.length).toBe(before + 1);
+    });
+
+    it("stays open with every problem and its place when the file is refused, until there's another file", async () => {
+      api.getAllEntities.mockResolvedValue(page([]));
+      const problems = [{ row: 3, column: "name", message: "Required" }, { message: 'The file has no column "size"' }];
+      api.importEntities.mockResolvedValue({ error: "Nothing was imported. …", status: 400, problems });
+      const { user, dialog } = await open();
+      await user.upload(dialog.getByLabelText("CSV file"), file());
+      await user.click(dialog.getByRole("button", { name: "Import" }));
+      const alert = await dialog.findByRole("alert");
+      expect(
+        within(alert)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(["Row 3: name Required", 'The file has no column "size"']);
+      await user.upload(dialog.getByLabelText("CSV file"), file());
+      expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+
+      // A failure that isn't about the file's rows, such as its size.
+      api.importEntities.mockResolvedValue({ error: "The file is larger than 10 MB", status: 413, problems: [] });
+      await user.click(dialog.getByRole("button", { name: "Import" }));
+      expect(await dialog.findByRole("alert")).toHaveTextContent("The file is larger than 10 MB");
+    });
   });
 
   it("shows an error state instead of the empty state when the first load fails, and retries", async () => {

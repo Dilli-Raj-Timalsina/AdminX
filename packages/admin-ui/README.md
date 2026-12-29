@@ -58,7 +58,7 @@ Run these scripts from `packages/admin-ui/`, or from the root with `pnpm --filte
 | Path | File | Shows |
 | --- | --- | --- |
 | `/` | `src/pages/dashboard-page.tsx` | The dashboard: a card for each entity with its record count, and links to the API docs, the Connect page and the entity viewer |
-| `/<table>/list` | `src/pages/list-page.tsx` | An entity's records, with search, sorting, pages, column choice, editing and deleting |
+| `/<table>/list` | `src/pages/list-page.tsx` | An entity's records, with search, filters, sorting, pages, column choice, editing and deleting, and CSV export and import |
 | `/<table>/create` | `src/pages/create-page.tsx` | The form for a new record |
 | `/<table>/<id>` | `src/pages/record-page.tsx` | One record, whole, with a URL to share |
 | `/entities` | `src/pages/entities-page.tsx` | The entity viewer: every entity's definition |
@@ -68,7 +68,7 @@ Run these scripts from `packages/admin-ui/`, or from the root with `pnpm --filte
 
 Paths are relative to the admin path: with the defaults, the list of users is at `/admin/users/list`. `<table>` is the entity's table name (`dbConfig.tableName`), the same name as in the API's `/api/<table>`. A name that isn't one of the entities shows "Unknown entity".
 
-[`src/app.tsx`](src/app.tsx) declares the routes with [wouter](https://github.com/molefrog/wouter). It loads each page with `React.lazy`, so each page is a chunk of its own that the browser fetches when the page is first opened, and shows placeholder bars meanwhile. [`Layout`](src/components/layout.tsx) puts the sidebar around every page. The sidebar, [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx), links to the dashboard, to each entity's list and create pages, and to the developer pages. It leaves out Connect an AI client and API docs when the server turns them off, and shows the AdminX version at the bottom.
+[`src/app.tsx`](src/app.tsx) declares the routes with [wouter](https://github.com/molefrog/wouter). It loads each page with `React.lazy`, so each page is a chunk of its own that the browser fetches when the page is first opened, and shows placeholder bars meanwhile. [`Layout`](src/components/layout.tsx) puts the sidebar around every page, and a bar above it with the button that hides the sidebar and the [theme](#styling-and-components) menu. The sidebar, [`src/components/app-sidebar.tsx`](src/components/app-sidebar.tsx), links to the dashboard, to each entity's list and create pages, and to the developer pages. It leaves out Connect an AI client and API docs when the server turns them off, and shows the AdminX version at the bottom.
 
 ## Source layout
 
@@ -92,24 +92,30 @@ src/
     app-sidebar.tsx                the sidebar, built from config.json
     edit-dialog.tsx                the edit form, in a dialog
     delete-confirmation-dialog.tsx asks before deleting
+    theme-menu.tsx                 the menu for light and dark, in the top bar
+    import-dialog.tsx              imports a CSV file, and shows what to correct in it
     admin/form/form-builder.tsx    the create or edit form for any entity
     admin/form/field-input.tsx     the input for each field type
     admin/form/record-select.tsx   the record picker, for fields that refer to another entity
     admin/datas/data-table.tsx     the table: pages, sorting, the search box and the column menu
     admin/datas/columns.tsx        an entity's columns, and what's in their cells
     admin/datas/record-link.tsx    a related record's name, which links to its page
-    admin/datas/filters.tsx        the column filters above the table, and how the URL keeps them
+    admin/datas/filters.tsx        the column filters above the table
     admin/datas/table-features.ts  the parts of TanStack Table the tables use, and their types
     ui/                            shadcn/ui components
   lib/
     config.ts                      loads config.json, and useConfig() and useEntity() to read it
     api.ts                         the API client: fetch calls that resolve to an ActionResult
     entity-form.ts                 a form's starting values and its Zod schema, from an entity's fields
+    list-state.ts                  a list's page, sort, search and filters as the URL holds them
     format-value.ts                how a stored value is shown, such as a date in the reader's locale
     records.ts                     a record's id and name, and how to look for one in a list
     entity-draft.ts                the designer's draft, its checks, and the code it copies
+    theme.ts                       light, dark or the system's setting, and useTheme() to read it
     utils.ts                       cn(), which merges class names, and the paths of record pages
-  hooks/use-mobile.tsx             whether the window is narrower than 768 pixels, for the sidebar
+  hooks/
+    use-list-state.ts              reads a list's state from the URL, and changes it there
+    use-mobile.tsx                 whether the window is narrower than 768 pixels, for the sidebar
 ```
 
 The configuration files alongside are:
@@ -152,11 +158,12 @@ sequenceDiagram
 | `getAllEntities(table, { page, pageSize, sort?, search?, include?, filters? })` | `GET /api/<table>`, with those query parameters |
 | `getEntity(id, table, include?)` | `GET /api/<table>/<id>`, with the related records that `include` names |
 | `countEntities(table)` | `GET /api/<table>?page=1&pageSize=1`. It resolves to the response's `total`, or `undefined` when the request fails. |
+| `importEntities(table, file, { update })` | `POST /api/<table>/import`, with the file as the body. The result also has `problems`: each with its row, its column and a message. |
 | `createEntity(table, data)` | `POST /api/<table>` |
 | `editEntity(id, table, changes)` | `PATCH /api/<table>/<id>` |
 | `deleteEntity(id, table)` | `DELETE /api/<table>/<id>` |
 
-`/api` stands for `config.paths.api`, which includes the path AdminX is mounted at.
+`/api` stands for `config.paths.api`, which includes the path AdminX is mounted at. `exportUrl(apiPath, table, { sort, search, filters })` is the address of an export, for a link.
 
 ## Routing under a base path
 
@@ -186,18 +193,20 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
 
 ## The list page
 
-[`list-page.tsx`](src/pages/list-page.tsx) renders `EntityList`, under a header with the entity's plural name, its `display.description` and a button for a new record. It's keyed by the table name, so switching entities starts fresh on the first page.
+[`list-page.tsx`](src/pages/list-page.tsx) renders `EntityList`, under a header with the entity's plural name, its `display.description`, and buttons to import a CSV file, to export one, and for a new record. It's keyed by the table name, so switching entities starts fresh on the first page.
 
-- **State:** the page and page size (25 rows by default), the sort, the search box's text and the search that's running, the column filters, the record waiting for delete confirmation, and a reload counter.
+- **State:** the page and page size (25 rows by default), the sort, the search and the column filters are in the page's URL, named and written as the API takes them, such as `?page=3&sort=-created_at&search=ada`. So a reload, a shared link and the browser's Back button show the same rows. [`useListState`](src/hooks/use-list-state.ts) reads them from there and changes them there. A change replaces the history entry, so Back leaves the list instead of undoing it. [`readListState`](src/lib/list-state.ts) leaves out what the list can't show, such as a column that can't be sorted, so a link that's broken or cut short still shows a list. The rest, such as the text in the search box, is React state.
 - **Requests:** the state becomes the list endpoint's parameters: `page`, `pageSize`, `sort` (such as `-created_at,name`), `search` and the [filters](../../docs/api.md#filters), such as `price[lte]=20`. `include` asks for the [related records](../../docs/api.md#related-records) of every column that refers to another entity. When the parameters change, the page calls `getAllEntities`.
   - A response to an older request is ignored, so fast clicking or typing never shows the wrong rows.
   - The first load shows the header and placeholder rows. While a later page loads, the current rows stay on screen, dimmed.
 - **Search** runs once typing has paused for 300 ms, and goes back to the first page, as a new sort does.
-- **Filters:** [`FilterBar`](src/components/admin/datas/filters.tsx) has a control for each column that `filterOperators` from `adminxjs/entities` says can be filtered: checkboxes for options, a range for numbers and dates, yes or no for booleans, text to look for, and empty or not for nullable columns. A box applies on Enter or when it loses focus, and a change goes back to the first page. Active filters show as chips that remove them. The page's URL keeps the filters, named as the API takes them, so a filtered list survives a reload and can be shared.
+- **Filters:** [`FilterBar`](src/components/admin/datas/filters.tsx) has a control for each column that `filterOperators` from `adminxjs/entities` says can be filtered: checkboxes for options, a range for numbers and dates, yes or no for booleans, text to look for, and empty or not for nullable columns. A box applies on Enter or when it loses focus, and a change goes back to the first page. Active filters show as chips that remove them.
 - **Empty states:** an entity with no records says so, with a button for the first one. Filters that match nothing say so, with a button that clears them, and a search that matches nothing names the search, with a button that clears it. Each is keyed to the request that ran, not the text being typed.
 - **Past the last page:** if a page comes back empty while earlier pages have rows, as after deleting the last record on the last page, the table shows the last page instead.
 - **Deleting** asks first, in a dialog with the [record's name](../../docs/entities.md#a-records-name). When other entities refer to this one, the dialog also says what happens to their records (`describeDeletion` from `adminxjs/entities`). Its Delete button sends one request and reads "Deleting…" until the API answers; the buttons are disabled meanwhile, and Escape doesn't close the dialog. It closes once the record is deleted. If the API refuses, an error toast shows and the dialog stays open, so you can try again or cancel.
-- **Reloading:** after an edit or a delete, the reload counter changes, and the page loads again.
+- **Export CSV** is a link to the [export](../../docs/api.md#exporting-csv) with the page's filters, search and sort, so the browser downloads the file itself and the page never holds it.
+- **Import CSV** opens [`ImportDialog`](src/components/import-dialog.tsx), which sends a file to the [import](../../docs/api.md#importing-csv). It names the columns that the file needs. When the API refuses the file, the dialog stays open and lists each problem with its row and column.
+- **Reloading:** after an edit, a delete or an import, the reload counter changes, and the page loads again.
 
 [`DataTable`](src/components/admin/datas/data-table.tsx) is a [TanStack Table](https://tanstack.com/table) 9 in manual mode. [`table-features.ts`](src/components/admin/datas/table-features.ts) registers the features it uses: pages, sorting and hiding columns. Register another there before you use its options or methods. It shows the rows it's given, and reports page, page size and sort changes to the list page. It offers:
 
@@ -222,7 +231,7 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
 
 ## The record page
 
-[`record-page.tsx`](src/pages/record-page.tsx) shows one record at `/<table>/<id>`, so it can be bookmarked, reloaded and sent to someone. The list's View links lead to it, and so do the names of related records, here and in lists.
+[`record-page.tsx`](src/pages/record-page.tsx) shows one record at `/<table>/<id>`, so it can be bookmarked, reloaded and sent to someone. The list's View links lead to it, and so do the names of related records, here and in lists. A View link also says how the list was, in the history entry's state, so that the page's link back returns to the same rows.
 
 - **Values** are shown as the list shows them, but whole: text keeps its line breaks, JSON is indented, and an empty value is a dash. The heading is the [record's name](../../docs/entities.md#a-records-name), or the entity's when its records have none.
 - **Edit** opens the same dialog as the list, and loads the record again once it's saved. **Delete** asks first and says what happens to the records that refer to this one, as the list does, and then returns to the list.
@@ -233,7 +242,7 @@ Below the cards are links to the API docs (in a new tab), to Connect an AI clien
 
 The create page and the edit dialog both render [`FormBuilder`](src/components/admin/form/form-builder.tsx), which builds the form from the entity's fields with [react-hook-form](https://react-hook-form.com) and Zod:
 
-1. [`initialFormValues`](src/lib/entity-form.ts) gives each input its starting value: empty for a new record, or the record's own values when editing.
+1. [`initialFormValues`](src/lib/entity-form.ts) gives each input its starting value: the field's `default` or an empty one for a new record, or the record's own values when editing.
 2. [`FieldInput`](src/components/admin/form/field-input.tsx) renders the input for each field's `inputOptions.type`.
 3. On submit, the schema from `buildFormSchema(entity)` checks every value and converts it to what the API takes. The Zod resolver hands the converted values to the form.
 4. An edit sends only the fields that changed. If nothing changed, the dialog says so and closes without a request.
@@ -295,7 +304,7 @@ The API checks everything again. The form's checks are there for faster and clea
 ## The entity viewer and designer
 
 - **The viewer** (`/entities`) shows each entity in a tab: its key, table, API path and description, its fields with their column, types and flags, and its relations: what its fields refer to, what refers to it, and what deleting a record does. The names of the other entities open their tabs. It shows the definition as code, with the `IEntity` import, and copies it. The code is the resolved entity from `config.json`, so it includes what the server filled in, such as column names, labels, the id field and the timestamp fields. Functions such as `saveOptions.validate` aren't in it.
-- **The designer** (`/designer`) drafts a new definition in the browser: basic details, then fields with their database and input options. Its Refers To menu makes a field hold the id of a record of another entity, or of the draft itself. That sets the column type to the id's, and adds a menu for what happens when the other record is deleted. The designer checks the draft, previews it, and copies it as code that calls `defineEntity` from `adminxjs`. The Input Type menu offers only the inputs that suit the field's DB type (`COLUMN_INPUT_TYPES`), and changing the DB type switches the input to one that does. Before it copies, [`checkDraft`](src/lib/entity-draft.ts) runs `findEntityProblems`, the [checks](../../docs/entities.md#checks) AdminX runs when it starts, on the draft, and puts each problem on the input it's about. Problems show in red under their inputs and as counts on the tabs, and update as you type. The code's constant is named from the singular name's words, such as `BlogPostEntity` for "Blog post", so the singular name must start with a letter. It doesn't save anything. Save the code in a file, and add the entity to the `entities` array of `adminx.config.ts`; in this repository, that's [`playground/adminx.config.ts`](../../playground/adminx.config.ts). Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)).
+- **The designer** (`/designer`) drafts a new definition in the browser: basic details, then fields with their database and input options. Its Refers To menu makes a field hold the id of a record of another entity, or of the draft itself. That sets the column type to the id's, and adds a menu for what happens when the other record is deleted. The designer checks the draft, previews it, and copies it as code that calls `defineEntity` from `adminxjs`. The Input Type menu offers only the inputs that suit the field's DB type (`COLUMN_INPUT_TYPES`), and changing the DB type switches the input to one that does. The Default input takes text, which [`cleanDraft`](src/lib/entity-draft.ts) turns into a value of the column's type: a number, `true` or `false`, or JSON for a `jsonb` column. Before it copies, [`checkDraft`](src/lib/entity-draft.ts) runs `findEntityProblems`, the [checks](../../docs/entities.md#checks) AdminX runs when it starts, on the draft, and puts each problem on the input it's about. Problems show in red under their inputs and as counts on the tabs, and update as you type. The code's constant is named from the singular name's words, such as `BlogPostEntity` for "Blog post", so the singular name must start with a letter. It doesn't save anything. Save the code in a file, and add the entity to the `entities` array of `adminx.config.ts`; in this repository, that's [`playground/adminx.config.ts`](../../playground/adminx.config.ts). Saving from the designer is planned ([#11](https://github.com/Dilli-Raj-Timalsina/AdminX/issues/11)).
 
 ## Connect an AI client
 
@@ -313,6 +322,8 @@ The API checks everything again. The form's checks are there for faster and clea
 - **Components:** `src/components/ui/` holds [shadcn/ui](https://ui.shadcn.com) components, built on Radix primitives and configured in `components.json`. shadcn/ui copies components into the repository rather than installing a package, so they're ordinary source files you can edit. The admin components build on them.
 - **Routing:** [wouter](https://github.com/molefrog/wouter), a small router whose `<Router base>` gives the panel its base path.
 - **Icons and notifications:** icons come from lucide-react. Notifications are [sonner](https://sonner.emilkowal.ski) toasts (`toast.success`, `toast.error`), shown at the bottom right. The `<Toaster />` is in `src/app.tsx`.
+- **Light and dark:** [`src/lib/theme.ts`](src/lib/theme.ts) holds the choice of System, Light or Dark, which the [menu](src/components/theme-menu.tsx) in the top bar changes and `localStorage` keeps. It puts the class `dark` on the page's `<html>`, which switches the CSS variables and Tailwind's `dark:` classes. `useTheme()` says which one is on. Before the app has loaded, [`public/theme.js`](public/theme.js) does the same from the page's head, so a dark page never flashes white. It's a file of its own because the [Content Security Policy](#content-security-policy) allows no inline scripts.
+- **Colors:** use the theme's, such as `text-muted-foreground` and `bg-background`, which suit both. A fixed one needs another next to it for dark pages, such as `text-slate-600 dark:text-slate-400`. [`theme.test.ts`](src/lib/__tests__/theme.test.ts) finds the ones without, and `e2e/tests/theme.spec.ts` measures the contrast of the text on every page, which has to be at least 4.5:1.
 - **Class names:** `cn()` from `src/lib/utils.ts` merges Tailwind classes, letting later classes override earlier ones.
 
 ## Configuration
@@ -349,7 +360,7 @@ AdminX serves the built panel with a strict [Content Security Policy](../../docs
 
 ## How the build reaches adminxjs
 
-1. `pnpm build` here runs `vite build` into `dist/`: `index.html`, `favicon.ico`, and `assets/` with a hash in each file name. With `base: "./"`, every link in the build is relative.
+1. `pnpm build` here runs `vite build` into `dist/`: `index.html`, `favicon.ico` and `theme.js` from `public/`, and `assets/` with a hash in each file name. With `base: "./"`, every link in the build is relative.
 2. The `adminxjs` build, in `packages/adminx`, runs [`scripts/copy-assets.mjs`](../adminx/scripts/copy-assets.mjs) after tsup. It copies `dist/` into `packages/adminx/dist/admin/`, and stops with an error if the panel isn't built. `adminxjs` lists `@adminx/admin-ui` as a dev dependency, so `pnpm build` at the root builds the panel first.
 3. Packing `adminxjs` refuses to go ahead without `dist/admin/index.html`.
 4. At run time, the library's [`adminUiDir()`](../adminx/src/assets.ts) finds `dist/admin/` next to its code. When the library runs from source, as in `pnpm dev`, it uses `packages/admin-ui/dist/` instead.

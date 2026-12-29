@@ -50,7 +50,11 @@ test("every admin page works under the Content Security Policy", async ({ page, 
     await expect(page.getByRole("listbox")).toHaveCount(0);
   }
 
+  // The theme is set by a script of its own in the page's head.
+  await page.getByRole("button", { name: "Theme" }).click();
+  await page.getByRole("menuitemradio", { name: "Dark" }).click();
   await searchBooks(page, title);
+  await expect(page.locator("html")).toHaveClass("dark");
   await page.getByRole("button", { name: "Columns" }).click();
   await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("Escape");

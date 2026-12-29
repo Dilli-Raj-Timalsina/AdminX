@@ -31,14 +31,14 @@ export function EditDialog({ entity, initialData, onSaved }: EditDialogProps) {
       toast.error(res.error, {
         position: "bottom-right",
         duration: 5000,
-        className: "text-red-500",
+        className: "text-red-500 dark:text-red-400",
       });
       return res;
     }
     toast.success("Record updated successfully", {
       position: "bottom-right",
       duration: 3000,
-      className: "text-blue-500",
+      className: "text-blue-500 dark:text-blue-400",
     });
     setIsDialogOpen(false);
     onSaved?.();

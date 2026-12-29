@@ -45,19 +45,35 @@ export interface Database {
   readonly description: string;
 }
 
+/** The digits that every JavaScript number keeps. */
+const EXACT_DIGITS = 15;
+
+/** A number, or its text when a JavaScript number would change its value. */
+const toExactNumber = (value: string): number | string => {
+  const digits = value.replace(/[-.]/g, "").replace(/^0+/, "");
+  return digits.length > EXACT_DIGITS ? value : Number(value);
+};
+
 /**
- * A DATE is a calendar day and a TIMESTAMP what a clock on the wall shows: neither is an instant. node-postgres would
- * read them in the server's time zone and turn them into a Date, which serializes as another day or time unless that
- * zone is UTC. Return their text instead: YYYY-MM-DD, and ISO 8601 without an offset, such as 2025-01-31T09:30:00.
+ * How AdminX reads some types, where node-postgres does something else:
+ *
+ * - A DATE is a calendar day and a TIMESTAMP what a clock on the wall shows: neither is an instant. node-postgres would
+ *   read them in the server's time zone and turn them into a Date, which serializes as another day or time unless that
+ *   zone is UTC. These return their text instead: YYYY-MM-DD, and ISO 8601 without an offset, such as
+ *   2025-01-31T09:30:00.
+ * - BIGINT and NUMERIC, which tables that AdminX didn't make can have, are numbers, as their fields say. node-postgres
+ *   returns all of them as text.
  */
-const TEXT_PARSERS = new Map<number, (value: string) => string>([
+const PARSERS = new Map<number, (value: string) => unknown>([
   [types.builtins.DATE, (value) => value],
   [types.builtins.TIMESTAMP, (value) => value.replace(" ", "T")],
+  [types.builtins.INT8, toExactNumber],
+  [types.builtins.NUMERIC, toExactNumber],
 ]);
 
 /** Set on each query rather than globally, so the app's own queries and pools are left alone. */
 export const queryTypes = {
-  getTypeParser: (oid: number, format?: any) => TEXT_PARSERS.get(oid) ?? types.getTypeParser(oid, format),
+  getTypeParser: (oid: number, format?: any) => PARSERS.get(oid) ?? types.getTypeParser(oid, format),
 };
 
 const isQueryable = (option: DatabaseOption): option is Queryable =>

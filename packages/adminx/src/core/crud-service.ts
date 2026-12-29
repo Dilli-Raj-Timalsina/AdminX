@@ -1,5 +1,6 @@
 import {
   type FilterOperator,
+  type IDbColumnType,
   type IEntity,
   bareFilter,
   filterOperators,
@@ -11,6 +12,7 @@ import {
 import { StatusCodes } from "http-status-codes";
 
 import { AGGREGATE_LIMIT } from "@/core/aggregate-schema";
+import { type ImportedRecord, importFailure } from "@/core/import-csv";
 import { type FieldErrors, ServiceResponse } from "@/core/service-response";
 import { escapeLike, quoteIdent } from "@/core/sql";
 import { foreignKeyName } from "@/core/table-definition";
@@ -18,14 +20,15 @@ import {
   AGGREGATE_FUNCTIONS,
   type AggregateFunction,
   type DateInterval,
+  type EntityField,
   aggregateColumns,
   dateColumns,
   getPrimaryKeyField,
   instantColumns,
   isAutoTimestamp,
   isOperatorObject,
-  searchableColumns,
   sortableColumns,
+  storedDefault,
 } from "@/entities/utils";
 import { type Logger, silentLogger } from "@/logger";
 import type { Database } from "./database";
@@ -81,7 +84,18 @@ export type AggregateQuery = Pick<ListQuery, "filters" | "search" | "include"> &
 const UNIQUE_VIOLATION = "23505";
 // Postgres 18 has a code of its own for ON DELETE RESTRICT.
 const FOREIGN_KEY_CODES = new Set(["23503", "23001"]);
-const BAD_INPUT_CODES = new Set(["22001", "22003", "22007", "22008", "22021", "22P02", "22P05", "23502", "23514"]);
+const BAD_INPUT_CODES = new Set([
+  "22001",
+  "22003",
+  "22007",
+  "22008",
+  "22021",
+  "22P02",
+  "22P05",
+  "23502",
+  "23514",
+  "428C9", // a value for a column that Postgres always generates
+]);
 
 const tableOf = (entity: IEntity) => quoteIdent(entity.dbConfig.tableName);
 const primaryKeyOf = (entity: IEntity) => getPrimaryKeyField(entity).dbConfig.columnName;
@@ -102,11 +116,30 @@ const columnEntries = (
   return Object.entries(data).filter(([key, value]) => columns.has(key) && key !== exclude && value !== undefined);
 };
 
+/**
+ * The row without columns that the definition doesn't have. A table can hold more than its entity shows, such as a
+ * password hash, and what the definition leaves out stays in the database.
+ */
+const ownColumns = (entity: IEntity, row: Values): Values => {
+  const own: Values = {};
+  for (const { dbConfig } of entity.fields) {
+    if (dbConfig.columnName in row) own[dbConfig.columnName] = row[dbConfig.columnName];
+  }
+  return own;
+};
+
+/**
+ * A column's name, as text that ILIKE takes. The options of a select can be a Postgres enum, in a table that AdminX
+ * didn't make, and Postgres doesn't compare those with text by itself.
+ */
+const asText = ({ dbConfig, inputOptions }: EntityField, prefix = "") =>
+  `${prefix}${quoteIdent(dbConfig.columnName)}${inputOptions.type === "select" ? "::TEXT" : ""}`;
+
 const COMPARISONS = { gt: ">", gte: ">=", lt: "<", lte: "<=" } as const;
 
 /** One operator's condition on a column. Its value is bound as a parameter, appended to `params`. */
-const condition = (column: string, operator: FilterOperator, value: unknown, params: unknown[]): string => {
-  const name = quoteIdent(column);
+const condition = (field: EntityField, operator: FilterOperator, value: unknown, params: unknown[]): string => {
+  const name = quoteIdent(field.dbConfig.columnName);
   const bind = (parameter: unknown) => {
     params.push(parameter);
     return `$${params.length}`;
@@ -126,7 +159,7 @@ const condition = (column: string, operator: FilterOperator, value: unknown, par
     case "in":
       return `${name} = ANY(${bind(list)})`;
     case "contains":
-      return `${name} ILIKE ${bind(`%${escapeLike(String(value))}%`)} ESCAPE '\\'`;
+      return `${asText(field)} ILIKE ${bind(`%${escapeLike(String(value))}%`)} ESCAPE '\\'`;
     case "has":
       // node-postgres would send a JS array as a Postgres array, so the list goes as JSON text.
       return `${name} @> ${bind(JSON.stringify(list))}::jsonb`;
@@ -150,7 +183,7 @@ const filterConditions = (entity: IEntity, filters: Values, params: unknown[]): 
     const entries = isOperatorObject(filter) ? Object.entries(filter) : bare ? [bare] : [];
     for (const [operator, value] of entries) {
       if (value !== undefined && operators.includes(operator as FilterOperator)) {
-        conditions.push(condition(column, operator as FilterOperator, value, params));
+        conditions.push(condition(field, operator as FilterOperator, value, params));
       }
     }
   }
@@ -163,14 +196,14 @@ const filterConditions = (entity: IEntity, filters: Values, params: unknown[]): 
  */
 const titleText = (entity: IEntity, prefix = ""): string => {
   const fields = titleFieldsOf(entity);
-  const columns = fields.map(({ dbConfig }) => `${prefix}${quoteIdent(dbConfig.columnName)}`);
-  return fields.length === 1 && isSearchable(fields[0]) ? columns[0] : `concat_ws(' ', ${columns.join(", ")})`;
+  if (fields.length === 1 && isSearchable(fields[0])) return asText(fields[0], prefix);
+  return `concat_ws(' ', ${fields.map(({ dbConfig }) => `${prefix}${quoteIdent(dbConfig.columnName)}`).join(", ")})`;
 };
 
 /** The conditions of which a row must meet one to be found, for text that `placeholder` stands for. */
 const searchConditions = (entity: IEntity, entities: readonly IEntity[], placeholder: string): string[] => {
   const contains = (text: string) => `${text} ILIKE ${placeholder} ESCAPE '\\'`;
-  const columns = searchableColumns(entity).map((column) => quoteIdent(column));
+  const columns = entity.fields.filter(isSearchable).map((field) => asText(field));
   if (titleFieldsOf(entity).length && !columns.includes(titleText(entity))) columns.push(titleText(entity));
   return [
     ...columns.map(contains),
@@ -199,21 +232,25 @@ const whereClause = (
   return conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
 };
 
+/** Something that rows are sorted by, as SQL. */
+type OrderKey = {
+  name: string;
+  descending: boolean;
+  /** Whether every row has a value for it. */
+  required: boolean;
+};
+
 /**
- * The rows that `where` leaves, in the order of the sort keys and then of the primary key, so that consecutive pages
- * neither overlap nor skip rows. To sort by the names of other records, it joins their tables to the rows. The aliases
- * of both are fixed, so it doesn't matter what the tables are called, or that a table refers to itself.
+ * The rows that `where` leaves, and what they're sorted by: the sort keys and then the primary key, so that consecutive
+ * pages neither overlap nor skip rows. To sort by the names of other records, it joins their tables to the rows. The
+ * aliases of both are fixed, so it doesn't matter what the tables are called, or that a table refers to itself.
  */
-const selectRows = (
-  entity: IEntity,
-  entities: readonly IEntity[],
-  where: string,
-  sort: readonly SortKey[] = [],
-): string => {
+const sortedRows = (entity: IEntity, entities: readonly IEntity[], where: string, sort: readonly SortKey[] = []) => {
   const sortable = new Set(sortableColumns(entity));
+  const primaryKey = primaryKeyOf(entity);
   const joined = namedReferencesOf(entity, entities).filter(({ name }) => sort.some(({ column }) => column === name));
   const own = (column: string) => `${joined.length ? '"row".' : ""}${quoteIdent(column)}`;
-  const keys = sort.flatMap(({ column, descending }) => {
+  const keys = sort.flatMap(({ column, descending = false }) => {
     const index = joined.findIndex(({ name }) => name === column);
     const names =
       index >= 0
@@ -221,18 +258,60 @@ const selectRows = (
         : sortable.has(column)
           ? [own(column)]
           : [];
-    return names.map((name) => `${name}${descending ? " DESC" : ""}`);
+    return names.map((name): OrderKey => ({ name, descending, required: index < 0 && column === primaryKey }));
   });
-  const primaryKey = primaryKeyOf(entity);
-  if (!sort.some(({ column }) => column === primaryKey)) keys.push(own(primaryKey));
+  if (!sort.some(({ column }) => column === primaryKey)) {
+    keys.push({ name: own(primaryKey), descending: false, required: true });
+  }
 
-  const rows = `SELECT * FROM ${tableOf(entity)}${where}`;
   const joins = joined.map(
     ({ field, target }, index) =>
       ` LEFT JOIN ${tableOf(target)} AS "r${index}" ON "r${index}".${quoteIdent(primaryKeyOf(target))} = ${own(field.dbConfig.columnName)}`,
   );
-  const from = joins.length ? `SELECT "row".* FROM (${rows}) AS "row"${joins.join("")}` : rows;
-  return `${from} ORDER BY ${keys.join(", ")}`;
+  const rows = `${tableOf(entity)}${where}`;
+  return {
+    keys,
+    /** A column of the entity's own table, as SQL. */
+    own,
+    isJoined: joins.length > 0,
+    from: joins.length ? `(SELECT * FROM ${rows}) AS "row"${joins.join("")}` : rows,
+  };
+};
+
+const orderClause = (keys: readonly OrderKey[]): string =>
+  ` ORDER BY ${keys.map(({ name, descending }) => `${name}${descending ? " DESC" : ""}`).join(", ")}`;
+
+/**
+ * The condition for the rows that come after one, by its values of the sort keys as text. With an OFFSET instead, rows
+ * that are added or deleted meanwhile would shift the others, and Postgres would read all the ones before each time.
+ */
+const afterCondition = (keys: readonly OrderKey[], last: Array<string | null>, params: unknown[]): string => {
+  const after: string[] = [];
+  const same: string[] = [];
+  for (const [index, { name, descending, required }] of keys.entries()) {
+    const value = last[index];
+    const bound = value === null ? undefined : `$${params.push(value)}`;
+    // Postgres puts empty values last, or first in descending order.
+    let isAfter: string | undefined;
+    if (descending) isAfter = bound ? `${name} < ${bound}` : `${name} IS NOT NULL`;
+    else if (required) isAfter = `${name} > ${bound}`;
+    else if (bound) isAfter = `(${name} > ${bound} OR ${name} IS NULL)`;
+    if (isAfter) after.push([...same, isAfter].join(" AND "));
+    same.push(bound ? `${name} = ${bound}` : `${name} IS NULL`);
+  }
+  return `(${after.join(" OR ")})`;
+};
+
+/** How many rows an export reads at a time. */
+export const EXPORT_BATCH = 2_000;
+
+/**
+ * How an export reads times: as text, in the form that ISO 8601 gives them. A TIMESTAMPTZ would lose its microseconds
+ * as a JavaScript Date. A TIMESTAMP gets the text that `queryTypes` returns for it, so files and responses agree.
+ */
+const TIME_AS_TEXT: Partial<Record<IDbColumnType, (name: string) => string>> = {
+  timestamp: (name) => `to_jsonb(${name}) #>> '{}'`,
+  timestamptz: (name) => `(to_jsonb(${name} AT TIME ZONE 'UTC') #>> '{}') || 'Z'`,
 };
 
 const notFound = () => ServiceResponse.failure("Record not found", null, StatusCodes.NOT_FOUND);
@@ -299,16 +378,25 @@ const toFailure = (
   );
 };
 
+/** The column with the id of a record that isn't there, and what to say about it. Undefined for any other error. */
+const missingReference = (entity: IEntity, entities: readonly IEntity[], error: PgError) => {
+  if (!error.code || !FOREIGN_KEY_CODES.has(error.code) || error.table !== entity.dbConfig.tableName) return undefined;
+  const [column, ...others] = keyColumns(error);
+  const reference = referencesOf(entity, entities).find(({ field }) => field.dbConfig.columnName === column);
+  if (!reference || others.length) return undefined;
+  const what = lowerCase(reference.target.display.singularName);
+  return { column, messageFor: (id: unknown) => `No ${what} has the id ${JSON.stringify(id)}` };
+};
+
 /**
  * Says which record a create or update refers to that isn't there. Undefined when that isn't what the error is about,
  * such as when it's about a foreign key that the definitions don't have.
  */
 const missingRecord = (entity: IEntity, entities: readonly IEntity[], data: Values, error: PgError) => {
-  if (!error.code || !FOREIGN_KEY_CODES.has(error.code) || error.table !== entity.dbConfig.tableName) return undefined;
-  const [column, ...others] = keyColumns(error);
-  const reference = referencesOf(entity, entities).find(({ field }) => field.dbConfig.columnName === column);
-  if (!reference || others.length) return undefined;
-  const message = `No ${lowerCase(reference.target.display.singularName)} has the id ${JSON.stringify(data[column])}`;
+  const found = missingReference(entity, entities, error);
+  if (!found) return undefined;
+  const { column, messageFor } = found;
+  const message = messageFor(data[column]);
   return ServiceResponse.failure(`${column}: ${message}`, errorsIn([column], message), StatusCodes.CONFLICT);
 };
 
@@ -323,6 +411,104 @@ const stillReferredTo = (entity: IEntity, entities: readonly IEntity[], { code, 
   return ServiceResponse.failure(
     `Can't delete this ${lowerCase(entity.display.singularName)}: ${records} still refer to ${what}. Change or delete those first.`,
     null,
+    StatusCodes.CONFLICT,
+  );
+};
+
+/**
+ * The values of a new record, with the definition's defaults where there are none. The table has the same defaults, for
+ * whatever else writes to it, but only once it's been migrated.
+ */
+const withDefaults = (entity: IEntity, data: Values): Values => {
+  const values = { ...data };
+  for (const field of entity.fields) {
+    const { columnName } = field.dbConfig;
+    if (values[columnName] === undefined) values[columnName] = storedDefault(field);
+  }
+  return values;
+};
+
+/**
+ * These records as rows of the table, for a FROM. They go into one parameter as JSON, however many there are, and the
+ * table's own column types read the values, so it doesn't matter how the table was made. `given` are the columns that
+ * the file has. The others in `names` have a default, which is only for the records that are new.
+ */
+const recordSet = (entity: IEntity, records: readonly ImportedRecord[], params: unknown[]) => {
+  const isGiven = ({ columnName }: EntityField["dbConfig"]) =>
+    records.some(({ values }) => values[columnName] !== undefined);
+  const columns = entity.fields
+    .filter((field) => !isAutoTimestamp(field))
+    .map((field) => field.dbConfig)
+    .filter((column) => isGiven(column) || column.default !== undefined);
+  const rows = records.map(({ values: data }) => {
+    const values = withDefaults(entity, data);
+    return Object.fromEntries(
+      columns.map(({ columnName, type }) => {
+        const value = values[columnName];
+        // The schema has made JSON text of these, which is what a parameter for one value has to be.
+        return [columnName, type === "jsonb" && typeof value === "string" ? JSON.parse(value) : value];
+      }),
+    );
+  });
+  params.push(JSON.stringify(rows));
+  return {
+    names: columns.map(({ columnName }) => quoteIdent(columnName)),
+    given: columns.filter(isGiven).map(({ columnName }) => quoteIdent(columnName)),
+    source: `jsonb_populate_recordset(NULL::${tableOf(entity)}, $${params.length}::jsonb)`,
+  };
+};
+
+/** The INSERT for some columns of a source. An id in the file counts, also where Postgres always generates one. */
+const insertFrom = (entity: IEntity, names: readonly string[], source: string): string => {
+  const overriding = names.includes(quoteIdent(primaryKeyOf(entity))) ? " OVERRIDING SYSTEM VALUE" : "";
+  return `INSERT INTO ${tableOf(entity)} (${names.join(", ")})${overriding} SELECT ${names.join(", ")} FROM ${source}`;
+};
+
+/**
+ * Changes the records whose id is in the table, in the columns that the file has, and creates the others: the parts of
+ * a WITH. It isn't an INSERT with ON CONFLICT, which Postgres refuses for a record that's there already when the table
+ * needs a value in a column that the definition leaves out.
+ */
+const updateOrInsert = (entity: IEntity, records: readonly ImportedRecord[], params: unknown[]): string[] => {
+  const id = quoteIdent(primaryKeyOf(entity));
+  const { names, given, source } = recordSet(entity, records, params);
+  const assignments = given.filter((name) => name !== id).map((name) => `${name} = "adminx_file".${name}`);
+  for (const { dbConfig } of entity.fields) {
+    if (dbConfig.autoTimestamp === "update") assignments.push(`${quoteIdent(dbConfig.columnName)} = now()`);
+  }
+  const table = `${tableOf(entity)} AS "adminx_row"`;
+  const isSame = `"adminx_row".${id} = "adminx_file".${id}`;
+  const existing = assignments.length
+    ? `UPDATE ${table} SET ${assignments.join(", ")} FROM "adminx_file" WHERE ${isSame} RETURNING "adminx_row".${id}`
+    : `SELECT "adminx_row".${id} FROM ${table}, "adminx_file" WHERE ${isSame}`;
+  const isNew = `NOT EXISTS (SELECT FROM "adminx_updated" WHERE "adminx_updated".${id} = "adminx_file".${id})`;
+  return [
+    `"adminx_file" AS (SELECT ${names.join(", ")} FROM ${source})`,
+    `"adminx_updated" AS (${existing})`,
+    `"adminx_created" AS (${insertFrom(entity, names, `"adminx_file"`)} WHERE ${isNew})`,
+  ];
+};
+
+/**
+ * A conflict, with the rows of the file that have the values it's about, as in `Key (sku, warehouse)=(D-1, A) already
+ * exists.` Undefined for other errors, and when no row can be found.
+ */
+const importError = (
+  entity: IEntity,
+  entities: readonly IEntity[],
+  error: PgError,
+  records: readonly ImportedRecord[],
+) => {
+  const { code, detail = "" } = error;
+  if (code !== UNIQUE_VIOLATION && !(code && FOREIGN_KEY_CODES.has(code))) return undefined;
+  const columns = keyColumns(error);
+  const key = /\)=\((.*)\)/s.exec(detail)?.[1];
+  const found = records.filter(({ values }) => columns.map((name) => String(values[name])).join(", ") === key);
+  if (!columns.length || !found.length) return undefined;
+  const [column] = columns;
+  const missing = missingReference(entity, entities, error);
+  return importFailure(
+    found.map(({ row, values }) => ({ row, column, message: missing?.messageFor(values[column]) ?? detail })),
     StatusCodes.CONFLICT,
   );
 };
@@ -357,7 +543,7 @@ export class CrudService {
         const primaryKey = primaryKeyOf(target);
         const sql = `SELECT * FROM ${tableOf(target)} WHERE ${quoteIdent(primaryKey)} = ANY($1)`;
         const found: Values[] = ids.size ? (await this.db.query(sql, [[...ids]])).rows : [];
-        records.set(target, new Map(found.map((record) => [String(record[primaryKey]), record])));
+        records.set(target, new Map(found.map((record) => [String(record[primaryKey]), ownColumns(target, record)])));
       }),
     );
     return rows.map((row) => ({
@@ -375,14 +561,16 @@ export class CrudService {
   async findAll(entity: IEntity, query: ListQuery = {}) {
     const params: unknown[] = [];
     const where = whereClause(entity, this.entities, query, params);
-    let sql = selectRows(entity, this.entities, where, query.sort);
+    const { from, isJoined, keys } = sortedRows(entity, this.entities, where, query.sort);
+    let sql = `SELECT ${isJoined ? '"row".*' : "*"} FROM ${from}${orderClause(keys)}`;
     if (query.limit !== undefined) {
       params.push(query.limit, query.offset ?? 0);
       sql += ` LIMIT $${params.length - 1} OFFSET $${params.length}`;
     }
     try {
       const { rows } = await this.db.query(sql, params);
-      return ServiceResponse.success("Records found", await this.withRecords(entity, rows, query.include));
+      const own = rows.map((row) => ownColumns(entity, row));
+      return ServiceResponse.success("Records found", await this.withRecords(entity, own, query.include));
     } catch (error) {
       return toFailure("findAll", error, this.options);
     }
@@ -414,6 +602,98 @@ export class CrudService {
       page,
       pageSize,
     });
+  }
+
+  /**
+   * Every row that matches the query's filters and search, in its order, in batches that are read as they're needed.
+   * The first one is read right away, so a query that fails gets a response of its own. A connection is in use only
+   * while a batch is read, however slowly they're taken. Rows that change meanwhile are exported as they are by then.
+   */
+  async exportRows(entity: IEntity, query: Pick<ListQuery, "filters" | "search" | "sort"> = {}) {
+    const { keys, own, isJoined } = sortedRows(entity, this.entities, "", query.sort);
+    // Text gets a name of its own, because ORDER BY takes a name for that of a result before that of a column.
+    const times = new Map<string, string>();
+    const columns = entity.fields.map(({ dbConfig: { columnName, type } }, index) => {
+      const time = TIME_AS_TEXT[type]?.(own(columnName));
+      if (!time) return own(columnName);
+      times.set(columnName, `adminx_time_${index}`);
+      return `${time} AS "adminx_time_${index}"`;
+    });
+    columns.push(...keys.map(({ name }, index) => `${name}::TEXT AS "adminx_key_${index}"`));
+    const read = async (last?: Values): Promise<Values[]> => {
+      const params: unknown[] = [];
+      const where = whereClause(entity, this.entities, query, params);
+      let { from } = sortedRows(entity, this.entities, where, query.sort);
+      if (last) {
+        const values = keys.map((_, index) => last[`adminx_key_${index}`] as string | null);
+        from += ` ${where && !isJoined ? "AND" : "WHERE"} ${afterCondition(keys, values, params)}`;
+      }
+      params.push(EXPORT_BATCH);
+      const sql = `SELECT ${columns.join(", ")} FROM ${from}${orderClause(keys)} LIMIT $${params.length}`;
+      const { rows } = await this.db.query(sql, params);
+      for (const row of rows) for (const [column, name] of times) row[column] = row[name];
+      return rows;
+    };
+    const { logger = silentLogger } = this.options;
+    async function* batches(first: Values[]) {
+      let rows = first;
+      while (rows.length) {
+        yield rows;
+        if (rows.length < EXPORT_BATCH) return;
+        try {
+          rows = await read(rows[rows.length - 1]);
+        } catch (error) {
+          logger.error("exportRows failed", error);
+          throw error;
+        }
+      }
+    }
+    try {
+      return ServiceResponse.success("Records found", batches(await read()));
+    } catch (error) {
+      return toFailure("exportRows", error, this.options);
+    }
+  }
+
+  /**
+   * Creates these records, all of them or none. With `update`, one whose id is in the table already changes that
+   * record, in the columns that the file has. `readRecords` has checked them.
+   */
+  async importRows(entity: IEntity, records: readonly ImportedRecord[], { update = false } = {}) {
+    const { columnName: id, type } = getPrimaryKeyField(entity).dbConfig;
+    const table = tableOf(entity);
+    const given = records.filter(({ values }) => values[id] !== undefined);
+    const generated = records.filter(({ values }) => values[id] === undefined);
+    const ids = given.map(({ values }) => values[id]);
+
+    // One statement, so Postgres makes all of it or nothing, whatever connection it runs on.
+    const params: unknown[] = [];
+    const insert = (some: readonly ImportedRecord[]) => {
+      const { names, source } = recordSet(entity, some, params);
+      return insertFrom(entity, names, source);
+    };
+    const isUpdate = update && given.length > 0;
+    const parts = isUpdate ? updateOrInsert(entity, given, params) : [];
+    if (!isUpdate && given.length) parts.push(`"adminx_given" AS (${insert(given)})`);
+    if (generated.length) parts.push(`"adminx_generated" AS (${insert(generated)})`);
+    const sql = `WITH ${parts.join(", ")} SELECT${isUpdate ? ' COUNT(*) AS total FROM "adminx_updated"' : ""}`;
+
+    try {
+      if (ids.length && (type === "integer" || type === "smallint")) {
+        // Postgres counts ids up by itself, and would come to the ones in the file later. Now it goes on after them.
+        const sequence = "pg_get_serial_sequence($1, $2)::regclass";
+        const highest = (ids as number[]).reduce((a, b) => Math.max(a, b));
+        const params = [table, id, highest];
+        await this.db.query(`SELECT setval(${sequence}, GREATEST($3, nextval(${sequence})))`, params);
+      }
+      const { rows } = await this.db.query(sql, params);
+      const updated = isUpdate ? Number(rows[0].total) : 0;
+      return ServiceResponse.success("Records imported", { created: records.length - updated, updated });
+    } catch (error) {
+      return (
+        importError(entity, this.entities, error as PgError, records) ?? toFailure("importRows", error, this.options)
+      );
+    }
   }
 
   /**
@@ -523,7 +803,8 @@ export class CrudService {
     const sql = `SELECT * FROM ${tableOf(entity)} WHERE ${quoteIdent(primaryKeyOf(entity))} = $1`;
     try {
       const { rows } = await this.db.query(sql, [id]);
-      const [row] = await this.withRecords(entity, rows, include);
+      const own = rows.map((row) => ownColumns(entity, row));
+      const [row] = await this.withRecords(entity, own, include);
       return row ? ServiceResponse.success("Record found", row) : notFound();
     } catch (error) {
       return toFailure("findById", error, this.options);
@@ -531,7 +812,7 @@ export class CrudService {
   }
 
   async create(entity: IEntity, data: Values) {
-    const entries = columnEntries(entity, data, { writable: true });
+    const entries = columnEntries(entity, withDefaults(entity, data), { writable: true });
     const sql = entries.length
       ? `INSERT INTO ${tableOf(entity)} (${entries.map(([column]) => quoteIdent(column)).join(", ")}) VALUES (${entries
           .map((_, i) => `$${i + 1}`)
@@ -542,7 +823,7 @@ export class CrudService {
         sql,
         entries.map(([, value]) => value),
       );
-      return ServiceResponse.success("Record created", rows[0], StatusCodes.CREATED);
+      return ServiceResponse.success("Record created", ownColumns(entity, rows[0]), StatusCodes.CREATED);
     } catch (error) {
       return missingRecord(entity, this.entities, data, error as PgError) ?? toFailure("create", error, this.options);
     }
@@ -562,7 +843,7 @@ export class CrudService {
     const sql = `UPDATE ${tableOf(entity)} SET ${assignments.join(", ")} WHERE ${quoteIdent(primaryKey)} = $${entries.length + 1} RETURNING *`;
     try {
       const { rows } = await this.db.query(sql, [...entries.map(([, value]) => value), id]);
-      return rows.length ? ServiceResponse.success("Record updated", rows[0]) : notFound();
+      return rows.length ? ServiceResponse.success("Record updated", ownColumns(entity, rows[0])) : notFound();
     } catch (error) {
       return missingRecord(entity, this.entities, data, error as PgError) ?? toFailure("update", error, this.options);
     }

@@ -27,6 +27,7 @@ export default defineConfig({
 | `syncTables` | `true` | Create missing tables and indexes before the first request is served, and log which tables [`adminx migrate`](migrations.md) would change. Turn it off when [another migration tool](migrations.md#with-another-migration-tool) manages the schema. |
 | `api.path` | `"/api"` | Where the REST API is served: `<path>/<table>` for each entity. |
 | `api.bodyLimit` | `"100kb"` | The largest request body the API and the MCP endpoint accept: a number of bytes, or a size such as `"1mb"`. |
+| `api.importLimit` | `"10mb"` | The largest CSV file that can be [imported](api.md#importing-csv), in the same units. AdminX holds the whole file in memory while it checks it. |
 | `docs` | on | The OpenAPI document and Swagger UI. `false` turns them off. |
 | `docs.path` | `"/api-docs"` | Swagger UI is at `<path>/`, and the document at `<path>/openapi.json`. |
 | `docs.title` | `"AdminX API"` | The API's title in the docs and in llms.txt. |
@@ -61,9 +62,11 @@ AdminX needs Postgres 13 or later: uuid primary keys use `gen_random_uuid()`, wh
 | A pool your app already has | `pool` | AdminX runs its queries on it and never ends it. Anything with a node-postgres `query()` works, except for `adminx migrate`, which needs a node-postgres `Pool` for its transaction. |
 | Nothing | | The `DATABASE_URL` environment variable, or else the `PGHOST` and `PGDATABASE` family that node-postgres reads. |
 
-AdminX reads `DATE` and `TIMESTAMP` columns as text, such as `2026-05-01` and `2026-05-01T09:30:00`, without changing how your own queries on a shared pool read them.
+AdminX reads `DATE` and `TIMESTAMP` columns as text, such as `2026-05-01` and `2026-05-01T09:30:00`, and `BIGINT` and `NUMERIC` ones as numbers, up to 15 digits. Your own queries on a shared pool read them as before.
 
 AdminX creates missing tables and indexes when it starts. It changes the columns of a table that exists only when you run [`adminx migrate`](migrations.md), which shows you the SQL first.
+
+If the database has tables already, [`adminx pull`](existing-database.md) writes their definitions.
 
 ## Environment variables
 

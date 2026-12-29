@@ -4,6 +4,7 @@ import {
   type IDbColumnType,
   type IEntity,
   type IEntityField,
+  INTEGER_RANGES,
   type OnDelete,
   findEntityProblems,
 } from "adminxjs/entities";
@@ -55,6 +56,29 @@ export const THIS_ENTITY = "(this entity)";
 const takesOptions = ({ dbConfig, inputOptions: { type } }: DraftField) =>
   !dbConfig.references && (type === "select" || type === "multi-select");
 
+/** A default that the designer's input holds isn't JSON, for a column that takes JSON. */
+const isBrokenJson = ({ dbConfig: { type, default: text } }: DraftField) => {
+  if (type !== "jsonb" || typeof text !== "string" || !text.trim()) return false;
+  try {
+    JSON.parse(text);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * The value that the text in the Default input stands for, by the column's type. Text that isn't one stays as it is, for
+ * the checks to refuse. Undefined when the input is empty, or when the field can't have a default.
+ */
+const defaultOf = (field: DraftField): unknown => {
+  const { type, references, default: text } = field.dbConfig;
+  if (references || typeof text !== "string" || !text.trim()) return undefined;
+  if (type === "boolean") return { true: true, false: false }[text.trim().toLowerCase()] ?? text;
+  if (type === "float" || INTEGER_RANGES[type]) return Number.isFinite(Number(text)) ? Number(text) : text;
+  return type === "jsonb" && !isBrokenJson(field) ? JSON.parse(text) : text;
+};
+
 const idTypeOf = ({ fields = [] }: EntityDraft): IDbColumnType =>
   fields.find(({ key }) => key === "id")?.dbConfig.type ?? "uuid";
 
@@ -99,15 +123,21 @@ export const exportName = (singularName: string) => {
   return `${words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")}Entity`;
 };
 
-/** The draft as the copied code has it: options only on the inputs that use them, and the entity's key in full. */
+/**
+ * The draft as the copied code has it: options only on the inputs that use them, defaults as values of their column's
+ * type, and the entity's key in full.
+ */
 export const cleanDraft = (entity: EntityDraft): EntityDraft => ({
   ...entity,
   fields: entity.fields?.map((field) => {
     const { selectOptions, ...inputOptions } = field.inputOptions;
+    const { default: _text, ...dbConfig } = field.dbConfig;
+    const value = defaultOf(field);
     return {
       ...field,
       dbConfig: {
-        ...field.dbConfig,
+        ...dbConfig,
+        ...(value !== undefined && { default: value }),
         ...(field.dbConfig.references === THIS_ENTITY && { references: entity.key ?? "" }),
       },
       inputOptions: { ...inputOptions, ...(takesOptions(field) && { selectOptions }) },
@@ -131,6 +161,7 @@ const INPUT_IDS: Record<string, string> = {
   "fields.dbConfig.columnName": "columnName",
   "fields.dbConfig.references": "references",
   "fields.dbConfig.onDelete": "onDelete",
+  "fields.dbConfig.default": "default",
   "fields.dbConfig.type": "type",
   "fields.inputOptions.type": "inputType",
   "fields.inputOptions.label": "label",
@@ -174,6 +205,8 @@ export const checkDraft = (entity: EntityDraft, entities: readonly IEntity[] = [
     );
   }
   entity.fields?.forEach((field, index) => {
+    if (isBrokenJson(field))
+      add(`field-${index}-default`, 'Write the default as JSON, such as "text", 5 or ["a", "b"]');
     if (!takesOptions(field)) return;
     const options = field.inputOptions.selectOptions ?? [];
     if (!options.length) add(`field-${index}-selectOptions`, "Add at least one option");

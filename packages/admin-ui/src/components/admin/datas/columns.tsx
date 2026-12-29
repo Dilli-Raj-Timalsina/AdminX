@@ -6,7 +6,9 @@ import { type Row, idOf } from "@/lib/records";
 import { recordHref } from "@/lib/utils";
 import { type IEntity, isSortable, referencesOf } from "adminxjs/entities";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { forwardRef } from "react";
 import { Link } from "wouter";
+import { useSearch } from "wouter/use-browser-location";
 import type { EntityColumn } from "./table-features";
 
 type RowActions = {
@@ -15,6 +17,17 @@ type RowActions = {
   /** Called when the user asks to delete a row; the page owns the confirmation dialog. */
   onDelete: (row: Row) => void;
 };
+
+/** Opens a record's page, and tells it which page, search, sort and filters its link back to the list returns to. */
+const ViewLink = forwardRef<HTMLAnchorElement, { href: string }>(({ href, ...props }, ref) => {
+  const list = useSearch();
+  return (
+    <Link ref={ref} href={href} state={{ list }} {...props}>
+      View
+    </Link>
+  );
+});
+ViewLink.displayName = "ViewLink";
 
 export function generateColumns(
   entity: IEntity,
@@ -29,19 +42,19 @@ export function generateColumns(
     header: ({ column }) => {
       const label = <span className="whitespace-nowrap">{field.inputOptions.label}</span>;
       if (!column.getCanSort()) {
-        return <div className="text-left text-base font-medium text-gray-800">{label}</div>;
+        return <div className="text-left text-base font-medium text-gray-800 dark:text-slate-100">{label}</div>;
       }
       const sorted = column.getIsSorted();
       const SortIcon = sorted === "asc" ? ArrowUp : sorted === "desc" ? ArrowDown : ArrowUpDown;
       return (
         <button
           type="button"
-          className="text-left text-base font-medium text-gray-800 hover:text-gray-500 flex flex-row items-center justify-start"
+          className="text-left text-base font-medium text-gray-800 dark:text-slate-100 hover:text-gray-500 dark:hover:text-slate-400 flex flex-row items-center justify-start"
           onClick={column.getToggleSortingHandler()}
           title="Sort by this column. Shift-click to add it to the sort."
         >
           {label}
-          <SortIcon className={`ml-2 h-4 w-4 ${sorted ? "text-blue-700" : ""}`} aria-hidden />
+          <SortIcon className={`ml-2 h-4 w-4 ${sorted ? "text-blue-700 dark:text-blue-400" : ""}`} aria-hidden />
         </button>
       );
     },
@@ -67,7 +80,7 @@ export function generateColumns(
     enableSorting: false,
     header: () => {
       return (
-        <div className="text-left text-base font-medium text-gray-800 hover:text-gray-500 flex items-center justify-start ">
+        <div className="text-left text-base font-medium text-gray-800 dark:text-slate-100 hover:text-gray-500 dark:hover:text-slate-400 flex items-center justify-start ">
           Actions
         </div>
       );
@@ -76,7 +89,7 @@ export function generateColumns(
       return (
         <div className="flex flex-row gap-2">
           <Button asChild variant="outline">
-            <Link href={recordHref(entity.dbConfig.tableName, idOf(entity, row.original))}>View</Link>
+            <ViewLink href={recordHref(entity.dbConfig.tableName, idOf(entity, row.original))} />
           </Button>
           <EditDialog entity={entity} initialData={row.original} onSaved={onUpdated} />
           <Button variant="destructive" size="sm" onClick={() => onDelete(row.original)}>

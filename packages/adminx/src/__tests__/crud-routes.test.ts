@@ -43,7 +43,7 @@ describe("GET /api/<table>", () => {
     const { status, body } = await get("/api/users?is_active=true&search=ada&sort=-name,email&page=3&pageSize=10");
     expect(status).toBe(200);
     expect(body.responseObject).toMatchObject({ total: 31, page: 3, pageSize: 10 });
-    const where = `WHERE "is_active" = $1 AND ("name" ILIKE $2 ESCAPE '\\' OR "role" ILIKE $2 ESCAPE '\\' OR "email" ILIKE $2 ESCAPE '\\')`;
+    const where = `WHERE "is_active" = $1 AND ("name" ILIKE $2 ESCAPE '\\' OR "role"::TEXT ILIKE $2 ESCAPE '\\' OR "email" ILIKE $2 ESCAPE '\\')`;
     expect(query).toHaveBeenCalledWith(
       `SELECT * FROM "users" ${where} ORDER BY "name" DESC, "email", "id" LIMIT $3 OFFSET $4`,
       [true, "%ada%", 10, 20],

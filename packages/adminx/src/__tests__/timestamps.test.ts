@@ -42,6 +42,18 @@ describe("dbConfig.timestamps", () => {
     expect(generateTable(ProductEntity)).not.toContain("created_at");
   });
 
+  it("lets a column with autoTimestamp be empty only when it's nullable", () => {
+    const table = (nullable?: boolean) =>
+      generateTable(
+        resolveEntity({
+          key: "visits",
+          fields: [{ key: "endedAt", dbConfig: { type: "timestamptz", autoTimestamp: "update", nullable } }],
+        }),
+      );
+    expect(table()).toContain('"ended_at" TIMESTAMPTZ NOT NULL DEFAULT now()');
+    expect(table(true)).toContain('"ended_at" TIMESTAMPTZ DEFAULT now()');
+  });
+
   it("refuses an entity that defines one of the columns itself", () => {
     const clash: IEntity = {
       ...ProductEntity,

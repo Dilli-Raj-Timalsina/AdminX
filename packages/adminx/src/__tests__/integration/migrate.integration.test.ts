@@ -261,6 +261,36 @@ describe("a field that gets another type", () => {
     expect(await read("SELECT to_json(x) AS x FROM patients")).toEqual([{ x: "2025-01-31T09:30:00" }]);
   });
 
+  it.each<[string, DbConfig, Array<string | null>]>([
+    ["may be empty", optional, ["2025-01-31", "", "  ", null]],
+    ["is required", name, ["2025-01-31", "", "  "]],
+    ["is unique", { type: "char", nullable: true, unique: true }, [" ", null]],
+  ])(
+    "gets the current time for empty text that becomes a timestamp, when the text %s",
+    async (_name, before, values) => {
+      const after = patients({ x: { type: "date", autoTimestamp: "create" } });
+      await create(patients({ x: before }));
+      for (const value of values) await db.query("INSERT INTO patients (x) VALUES ($1)", [value]);
+
+      expect(await migrate([after])).toMatchObject({ problems: [] });
+      const [{ today }] = await read("SELECT current_date::TEXT AS today");
+      const rows = await read("SELECT x::TEXT FROM patients ORDER BY x");
+      expect(rows.map(({ x }) => x)).toEqual(values.map((value) => (value?.trim() ? value : today)));
+      expect(await tableOf(after)).toEqual(liveTable(after));
+      expect((await migrate([after])).summaries).toEqual([]);
+    },
+  );
+
+  it("leaves empty text empty in a timestamp that may be", async () => {
+    const after = patients({ x: { type: "date", autoTimestamp: "create", nullable: true } });
+    await create(patients({ x: name }));
+    await db.query("INSERT INTO patients (x) VALUES ('2025-01-31'), ('')");
+
+    expect(await migrate([after])).toMatchObject({ problems: [] });
+    expect(await read("SELECT x::TEXT FROM patients ORDER BY x")).toEqual([{ x: "2025-01-31" }, { x: null }]);
+    expect(await tableOf(after)).toEqual(liveTable(after));
+  });
+
   it.each<[string, DbConfig, DbConfig, unknown[], string]>([
     ["text that isn't a number", name, { type: "integer" }, ["12", "abc"], "invalid input syntax for type integer"],
     ["a number that's too big", name, { type: "smallint" }, ["99999"], "out of range for type smallint"],
@@ -270,6 +300,13 @@ describe("a field that gets another type", () => {
       { type: "date" },
       ["2025-01-31", "01/02/2025", "today"],
       "2 of its values can't be read as a date such as 2025-01-31",
+    ],
+    [
+      "a date in another notation, next to empty text that would get the current time",
+      optional,
+      { type: "date", autoTimestamp: "create" },
+      ["", "01/02/2025"],
+      "1 of its values can't be read as a date such as 2025-01-31",
     ],
     ["a day that doesn't exist", name, { type: "date" }, ["2025-02-31"], "out of range"],
     [

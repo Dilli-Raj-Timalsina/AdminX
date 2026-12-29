@@ -42,6 +42,7 @@ pnpm dev                                     # the playground's API on :8080, th
 | `packages/adminx/src/http/`, `src/openapi/`, `src/mcp/` | Express routes, the OpenAPI docs and llms.txt, and the MCP server |
 | `packages/adminx/src/adminx.ts`, `src/cli/` | The `adminx()` middleware and the `adminx` CLI |
 | `packages/adminx/src/migrate/` | Compares the tables in the database with the definitions, at startup and for `adminx migrate` ([docs/migrations.md](docs/migrations.md)) |
+| `packages/adminx/src/pull/` | `adminx pull`, which writes definitions from the tables of a database ([docs/existing-database.md](docs/existing-database.md)) |
 | `packages/adminx/src/builder/` | `adminx mcp`, the MCP server that lets agents add and change entities ([docs/builder.md](docs/builder.md)) |
 | `packages/admin-ui/src/` | The admin panel: a Vite and React app, built into the package |
 | `packages/adminx/GUIDE.md`, `packages/admin-ui/README.md` | How each package works, file by file, and how to extend it |
@@ -111,7 +112,7 @@ In this repository, the entities live in the playground. In a project that uses 
   | Arbitrary JSON | `jsonb` | `json` |
   | The id of another entity's record | `uuid`, with `references` | `select`, which lists the records by name |
 
-- **Required or optional:** every column is required on create unless it's `nullable: true`. Add `inputOptions.required: true` to text fields that mustn't be empty.
+- **Required or optional:** every column is required on create unless it's `nullable: true` or has a `default`, such as `"default": "todo"` in `dbConfig` for a status, or `false` for a yes or no. Prefer a default to `nullable` when an empty value would mean nothing. Add `inputOptions.required: true` to text fields that mustn't be empty.
 - **Column options:** `unique: true` for values that must not repeat, such as emails or slugs (duplicates get 409). `indexed: true` for columns that are often filtered.
 - **Rules**, in `saveOptions`: `trim: true` for user-typed text, `min` and `max` for numbers, and for text `minLength`, `maxLength`, `format: "email"` or `"url"`, and `pattern` with a `patternMessage`. Only for anything else, and only in TypeScript, `validate: (value) => (bad ? { error: "message" } : undefined)`.
 - **Timestamps:** set `dbConfig.timestamps: true` so each row gets `created_at` and `updated_at`, which the database fills in. Don't define fields with those column names as well.

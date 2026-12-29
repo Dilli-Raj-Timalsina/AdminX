@@ -32,9 +32,9 @@ Infer what the domain obviously needs, and no more:
 | a count or quantity | `integer`, `saveOptions.min: 0` |
 | a rating, score or percentage | `smallint`, or `float` with decimals, with `saveOptions.min` and `max` |
 | a code with a fixed form, such as a SKU | `varchar`, `unique: true`, `saveOptions` with `pattern` and a `patternMessage` that shows an example |
-| a status, type or category with known values | `varchar` with `inputOptions.selectOptions`, which makes it a select |
+| a status, type or category with known values | `varchar` with `inputOptions.selectOptions`, which makes it a select, and `dbConfig.default` set to the value a new record starts with, such as `"todo"` |
 | tags, formats or other choices where several apply | `jsonb` with `selectOptions`, which makes it a multi-select |
-| a flag such as active or published | `boolean` |
+| a flag such as active or published | `boolean`, with `dbConfig.default` set to `true` or `false` |
 | a description, body or notes | `text`, `nullable: true` unless it's essential |
 | a date or time | `date`, or `timestamptz` for a moment in time, `nullable: true` unless it's essential |
 | a record of another entity, such as a post's author | a `uuid` field keyed `<entity>Id`, with `references` set to that entity's key, such as `"users"`. Add `onDelete: "cascade"` when it can't exist without that record, such as an order's lines, or `nullable: true` and `onDelete: "set-null"` when it can. If there's no such entity yet, add it too. |

@@ -76,6 +76,7 @@ const OTHER_FIELD_PROPERTIES: OtherNames = [
   ["dbConfig.type", "datatype columntype"],
   ["dbConfig.columnName", "column dbConfig.name dbConfig.column"],
   ["dbConfig.nullable", "optional"],
+  ["dbConfig.default", "defaultvalue initialvalue initial fallback"],
   ["dbConfig.indexed", "index"],
   ["dbConfig.references", "foreignkey ref relation relatedto relationto belongsto targetentitykey target"],
   ["inputOptions.type", "input inputtype widget"],
@@ -112,7 +113,6 @@ const NOT_SUPPORTED: OtherNames = [
     "primarykey primary",
   ],
   ["Columns can't be empty unless dbConfig.nullable is true, so leave it out.", "notnull"],
-  ["There are no default values yet: leave it out, and send a value on create.", "default defaultvalue"],
   [
     "The other entity has a field that references this one, and that's all it takes, so leave it out.",
     "hasmany hasone onetomany backref inverse mappedby",

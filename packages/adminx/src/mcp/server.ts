@@ -34,6 +34,7 @@ import {
   hasGeneratedPrimaryKey,
   isAutoTimestamp,
   isMultiSelect,
+  isRequiredOnCreate,
   sortNames,
   withArticle,
 } from "@/entities/utils";
@@ -99,7 +100,7 @@ export const describeEntity = (
     restPath: `${apiPath}/${tableName}`,
     tools: ENTITY_ACTIONS.map((action) => `${tableName}_${action}`),
     fields: entity.fields.map((field) => {
-      const { columnName, type, nullable = false, unique = false } = field.dbConfig;
+      const { columnName, type, nullable = false, unique = false, default: value } = field.dbConfig;
       const { label, helpText, selectOptions } = field.inputOptions;
       const isPrimaryKey = field === primaryKey;
       const operators = filterOperators(field);
@@ -111,7 +112,9 @@ export const describeEntity = (
         column: columnName,
         label,
         type,
-        requiredOnCreate: !nullable && !generated,
+        requiredOnCreate: isRequiredOnCreate(entity, field),
+        // What a new record has when a create leaves the field out.
+        ...(value !== undefined && { default: value }),
         nullable,
         unique: unique || isPrimaryKey,
         ...(isPrimaryKey && { primaryKey: true }),

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { exampleEntities } from "../../__tests__/example-entities";
 import { EveryTypeEntity, ProductEntity } from "../../__tests__/fixtures";
-import { EntityDefinitionError, findEntityProblems } from "../check";
+import { EntityDefinitionError, findEntityProblems, findEntityWarnings } from "../check";
 import { defineEntity } from "../define";
 import { COLUMN_INPUT_TYPES, resolveEntity } from "../resolve";
 import { EXAMPLE_DEFINITION } from "../schema";
@@ -87,7 +87,7 @@ describe("findEntityProblems on the shape of a definition", () => {
       'field "sku", inputOptions.read_only: unknown property. Did you mean "readOnly"?',
     ]);
     expect(fieldProblems({ key: "sku", dbConfig: { ...varchar, collation: "C" } })).toEqual([
-      'field "sku", dbConfig.collation: unknown property. The properties here are type, columnName, nullable, unique, indexed, references, onDelete, autoTimestamp.',
+      'field "sku", dbConfig.collation: unknown property. The properties here are type, columnName, nullable, default, unique, indexed, references, onDelete, autoTimestamp.',
     ]);
   });
 
@@ -148,10 +148,9 @@ describe("findEntityProblems on the shape of a definition", () => {
   });
 
   it("explains what this format doesn't have", () => {
-    const field = { key: "id", dbConfig: { type: "uuid", primaryKey: true, default: "x" } };
+    const field = { key: "id", dbConfig: { type: "uuid", primaryKey: true } };
     expect(fieldProblems(field)).toEqual([
       'field "id", dbConfig.primaryKey: unknown property. The primary key is the field with the key "id". AdminX adds a uuid one when no field has it.',
-      'field "id", dbConfig.default: unknown property. There are no default values yet: leave it out, and send a value on create.',
     ]);
     const entity = { key: "posts", fields: [], hasMany: ["comments"], manyToMany: { tags: "post_tags" } };
     expect(problems(entity)).toEqual([
@@ -653,5 +652,39 @@ describe("EntityDefinitionError", () => {
     const error = new EntityDefinitionError([problem]);
     expect(error.message).toBe(`Entity "tasks", fields: ${problem.message}`);
     expect(error).toMatchObject({ name: "EntityDefinitionError", problems: [problem] });
+  });
+});
+
+describe("findEntityWarnings", () => {
+  it("warns about required hidden or read-only fields that the create form leaves out", () => {
+    const tickets = defineEntity({
+      key: "tickets",
+      fields: [
+        { key: "subject", dbConfig: { type: "varchar" } },
+        { key: "source", dbConfig: { type: "varchar" }, inputOptions: { hidden: true } },
+        { key: "reference", dbConfig: { type: "varchar" }, inputOptions: { readOnly: true } },
+      ],
+    });
+    expect(findEntityWarnings([tickets])).toEqual([
+      'tickets, field "source": the create form leaves it out, and the API requires it. Make it nullable, add a default, or let people edit it.',
+      'tickets, field "reference": the create form leaves it out, and the API requires it. Make it nullable, add a default, or let people edit it.',
+    ]);
+  });
+
+  it("does not warn for nullable fields, defaults, generated ids, or autoTimestamp fields", () => {
+    const tickets = defineEntity({
+      key: "tickets",
+      dbConfig: { timestamps: true },
+      fields: [
+        { key: "id", dbConfig: { type: "integer" } },
+        { key: "subject", dbConfig: { type: "varchar" } },
+        { key: "source", dbConfig: { type: "varchar", nullable: true }, inputOptions: { hidden: true } },
+        { key: "channel", dbConfig: { type: "varchar", default: "web" }, inputOptions: { hidden: true } },
+        { key: "reference", dbConfig: { type: "varchar", nullable: true }, inputOptions: { readOnly: true } },
+        { key: "code", dbConfig: { type: "varchar", default: "AUTO" }, inputOptions: { readOnly: true } },
+        { key: "loggedAt", dbConfig: { type: "timestamptz", autoTimestamp: "create" }, inputOptions: { hidden: true } },
+      ],
+    });
+    expect(findEntityWarnings([tickets])).toEqual([]);
   });
 });

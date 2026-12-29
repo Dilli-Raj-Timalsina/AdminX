@@ -46,7 +46,7 @@ const PaginationPrevious = ({ className, disabled, ...props }: React.ComponentPr
     aria-label="Go to previous page"
     size="default"
     className={cn(
-      "gap-1 pl-2.5 border border-gray-200",
+      "gap-1 pl-2.5 border border-gray-200 dark:border-gray-800",
       className,
       disabled && "opacity-50 cursor-default pointer-events-none",
     )}
@@ -63,7 +63,7 @@ const PaginationNext = ({ className, disabled, ...props }: React.ComponentProps<
     aria-label="Go to next page"
     size="default"
     className={cn(
-      "gap-1 pr-2.5 border border-gray-200",
+      "gap-1 pr-2.5 border border-gray-200 dark:border-gray-800",
       className,
       disabled && "opacity-50 cursor-default pointer-events-none",
     )}
