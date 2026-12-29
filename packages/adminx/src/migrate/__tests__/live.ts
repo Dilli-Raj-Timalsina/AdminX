@@ -37,12 +37,13 @@ export const liveTable = (entity: IEntity, entities: readonly IEntity[] = [entit
   return {
     name: tableName,
     kind: "r",
-    columns: specs.map(({ name, field, required, filledBy }) => ({
+    columns: specs.map(({ name, field, required, filledBy, default: value }) => ({
       name,
       type: REPORTED[field.dbConfig.type],
       required,
-      filled: filledBy !== undefined,
+      filled: filledBy !== undefined || value !== undefined,
       stamped: filledBy === "DEFAULT now()",
+      default: filledBy?.startsWith("DEFAULT ") ? filledBy.slice("DEFAULT ".length) : (value ?? null),
     })),
     indexes: [
       ...indexSpecs(entity)

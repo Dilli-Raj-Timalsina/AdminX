@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { bookRows, findBooks, searchBooks, uniqueName } from "./books";
 
-test("creates a record without touching the checkbox, and finds it in the list", async ({ page, request }) => {
+test("creates a record from a form with defaults, and finds it in the list", async ({ page, request }) => {
   const title = uniqueName("create");
 
   await page.goto("/admin/books/create");
@@ -12,7 +12,9 @@ test("creates a record without touching the checkbox, and finds it in the list",
   await page.getByRole("group", { name: "Formats" }).getByLabel("Paperback").click();
   await page.getByLabel("Price").fill("24.5");
   await page.getByLabel("Published on").fill("2024-01-02");
-  // "In print" is left alone: an unchecked box must save as false, not be missing.
+  // It's checked by default. An unchecked box must save as false, not be missing, which would save the default.
+  await expect(page.getByRole("checkbox", { name: "In print" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "In print" }).uncheck();
   await page.getByRole("button", { name: "Save" }).click();
 
   await expect(page.getByText("Record created successfully")).toBeVisible();

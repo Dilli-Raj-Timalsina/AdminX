@@ -323,6 +323,40 @@ describe("a column that changed", () => {
       'ALTER TABLE "patients" ALTER COLUMN "x" SET NOT NULL;',
     ]);
   });
+
+  it("gets the current time where text was empty when it becomes a timestamp that AdminX fills in", () => {
+    const after = patients({ x: { type: "date", autoTimestamp: "create" } });
+    const filledIn = [
+      'ALTER TABLE "patients" ALTER COLUMN "x" SET DEFAULT now();',
+      'UPDATE "patients" SET "x" = now() WHERE "x" IS NULL;',
+      'ALTER TABLE "patients" ALTER COLUMN "x" SET NOT NULL;',
+    ];
+    const toDate = expect.stringContaining('ALTER COLUMN "x" TYPE DATE USING');
+
+    const fromOptional = compare(patients({ x: optional }), after);
+    expect(fromOptional.sql).toEqual([toDate, ...filledIn]);
+    expect(problemWith(fromOptional.changes[0], { refused: 0, emptied: 3 })).toBeUndefined();
+    expect(problemWith(fromOptional.changes[0], { refused: 1, emptied: 3 })?.reason).toContain(
+      "can't be read as a date",
+    );
+
+    const fromRequired = compare(patients({ x: name }), after);
+    expect(fromRequired.sql).toEqual(['ALTER TABLE "patients" ALTER COLUMN "x" DROP NOT NULL;', toDate, ...filledIn]);
+    expect(problemWith(fromRequired.changes[0], { refused: 0, emptied: 3 })).toBeUndefined();
+
+    // It stays empty when it may be.
+    const toOptional = compare(patients({ x: name }), patients({ x: { ...after.fields[1].dbConfig, nullable: true } }));
+    expect(toOptional.sql).toEqual(['ALTER TABLE "patients" ALTER COLUMN "x" DROP NOT NULL;', toDate, filledIn[0]]);
+    expect(problemWith(toOptional.changes[1], { refused: 0, emptied: 3 })).toBeUndefined();
+  });
+
+  it("stays required when no value can become empty", () => {
+    const [before, after] = [{ type: "date" }, { type: "timestamptz", autoTimestamp: "create" }] satisfies DbConfig[];
+    expect(compare(patients({ x: before }), patients({ x: after })).sql).toEqual([
+      `ALTER TABLE "patients" ALTER COLUMN "x" TYPE TIMESTAMPTZ USING "x"::TIMESTAMP AT TIME ZONE 'UTC';`,
+      'ALTER TABLE "patients" ALTER COLUMN "x" SET DEFAULT now();',
+    ]);
+  });
 });
 
 describe("the primary key", () => {
@@ -916,6 +950,82 @@ describe("a reference", () => {
   });
 });
 
+describe("defaults", () => {
+  const todo: DbConfig = { type: "varchar", default: "todo" };
+
+  it("are added, changed and compared by what they are, not by how Postgres writes them", () => {
+    expect(compare(patients({ status: name }), patients({ status: todo }))).toMatchObject({
+      summaries: ["give status the default 'todo' in new rows"],
+      sql: [`ALTER TABLE "patients" ALTER COLUMN "status" SET DEFAULT 'todo';`],
+    });
+    const live = liveTable(patients({ status: todo }));
+    live.columns[1].default = "'todo'::character varying";
+    expect(compare(live, patients({ status: todo }))).toMatchObject({ changes: [], notes: [] });
+    expect(compare(live, patients({ status: { type: "varchar", default: "it's" } })).summaries).toEqual([
+      "give status the default 'it''s' in new rows instead of 'todo'::character varying",
+    ]);
+  });
+
+  it("that only the table has stay, with the SQL to remove them", () => {
+    const { changes, notes } = compare(patients({ status: todo }), patients({ status: name }));
+    expect(changes).toEqual([]);
+    expect(notes).toEqual([
+      `status has the default 'todo', which the definition doesn't say. It stays. To remove it: ALTER TABLE "patients" ALTER COLUMN "status" DROP DEFAULT;`,
+    ]);
+  });
+
+  it("are what the rows there get in a new required column, so nothing has to be asked", () => {
+    const { changes, summaries, sql } = compare(patients({}), patients({ status: todo }));
+    expect(summaries).toEqual([
+      "add the column status (VARCHAR(255) NOT NULL DEFAULT 'todo'), with its default in the rows there",
+    ]);
+    expect(sql).toEqual([`ALTER TABLE "patients" ADD COLUMN "status" VARCHAR(255) NOT NULL DEFAULT 'todo';`]);
+    expect(changes[0].checks).toBeUndefined();
+  });
+
+  it("can't make rows collide in a unique index once their field is gone", () => {
+    const indexes = [{ fields: ["name", "status"], unique: true }];
+    const summariesWith = (status: DbConfig) =>
+      compare(patients({ name, status }, { indexes }), patients({ name })).summaries;
+    // The column stays, and new rows still get its default. Without one, they leave it empty, and nothing collides.
+    expect(summariesWith(todo)).toEqual(["let the same name and status be in more than one row"]);
+    // The rows of an import are all of one moment.
+    const stamped: DbConfig = { type: "timestamptz", autoTimestamp: "create" };
+    expect(summariesWith(stamped)).toEqual(["let the same name and status be in more than one row"]);
+    expect(summariesWith(optional)).toEqual([]);
+  });
+
+  it("give way to --fill in the rows there", () => {
+    const { sql } = compare(patients({}), patients({ status: todo }), { fill: ["patients.status=old"] });
+    expect(sql).toEqual([
+      `ALTER TABLE "patients" ADD COLUMN "status" VARCHAR(255);`,
+      `UPDATE "patients" SET "status" = 'old' WHERE "status" IS NULL;`,
+      `ALTER TABLE "patients" ALTER COLUMN "status" SET NOT NULL;`,
+      `ALTER TABLE "patients" ALTER COLUMN "status" SET DEFAULT 'todo';`,
+    ]);
+  });
+
+  it("fill the empty rows of a column that becomes required", () => {
+    const { changes, sql } = compare(patients({ status: optional }), patients({ status: todo }));
+    expect(sql).toEqual([
+      `ALTER TABLE "patients" ALTER COLUMN "status" SET DEFAULT 'todo';`,
+      `UPDATE "patients" SET "status" = 'todo' WHERE "status" IS NULL;`,
+      `ALTER TABLE "patients" ALTER COLUMN "status" SET NOT NULL;`,
+    ]);
+    expect(changes.flatMap(({ checks = [] }) => checks)).toEqual([]);
+  });
+
+  it("go before their column's type changes, which Postgres refuses otherwise", () => {
+    const before = patients({ rank: { type: "varchar", default: "1" } });
+    const { summaries, sql } = compare(before, patients({ rank: { type: "integer", default: 1 } }));
+    expect(summaries[0]).toMatch(/from VARCHAR\(255\) to INTEGER, without its default '1'$/);
+    expect(sql[0]).toBe(`ALTER TABLE "patients" ALTER COLUMN "rank" DROP DEFAULT;`);
+    expect(sql.at(-1)).toBe(`ALTER TABLE "patients" ALTER COLUMN "rank" SET DEFAULT 1;`);
+    const kept = compare(before, patients({ rank: { type: "text", default: "1" } }));
+    expect(kept.sql.join()).not.toContain("DEFAULT");
+  });
+});
+
 describe("names", () => {
   it("to look up are the tables' and their indexes'", () => {
     const entity = patients({ name: { type: "varchar", indexed: true }, code: { type: "varchar", unique: true } });
@@ -925,7 +1035,7 @@ describe("names", () => {
   it("from the database can have any characters, and stay inside their quotes, comments and options", () => {
     const odd = `it's "new"\nDROP TABLE patients; --`;
     const live = liveTable(patients({ name }));
-    live.columns.push({ name: odd, type: "text", required: true, filled: false, stamped: false });
+    live.columns.push({ name: odd, type: "text", required: true, filled: false, stamped: false, default: null });
     const quoted = `"it's ""new""\nDROP TABLE patients; --"`;
 
     const kept = compare(live, patients({ name }));

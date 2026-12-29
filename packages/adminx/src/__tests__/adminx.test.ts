@@ -185,6 +185,7 @@ describe("adminx() in an Express app", () => {
     expect(parseByteSize(2048)).toBe(2048);
     for (const bad of ["lots", "", "-1kb", 0]) expect(() => parseByteSize(bad)).toThrow("api.bodyLimit");
     expect(() => adminx({ ...base, api: { bodyLimit: "10 megs" } })).toThrow('api.bodyLimit "10 megs"');
+    expect(() => adminx({ ...base, api: { importLimit: "10 megs" } })).toThrow('api.importLimit "10 megs"');
   });
 
   it("refuses paths that would clash or hide the app's routes", () => {

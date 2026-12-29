@@ -15,6 +15,16 @@ describe("database type parsers", () => {
     expect(parse("2025-01-31 09:30:00.123456")).toBe("2025-01-31T09:30:00.123456");
   });
 
+  it("reads BIGINT and NUMERIC as numbers, and as text when a number would change the value", () => {
+    const read = (oid: number, value: string) => queryTypes.getTypeParser(oid)(value);
+    expect(read(types.builtins.INT8, "-42")).toBe(-42);
+    expect(read(types.builtins.INT8, "9007199254740993")).toBe("9007199254740993");
+    expect(read(types.builtins.NUMERIC, "19.90")).toBe(19.9);
+    expect(read(types.builtins.NUMERIC, "0.000001")).toBe(0.000001);
+    expect(read(types.builtins.NUMERIC, "12345678901234.56")).toBe("12345678901234.56");
+    expect(types.getTypeParser(types.builtins.INT8)("42")).toBe("42");
+  });
+
   it("leaves other types to node-postgres, and its global parsers alone", () => {
     expect(queryTypes.getTypeParser(types.builtins.INT4)("42")).toBe(42);
     expect(queryTypes.getTypeParser(types.builtins.TIMESTAMPTZ)("2025-01-31 09:30:00+00")).toBeInstanceOf(Date);

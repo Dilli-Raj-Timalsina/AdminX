@@ -33,6 +33,7 @@ describe("the entity designer", () => {
     expect(screen.getByRole("combobox", { name: /^Input Type/ })).toHaveTextContent("Record picker");
     expect(screen.queryByText(/^Select Options/)).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Can Be Empty" })).not.toBeChecked();
+    expect(screen.queryByLabelText("Default")).not.toBeInTheDocument();
     await choose("When That's Deleted", "Keep this record, and empty this field");
     expect(screen.getByRole("checkbox", { name: "Can Be Empty" })).toBeChecked();
 
@@ -51,5 +52,6 @@ describe("the entity designer", () => {
     await choose("Refers To", "Nothing: it holds a value of its own");
     expect(screen.queryByRole("combobox", { name: "When That's Deleted" })).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /^Input Type/ })).toHaveTextContent("UUID");
+    expect(screen.getByLabelText("Default")).toHaveValue("");
   });
 });

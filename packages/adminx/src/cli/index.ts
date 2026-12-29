@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { swaggerUiDir } from "@/assets";
 import { resolveConfig } from "@/config";
 import { generateSql } from "@/core/table-definition";
+import { findEntityWarnings } from "@/entities";
 import { SWAGGER_UI_FILES, docsPageHtml, swaggerInitializer } from "@/openapi/docs-ui";
 import { generateOpenApiDocument } from "@/openapi/document";
 import { generateReference } from "@/openapi/reference";
@@ -16,7 +17,8 @@ import { formatListenError } from "./listen-error";
 import { isDefinitionError, loadConfig, loadEnv } from "./load";
 import { mcp } from "./mcp";
 import { migrate } from "./migrate";
-import { CliError, bold, cyan, dim, green, red, runCommand } from "./output";
+import { CliError, bold, cyan, dim, green, red, runCommand, yellow } from "./output";
+import { pull } from "./pull";
 
 const HELP = `${bold("adminx")} ${dim(VERSION)}: a REST API, API docs, an admin panel and MCP tools from your entity definitions
 
@@ -25,6 +27,7 @@ ${bold("Usage")}
 
 ${bold("Commands")}
   init                 Add adminx.config.ts and an example entity to this project
+  pull [table...]      Write a definition for each table that the database has already, or for these
   dev                  Run the server, and restart it when files change
   start                Run the server
   migrate              Change the database's tables to match the entity definitions, after you confirm
@@ -41,8 +44,8 @@ ${bold("Options")}
   -o, --out <path>     Where to write ${dim("(generate; migrate writes its SQL there instead of running it)")}
       --env-file <file>  Load environment variables from this file ${dim("(default: .env, if there is one)")}
       --force          Replace existing files ${dim("(init)")}
-      --js             Write JavaScript instead of TypeScript ${dim("(init)")}
-      --dry-run        Print the SQL instead of running it ${dim("(migrate)")}
+      --js             Write JavaScript instead of TypeScript ${dim("(init; pull when there's no config yet)")}
+      --dry-run        Print the SQL instead of running it ${dim("(migrate)")}, or the definitions instead of writing them ${dim("(pull)")}
       --rename <table.old=new>     Rename a column, and keep its values ${dim("(migrate)")}
       --fill <table.column=value>  Give the rows without a value this one ${dim("(migrate)")}
       --drop <table.column>        Delete a column and its values ${dim("(migrate)")}
@@ -227,6 +230,11 @@ const check = async (cwd: string, values: Values) => {
   ] as const) {
     console.log(`  ${label.padEnd(16)} ${path ?? dim("off")}`);
   }
+  const warnings = findEntityWarnings(resolved.entities);
+  if (warnings.length) {
+    console.log("");
+    for (const warning of warnings) console.log(`  ${yellow("Warning:")} ${warning}`);
+  }
 };
 
 const main = async () => {
@@ -249,6 +257,10 @@ const main = async () => {
     }
     case "start":
       return start(cwd, values);
+    case "pull": {
+      const { config, js, "dry-run": dryRun } = values;
+      return exit(await pull(cwd, rest, { config, js, dryRun }));
+    }
     case "migrate": {
       if (rest.length) {
         throw new CliError(

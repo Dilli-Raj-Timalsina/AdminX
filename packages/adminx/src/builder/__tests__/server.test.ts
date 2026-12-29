@@ -393,6 +393,23 @@ describe("preview_entities", () => {
     expect(entities[0]).not.toHaveProperty("adminPage");
     expect(entities[0]).not.toHaveProperty("tools");
   });
+
+  it("warns in preview when a required field is hidden or read-only", async () => {
+    const tickets = {
+      key: "tickets",
+      fields: [
+        { key: "subject", dbConfig: { type: "varchar" } },
+        { key: "source", dbConfig: { type: "varchar" }, inputOptions: { hidden: true } },
+        { key: "reference", dbConfig: { type: "varchar" }, inputOptions: { readOnly: true } },
+      ],
+    };
+    const { call } = await connect();
+    const result = await call("preview_entities", { entities: [tickets] });
+    expect(result.warnings).toEqual([
+      'tickets, field "source": the create form leaves it out, and the API requires it. Make it nullable, add a default, or let people edit it.',
+      'tickets, field "reference": the create form leaves it out, and the API requires it. Make it nullable, add a default, or let people edit it.',
+    ]);
+  });
 });
 
 describe("get_entity", () => {

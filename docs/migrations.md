@@ -5,6 +5,7 @@ When you change an entity whose table already exists, `adminx migrate` changes t
 - [Change a table](#change-a-table)
 - [What only you can decide](#what-only-you-can-decide)
 - [What it changes](#what-it-changes)
+- [Default values](#default-values)
 - [Type changes](#type-changes)
 - [References to other tables](#references-to-other-tables)
 - [In a deployment](#in-a-deployment)
@@ -95,8 +96,9 @@ Repeat an option to use it for more than one column. Put quotes around a value t
 | --- | --- |
 | A new entity | The table is created. AdminX also does this when it starts. |
 | A new field | The column is added. |
-| A field is gone | The column stays, with its values. If it was required, new rows can now leave it empty. |
+| A field is gone | The column stays, with its values. If it was required, new rows can now leave it empty. With a `default`, they still get that. |
 | `nullable` | The column can be empty from now on, or becomes required. |
+| `default` | New rows get another value when nobody gives them one. The rows that are there keep theirs. See [Default values](#default-values). |
 | `type` | The column's type changes, and its values are converted. See [Type changes](#type-changes). |
 | `unique` | The rule is added or removed. While rows repeat a value it can't be added, and `migrate` prints the query that finds them. |
 | `indexed`, `dbConfig.indexes` | Missing indexes are created, as they are when AdminX starts. One that's no longer in the definition stays, and a note shows how to delete it. A unique one is deleted, because it would refuse rows that the definition allows. |
@@ -107,7 +109,22 @@ Repeat an option to use it for more than one column. Put quotes around a value t
 
 Labels, inputs, descriptions and [rules](entities.md#rules) aren't stored in the table, so they need no migration.
 
-Whatever AdminX didn't make stays as it is: other columns, defaults, constraints, triggers and indexes that you added yourself. When a column has a foreign key that its definition doesn't mention, a note says how to add it there, or how to remove it.
+Whatever AdminX didn't make stays as it is: other columns, constraints, triggers and indexes that you added yourself. When a column has a foreign key that its definition doesn't mention, a note says how to add it there, or how to remove it.
+
+## Default values
+
+A [`default`](entities.md#default-values) that's new or different in the definition changes only what rows get from now on:
+
+```text
+tasks
+  ~ Give status the default 'open' in new rows instead of 'todo'::character varying
+
+  ALTER TABLE "tasks" ALTER COLUMN "status" SET DEFAULT 'open';
+```
+
+The rows there get it in two cases: when the column is new, and when it becomes required and they have no value in it. `--fill` gives them another value instead.
+
+A default that only the table has stays, since you or another tool may have set it. A note shows the SQL that removes it. That's also what happens when you delete `default` from a field, and until the table's default is gone, rows that something other than AdminX adds still get it.
 
 ## Type changes
 
@@ -117,7 +134,7 @@ A column's values are converted when that can be done without losing or guessing
 | --- | --- | --- |
 | `char`, `varchar` | a longer text type | The value stays the same. |
 | `smallint`, `integer` | a larger number type | The value stays the same. |
-| text | a number, `boolean`, `uuid`, `date` or `jsonb` | The value is read as the new type. Empty text becomes no value. Dates have to be written like `2025-01-31`. |
+| text | a number, `boolean`, `uuid`, `date` or `jsonb` | The value is read as the new type. Empty text becomes no value, or the current time in a required `date` with `autoTimestamp`. Dates have to be written like `2025-01-31`. |
 | text | a list of options (`jsonb` with `selectOptions`) | The value becomes a list with one option. |
 | anything else | text | The value as text. Times are written the ISO way, such as `2025-01-31T09:30:00Z`. |
 | anything else | `jsonb` without `selectOptions` | The value as JSON |
@@ -135,7 +152,7 @@ If a value can't be converted, nothing is changed, and `migrate` says which valu
 
 Every other change, such as `timestamptz` to `date`, is made only when the column has no values. Otherwise, keep the old field and add another one, or start over with an empty column as above.
 
-A column that can already hold every value of the new type isn't changed. For example, a `text` column stays `text` when the field becomes a `varchar`: the API checks the length of new values. The primary key keeps its type, because other tables may refer to it.
+A column that can already hold every value of the new type isn't changed. For example, a `text` column stays `text` when the field becomes a `varchar`: the API checks the length of new values. And a `VARCHAR(80)` that something else made fits a `varchar` field with `maxLength: 80`. The primary key keeps its type, because other tables may refer to it.
 
 ## References to other tables
 

@@ -10,7 +10,7 @@ import { z } from "zod";
 
 export type EntityField = IEntityField<IDbColumnType>;
 
-/** A create form starts empty; an edit form starts from the record and also shows its read-only fields. */
+/** A create form starts with the fields' defaults; an edit form starts from the record and also shows its read-only fields. */
 export type FormMode = "create" | "edit";
 
 /** Whether the field appears in a form: never when hidden, and only when editing if it's read-only. */
@@ -86,12 +86,17 @@ export const toInputValue = (field: EntityField, value: unknown): unknown => {
   }
 };
 
-/** A form's starting values: the record's, or empty ones for a new record. */
+/** A form's starting values: the record's, or for a new record the defaults of the fields that have one. */
 export const initialFormValues = (entity: IEntity, mode: FormMode, record: Record<string, unknown> = {}) =>
   Object.fromEntries(
     entity.fields
       .filter((field) => isShownInForm(field, mode))
-      .map((field) => [field.dbConfig.columnName, toInputValue(field, record[field.dbConfig.columnName])]),
+      .map((field) => {
+        const { columnName } = field.dbConfig;
+        // A record that's there already keeps its empty values.
+        const value = mode === "create" && !(columnName in record) ? field.dbConfig.default : record[columnName];
+        return [columnName, toInputValue(field, value)];
+      }),
   );
 
 const fail = (ctx: z.RefinementCtx, message: string) => {

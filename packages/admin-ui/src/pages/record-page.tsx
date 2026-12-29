@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useParams } from "wouter";
+import { useHistoryState } from "wouter/use-browser-location";
 
 import { RecordLink } from "@/components/admin/datas/record-link";
 import DeleteConfirmationDialog from "@/components/delete-confirmation-dialog";
@@ -24,7 +25,7 @@ export default function RecordPage() {
   const entity = useEntity(table);
 
   if (!entity) {
-    return <div className="p-10 text-slate-600">Unknown entity “{table}”.</div>;
+    return <div className="p-10 text-slate-600 dark:text-slate-400">Unknown entity “{table}”.</div>;
   }
   // Keyed, so each record starts by loading rather than showing the one before it.
   return <EntityRecord key={`${table}/${id}`} entity={entity} id={id} />;
@@ -33,7 +34,9 @@ export default function RecordPage() {
 function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
   const { tableName } = entity.dbConfig;
   const { singularName, pluralName } = entity.display;
-  const listHref = `/${tableName}/list`;
+  // The list as it was when its View link opened this page. A link from elsewhere, or a new tab, has none.
+  const { list } = useHistoryState<{ list?: unknown } | null>() ?? {};
+  const listHref = `/${tableName}/list${typeof list === "string" ? list : ""}`;
   const { entities } = useConfig();
   const include = includeAllOf(entity, entities);
   const [, navigate] = useLocation();
@@ -71,7 +74,7 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
     toast.success("Record deleted successfully", {
       position: "bottom-right",
       duration: 3000,
-      className: "text-blue-500",
+      className: "text-blue-500 dark:text-blue-400",
     });
     // Replaced, so the back button doesn't lead to a record that's gone.
     navigate(listHref, { replace: true });
@@ -124,7 +127,7 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
           const record = reference && result.row[reference.name];
           return (
             <div key={field.dbConfig.columnName} className="grid gap-1 px-4 py-3 md:grid-cols-[12rem_1fr] md:gap-4">
-              <dt className="text-sm font-medium text-slate-600">{field.inputOptions.label}</dt>
+              <dt className="text-sm font-medium text-slate-600 dark:text-slate-400">{field.inputOptions.label}</dt>
               <dd className="min-w-0 break-words text-sm">
                 {record ? (
                   <RecordLink entity={reference.target} row={record} />
@@ -141,13 +144,16 @@ function EntityRecord({ entity, id }: { entity: IEntity; id: string }) {
 
   return (
     <div className="mx-10 my-6 max-w-4xl">
-      <Link href={listHref} className="inline-flex items-center text-sm text-slate-600 hover:underline">
+      <Link
+        href={listHref}
+        className="inline-flex items-center text-sm text-slate-600 dark:text-slate-400 hover:underline"
+      >
         <ArrowLeft className="mr-1 h-4 w-4" aria-hidden /> {pluralName}
       </Link>
       <div className="mb-6 mt-2 flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="break-words text-2xl font-bold">{name || singularName}</h1>
-          {name && <p className="mt-1 text-sm text-slate-600">{singularName}</p>}
+          {name && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{singularName}</p>}
         </div>
         {row && (
           <div className="flex gap-2">
@@ -182,7 +188,9 @@ function Value({ field, value }: { field: EntityField; value: unknown }) {
   }
   if (field.inputOptions.type === "json") {
     return (
-      <pre className="overflow-x-auto rounded bg-slate-50 p-3 font-mono text-xs">{JSON.stringify(value, null, 2)}</pre>
+      <pre className="overflow-x-auto rounded bg-slate-50 dark:bg-slate-900 p-3 font-mono text-xs">
+        {JSON.stringify(value, null, 2)}
+      </pre>
     );
   }
   return <span className="whitespace-pre-wrap break-words">{formatValue(field, value)}</span>;
@@ -191,8 +199,8 @@ function Value({ field, value }: { field: EntityField; value: unknown }) {
 function Message({ title, text, action }: { title: string; text: string; action: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-2 rounded-md border py-10 text-center">
-      <p className="text-base font-medium text-slate-900">{title}</p>
-      <p className="max-w-md break-words px-4 text-sm text-slate-600">{text}</p>
+      <p className="text-base font-medium text-slate-900 dark:text-slate-100">{title}</p>
+      <p className="max-w-md break-words px-4 text-sm text-slate-600 dark:text-slate-400">{text}</p>
       <div className="mt-2">{action}</div>
     </div>
   );

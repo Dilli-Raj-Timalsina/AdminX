@@ -16,21 +16,21 @@ export default function CreatePage() {
       toast.error(res.error, {
         position: "bottom-right",
         duration: 5000,
-        className: "text-red-500",
+        className: "text-red-500 dark:text-red-400",
       });
       return res;
     }
     toast.success("Record created successfully", {
       position: "bottom-right",
       duration: 3000,
-      className: "text-blue-500",
+      className: "text-blue-500 dark:text-blue-400",
     });
     navigate(`/${tableName}/list`);
     return res;
   };
 
   if (!entity) {
-    return <div className="p-10 text-slate-600">Unknown entity “{tableName}”.</div>;
+    return <div className="p-10 text-slate-600 dark:text-slate-400">Unknown entity “{tableName}”.</div>;
   }
 
   return (

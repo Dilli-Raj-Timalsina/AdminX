@@ -22,7 +22,7 @@ AdminX is an npm package for Node.js and Postgres. You describe each kind of rec
 | Part | What's in it |
 | --- | --- |
 | **Database** | A Postgres table with its keys, constraints and indexes, created at startup. [One command](#change-it-later) changes it when the definition does. |
-| **[REST API](#the-rest-api)** | Endpoints to list, aggregate, get, create, update and delete records, with filters, sorting, search and paging |
+| **[REST API](#the-rest-api)** | Endpoints to list, aggregate, get, create, update and delete records, with filters, sorting, search and paging, and to [export and import them as CSV](#export-and-import-csv) |
 | **[Admin panel](#the-admin-panel)** | A dashboard, searchable tables, and forms with the right input for each field. [Related records](#connect-your-data) show by name. |
 | **[API docs](#api-docs)** | Swagger UI, an OpenAPI document and a Markdown reference |
 | **[AI tools](#tools-for-ai-agents)** | MCP tools to read and change the records, and four more that add new entities with your approval |
@@ -44,7 +44,7 @@ Every project gets these pages. The shop in the pictures is [three JSON files an
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/list.webp" alt="The orders list with each order's customer, searched for shipped orders and sorted by date"><br>
-      <b>Lists.</b> Search, sort and page through the records, and choose the columns to show. Orders show their customer's name.
+      <b>Lists.</b> Search, filter, sort and page through the records, and choose the columns to show. The URL keeps all of that, so you can share what you see. Orders show their customer's name. Export the rows as CSV, or import a file.
     </td>
   </tr>
   <tr>
@@ -85,6 +85,12 @@ Every project gets these pages. The shop in the pictures is [three JSON files an
     <td valign="top">
       <img src="docs/images/designer.webp" alt="The entity designer, showing the code of a new suppliers entity"><br>
       <b>Entity designer.</b> Fill in a form, and copy the definition it writes into your project.
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <img src="docs/images/dark.webp" alt="The list of products on a dark page"><br>
+      <b>Light or dark.</b> The panel follows your system's setting, and the menu at the top right changes it.
     </td>
   </tr>
 </table>
@@ -137,6 +143,8 @@ npm install adminxjs
 npx adminx init    # writes a config, an example entity and a .env for your database's URL
 npx adminx dev     # creates the tables, and restarts when you change a definition
 ```
+
+If your database has tables already, run `npx adminx pull` instead of `init`: it [writes their definitions for you](#start-from-a-database-you-have).
 
 pnpm, Yarn and Bun work the same way. Then open:
 
@@ -270,6 +278,23 @@ Records can refer to each other. An order in the shop belongs to a customer, so 
 
 The [relations guide](docs/entities.md#relations) has a definition for each kind, one-to-one and many-to-many included.
 
+### Start from a database you have
+
+`npx adminx pull` reads the tables in your database and writes a definition for each. It finds primary keys, foreign keys, enums, lengths, unique columns and indexes, and it never changes the database:
+
+```text
+Read 5 tables of public on localhost:5432/shop:
+
+  + entities/customers.json 4 fields
+      Left out password_hash: it looks like a secret. Add it to the fields if it isn't one.
+  + entities/orders.json 6 fields
+  + entities/products.json 3 fields
+  - order_items: skipped, because its primary key is order_id and product_id together, and AdminX needs one of a single column
+  - schema_migrations: skipped, because another tool keeps track of its migrations in it
+```
+
+`npx adminx dev` then serves all of them. The [guide to existing databases](docs/existing-database.md) says what becomes of each type, and what to do before others can reach it.
+
 ### Mistakes come with the fix
 
 `npx adminx check` reads every definition, without a database, and lists all the mistakes at once:
@@ -346,7 +371,8 @@ Every entity has an `id`, a UUID that Postgres generates. Define a field with th
 | `key` | The field's name. |
 | `dbConfig.type` | The column type, from the table above. |
 | `dbConfig.columnName` | The column, and the property in the API. Default: the key in snake_case. |
-| `dbConfig.nullable` | Lets the value be left out or `null`. Without it, a value is required. |
+| `dbConfig.nullable` | Lets the value be left out or `null`. Without it, a value is required, unless there's a `default`. |
+| `dbConfig.default` | What a new record gets when nobody gives it a value, such as `"todo"` or `false`. The field is then optional on create, and forms start with it. |
 | `dbConfig.unique` | Refuses a value that another record has, with a 409. |
 | `dbConfig.indexed` | Adds an index, for columns that are often filtered. |
 | `dbConfig.references` | The key of the entity whose record this column holds the id of. |
@@ -496,8 +522,10 @@ The admin panel's **Connect an AI client** page shows the settings for `/mcp` wi
 | --- | --- | --- |
 | `GET` | `/api/products` | Lists records a page at a time, with filters, sorting and search |
 | `GET` | `/api/products/aggregate` | Counts, sums and averages records in groups |
+| `GET` | `/api/products/export` | Downloads the matching records [as CSV](#export-and-import-csv) |
 | `GET` | `/api/products/:id` | Gets one record |
 | `POST` | `/api/products` | Creates a record (201) |
+| `POST` | `/api/products/import` | Creates or updates records [from a CSV file](#export-and-import-csv) |
 | `PATCH` | `/api/products/:id` | Changes some fields of a record |
 | `DELETE` | `/api/products/:id` | Deletes a record |
 
@@ -575,6 +603,24 @@ GET /api/orders/aggregate?groupBy=status&sum=total&sort=-count
 }
 ```
 
+### Export and import CSV
+
+`/export` takes the same filters, search and sort as the list, and returns every matching record. `/import` creates a record for each row of a file, with the same rules as a single one:
+
+```sh
+curl -o lamps.csv 'http://localhost:8080/api/products/export?category=lighting&sort=-price'
+curl -X POST http://localhost:8080/api/products/import \
+  -H 'Content-Type: text/csv' --data-binary @new-products.csv
+```
+
+All of the file is imported, or nothing is. Then the answer says which rows to correct:
+
+> Nothing was imported. Row 2, price: Expected a number, such as 1234.5; Row 3, price: Price must be at least 0
+
+To change many records at once, export them, edit the file in a spreadsheet, and import it with `?existing=update`. The buttons on each list page do the same:
+
+<p align="center"><img src="docs/images/import.webp" alt="The dialog for importing products, which lists what's wrong in rows 2 and 3 of the file" width="70%"></p>
+
 ### Errors say what to fix
 
 A 400 names every problem at once, and `errors` tells a form which input each one belongs to:
@@ -604,6 +650,7 @@ Swagger UI is at `/api-docs`, and the OpenAPI 3.0 document at `/api-docs/openapi
 | Command | What it does |
 | --- | --- |
 | `adminx init` | Adds `adminx.config.ts`, an example entity and a `.env` to your project |
+| `adminx pull [table...]` | Writes the definitions of [tables that your database has already](#start-from-a-database-you-have) |
 | `adminx dev` | Runs the server, and restarts it when a file changes |
 | `adminx start` | Runs the server, for production |
 | `adminx migrate` | [Changes the tables](#change-it-later) to match the definitions, after you confirm |
@@ -621,8 +668,8 @@ Swagger UI is at `/api-docs`, and the OpenAPI 3.0 document at `/api-docs/openapi
 | `-H`, `--host <host>` | `dev`, `start` | Listens on this host instead of `HOST` or `localhost`. Use `0.0.0.0` in a container. |
 | `-o`, `--out <path>` | `generate`, `migrate` | Writes to this path. For `openapi`, `-` prints the document instead. `migrate` writes its SQL there and changes nothing. |
 | `--force` | `init` | Replaces files that exist |
-| `--js` | `init` | Writes JavaScript instead of TypeScript |
-| `--dry-run` | `migrate` | Prints the SQL and changes nothing |
+| `--js` | `init`, `pull` | Writes JavaScript instead of TypeScript. For `pull`, that's the config, if there's none yet. |
+| `--dry-run` | `migrate`, `pull` | Prints the SQL and changes nothing, or prints the definitions and writes nothing |
 | `--rename <table.old=new>` | `migrate` | Renames a column and keeps its values |
 | `--fill <table.column=value>` | `migrate` | Gives this value to the rows without one, in a column that's new or becomes required |
 | `--drop <table.column>` | `migrate` | Deletes a column and its values |
@@ -681,6 +728,7 @@ export default defineConfig({
 | `syncTables` | `true` | Creates missing tables and indexes at startup, and logs which tables need `adminx migrate`. `false` leaves the schema to your migration tool. |
 | `api.path` | `"/api"` | Where the REST API is |
 | `api.bodyLimit` | `"100kb"` | The largest request body, for the API and MCP |
+| `api.importLimit` | `"10mb"` | The largest CSV file to import |
 | `docs` | on | The API docs. `false` turns them off, as it does for the parts below. |
 | `docs.path` | `"/api-docs"` | Where they are |
 | `docs.title`, `docs.version`, `docs.description` | `"AdminX API"`, `"1.0.0"` | What they say about your API |
@@ -740,10 +788,11 @@ The [configuration guide](docs/configuration.md) explains each option, and runni
 What it does for you today:
 
 - **SQL:** values are always bound as parameters, and table and column names come only from your definitions.
-- **Input:** every request and every tool call is checked against the definition before any SQL runs. Bodies over 100 kB are refused.
+- **Input:** every request and every tool call is checked against the definition before any SQL runs. Bodies over 100 kB are refused, and CSV files over 10 MB.
 - **Other websites:** `/mcp` answers only to the hosts you allow, which stops DNS rebinding. The admin panel runs only its own scripts and can't be framed by another site. CORS is off until you turn it on.
 - **Overuse:** the standalone server limits each IP address to 1000 requests a minute.
-- **Leaks:** in production, a 500 doesn't include the database's message, and request headers are never logged.
+- **Leaks:** responses hold only the columns that a definition has. In production, a 500 doesn't include the database's message, and request headers are never logged.
+- **Spreadsheets:** an exported file can't run formulas that somebody stored in a record.
 
 Please report vulnerabilities privately, as the [security policy](SECURITY.md) describes.
 
@@ -759,12 +808,14 @@ The [roadmap](ROADMAP.md) lists everything by milestone, and the [changelog](CHA
 | Guide | What's in it |
 | --- | --- |
 | [Entity definitions](docs/entities.md) | Every option, column type, rule, relation and default |
+| [Use a database you already have](docs/existing-database.md) | What `adminx pull` writes, leaves out and skips |
 | [Migrations](docs/migrations.md) | Changing tables that have data, in development and in a deployment |
-| [Generated API](docs/api.md) | Endpoints, filters, related records, aggregates, responses and errors |
+| [Generated API](docs/api.md) | Endpoints, filters, related records, aggregates, CSV, responses and errors |
 | [MCP server](docs/mcp.md) | The tools for your data, their arguments and results |
 | [Builder MCP server](docs/builder.md) | Letting an agent add and change entities |
 | [CLI](docs/cli.md) | Every command and option |
 | [Configuration](docs/configuration.md) | The config, the database, Express, and running behind a proxy |
+| [Deployment](docs/deployment.md) | The Docker image, environment variables, the health check and reverse proxies |
 | [AdminX and AI agents](docs/ai.md) | What agents can do, and the principles behind it |
 | [Architecture](docs/architecture.md) | How a definition becomes a table, routes and pages |
 

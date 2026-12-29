@@ -20,11 +20,9 @@ import { Input } from "@/components/ui/input";
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { MAX_SEARCH_LENGTH, PAGE_SIZES } from "@/lib/list-state";
 import { MAX_SORT_COLUMNS, type Row } from "@/lib/records";
 import { type EntityColumn, features } from "./table-features";
-
-/** The page sizes on offer. The API accepts up to 100. */
-const PAGE_SIZES = [10, 25, 50, 100];
 
 export type SearchBox = {
   value: string;
@@ -104,6 +102,7 @@ export function DataTable({
             placeholder={search.placeholder}
             aria-label={search.placeholder}
             title={search.hint}
+            maxLength={MAX_SEARCH_LENGTH}
             value={search.value}
             onChange={(event) => search.onChange(event.target.value)}
             className="max-w-md md:w-72 w-44"
@@ -176,7 +175,7 @@ export function DataTable({
         )}
       </div>
       <div className="flex my-5 justify-between items-center gap-4">
-        <div className="flex items-center gap-2 text-sm text-slate-600">
+        <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
           <span className="whitespace-nowrap">Rows per page</span>
           <Select value={String(pageSize)} onValueChange={(value) => table.setPageSize(Number(value))}>
             <SelectTrigger className="w-20" aria-label="Rows per page">
@@ -205,7 +204,7 @@ export function DataTable({
                 Previous
               </Button>
             </PaginationItem>
-            <PaginationItem className="text-sm text-slate-600 whitespace-nowrap" aria-live="polite">
+            <PaginationItem className="text-sm text-slate-600 dark:text-slate-400 whitespace-nowrap" aria-live="polite">
               Page {pageIndex + 1} of {pageCount}
             </PaginationItem>
             <PaginationItem>

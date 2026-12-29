@@ -27,12 +27,21 @@ import { toast } from "sonner";
 
 const COLUMN_TYPES = Object.keys(COLUMN_TYPE_LABELS) as IDbColumnType[];
 
+/** How to write a default, for the types where it isn't clear. */
+const DEFAULT_PLACEHOLDERS: Partial<Record<IDbColumnType, string>> = {
+  boolean: "None, or true or false",
+  date: "None, or a date like 2025-01-31",
+  timestamp: "None, or a time like 2025-01-31T09:30",
+  timestamptz: "None, or a time like 2025-01-31T09:30Z",
+  jsonb: "None, or JSON",
+};
+
 /** Select items can't have an empty value, so the choice to refer to nothing uses this one. */
 const NOTHING = "(nothing)";
 
 /** A tab's name, in red with the number of problems on it once the draft has been checked. */
 const tabLabel = (name: string, problems: number) =>
-  problems ? <span className="text-red-500">{`${name} (${problems})`}</span> : name;
+  problems ? <span className="text-red-500 dark:text-red-400">{`${name} (${problems})`}</span> : name;
 
 export default function EntityGeneratorForm() {
   const { entities } = useConfig();
@@ -109,7 +118,7 @@ export default function EntityGeneratorForm() {
       toast.error(`Fix the ${count === 1 ? "problem" : `${count} problems`} marked in red first`, {
         position: "bottom-right",
         duration: 5000,
-        className: "text-red-500",
+        className: "text-red-500 dark:text-red-400",
       });
       return;
     }
@@ -119,7 +128,7 @@ export default function EntityGeneratorForm() {
     toast.success("Copied. Save it in a file and add it to the entities array of adminx.config.ts.", {
       position: "bottom-right",
       duration: 5000,
-      className: "text-blue-500",
+      className: "text-blue-500 dark:text-blue-400",
     });
   };
 
@@ -195,7 +204,7 @@ export default function EntityGeneratorForm() {
             <div className="grid gap-4 py-4">
               <div className="grid grid-cols-4 items-center gap-4">
                 <Label htmlFor="key" className="text-right">
-                  Entity Key <span className="text-red-500">*</span>
+                  Entity Key <span className="text-red-500 dark:text-red-400">*</span>
                 </Label>
                 <div className="col-span-3">
                   <Input
@@ -205,13 +214,13 @@ export default function EntityGeneratorForm() {
                     className={errors.key ? "border-red-500" : ""}
                     placeholder="users"
                   />
-                  {errors.key && <p className="text-red-500 text-sm mt-1">{errors.key}</p>}
+                  {errors.key && <p className="text-red-500 dark:text-red-400 text-sm mt-1">{errors.key}</p>}
                 </div>
               </div>
 
               <div className="grid grid-cols-4 items-center gap-4">
                 <Label htmlFor="tableName" className="text-right">
-                  Table Name <span className="text-red-500">*</span>
+                  Table Name <span className="text-red-500 dark:text-red-400">*</span>
                 </Label>
                 <div className="col-span-3">
                   <Input
@@ -229,13 +238,15 @@ export default function EntityGeneratorForm() {
                     className={errors.tableName ? "border-red-500" : ""}
                     placeholder="users"
                   />
-                  {errors.tableName && <p className="text-red-500 text-sm mt-1">{errors.tableName}</p>}
+                  {errors.tableName && (
+                    <p className="text-red-500 dark:text-red-400 text-sm mt-1">{errors.tableName}</p>
+                  )}
                 </div>
               </div>
 
               <div className="grid grid-cols-4 items-center gap-4">
                 <Label htmlFor="singularName" className="text-right">
-                  Singular Name <span className="text-red-500">*</span>
+                  Singular Name <span className="text-red-500 dark:text-red-400">*</span>
                 </Label>
                 <div className="col-span-3">
                   <Input
@@ -255,13 +266,15 @@ export default function EntityGeneratorForm() {
                     className={errors.singularName ? "border-red-500" : ""}
                     placeholder="User"
                   />
-                  {errors.singularName && <p className="text-red-500 text-sm mt-1">{errors.singularName}</p>}
+                  {errors.singularName && (
+                    <p className="text-red-500 dark:text-red-400 text-sm mt-1">{errors.singularName}</p>
+                  )}
                 </div>
               </div>
 
               <div className="grid grid-cols-4 items-center gap-4">
                 <Label htmlFor="pluralName" className="text-right">
-                  Plural Name <span className="text-red-500">*</span>
+                  Plural Name <span className="text-red-500 dark:text-red-400">*</span>
                 </Label>
                 <div className="col-span-3">
                   <Input
@@ -281,7 +294,9 @@ export default function EntityGeneratorForm() {
                     className={errors.pluralName ? "border-red-500" : ""}
                     placeholder="Users"
                   />
-                  {errors.pluralName && <p className="text-red-500 text-sm mt-1">{errors.pluralName}</p>}
+                  {errors.pluralName && (
+                    <p className="text-red-500 dark:text-red-400 text-sm mt-1">{errors.pluralName}</p>
+                  )}
                 </div>
               </div>
 
@@ -329,7 +344,7 @@ export default function EntityGeneratorForm() {
                   <div className="grid gap-4">
                     <div className="grid grid-cols-4 items-center gap-4">
                       <Label htmlFor={`field-${index}-key`} className="text-right">
-                        Field Key <span className="text-red-500">*</span>
+                        Field Key <span className="text-red-500 dark:text-red-400">*</span>
                       </Label>
                       <div className="col-span-3">
                         <Input
@@ -346,14 +361,14 @@ export default function EntityGeneratorForm() {
                           placeholder="name"
                         />
                         {errors[`field-${index}-key`] && (
-                          <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-key`]}</p>
+                          <p className="text-red-500 dark:text-red-400 text-sm mt-1">{errors[`field-${index}-key`]}</p>
                         )}
                       </div>
                     </div>
 
                     <div className="grid grid-cols-4 items-center gap-4">
                       <Label htmlFor={`field-${index}-columnName`} className="text-right">
-                        Column Name <span className="text-red-500">*</span>
+                        Column Name <span className="text-red-500 dark:text-red-400">*</span>
                       </Label>
                       <div className="col-span-3">
                         <Input
@@ -373,7 +388,9 @@ export default function EntityGeneratorForm() {
                           placeholder="name"
                         />
                         {errors[`field-${index}-columnName`] && (
-                          <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-columnName`]}</p>
+                          <p className="text-red-500 dark:text-red-400 text-sm mt-1">
+                            {errors[`field-${index}-columnName`]}
+                          </p>
                         )}
                       </div>
                     </div>
@@ -394,7 +411,9 @@ export default function EntityGeneratorForm() {
                             <SelectValue />
                           </SelectTrigger>
                           {errors[`field-${index}-references`] && (
-                            <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-references`]}</p>
+                            <p className="text-red-500 dark:text-red-400 text-sm mt-1">
+                              {errors[`field-${index}-references`]}
+                            </p>
                           )}
                         </div>
                         <SelectContent>
@@ -431,7 +450,9 @@ export default function EntityGeneratorForm() {
                               <SelectValue />
                             </SelectTrigger>
                             {errors[`field-${index}-onDelete`] && (
-                              <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-onDelete`]}</p>
+                              <p className="text-red-500 dark:text-red-400 text-sm mt-1">
+                                {errors[`field-${index}-onDelete`]}
+                              </p>
                             )}
                           </div>
                           <SelectContent>
@@ -447,7 +468,7 @@ export default function EntityGeneratorForm() {
 
                     <div className="grid grid-cols-4 items-center gap-4">
                       <Label htmlFor={`field-${index}-type`} className="text-right">
-                        DB Type <span className="text-red-500">*</span>
+                        DB Type <span className="text-red-500 dark:text-red-400">*</span>
                       </Label>
                       <Select
                         value={field.dbConfig.type}
@@ -470,7 +491,9 @@ export default function EntityGeneratorForm() {
                             <SelectValue placeholder="Select DB Type" />
                           </SelectTrigger>
                           {errors[`field-${index}-type`] && (
-                            <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-type`]}</p>
+                            <p className="text-red-500 dark:text-red-400 text-sm mt-1">
+                              {errors[`field-${index}-type`]}
+                            </p>
                           )}
                         </div>
                         <SelectContent>
@@ -485,7 +508,7 @@ export default function EntityGeneratorForm() {
 
                     <div className="grid grid-cols-4 items-center gap-4">
                       <Label htmlFor={`field-${index}-inputType`} className="text-right">
-                        Input Type <span className="text-red-500">*</span>
+                        Input Type <span className="text-red-500 dark:text-red-400">*</span>
                       </Label>
                       <Select
                         value={field.inputOptions.type as string}
@@ -514,7 +537,9 @@ export default function EntityGeneratorForm() {
                             <SelectValue placeholder="Select Input Type" />
                           </SelectTrigger>
                           {errors[`field-${index}-inputType`] && (
-                            <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-inputType`]}</p>
+                            <p className="text-red-500 dark:text-red-400 text-sm mt-1">
+                              {errors[`field-${index}-inputType`]}
+                            </p>
                           )}
                         </div>
                         <SelectContent>
@@ -532,7 +557,7 @@ export default function EntityGeneratorForm() {
 
                     <div className="grid grid-cols-4 items-center gap-4">
                       <Label htmlFor={`field-${index}-label`} className="text-right">
-                        Input Label <span className="text-red-500">*</span>
+                        Input Label <span className="text-red-500 dark:text-red-400">*</span>
                       </Label>
                       <div className="col-span-3">
                         <Input
@@ -552,7 +577,9 @@ export default function EntityGeneratorForm() {
                           placeholder="Name"
                         />
                         {errors[`field-${index}-label`] && (
-                          <p className="text-red-500 text-sm mt-1">{errors[`field-${index}-label`]}</p>
+                          <p className="text-red-500 dark:text-red-400 text-sm mt-1">
+                            {errors[`field-${index}-label`]}
+                          </p>
                         )}
                       </div>
                     </div>
@@ -579,15 +606,46 @@ export default function EntityGeneratorForm() {
                       />
                     </div>
 
+                    {/* A record can't be the default, because the definition doesn't know its id. */}
+                    {!field.dbConfig.references && (
+                      <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor={`field-${index}-default`} className="text-right">
+                          Default
+                        </Label>
+                        <div className="col-span-3">
+                          <Input
+                            id={`field-${index}-default`}
+                            // The draft keeps what was typed, and the code gets it as a value of the column's type.
+                            value={String(field.dbConfig.default ?? "")}
+                            onChange={(e) =>
+                              updateField(index, {
+                                ...field,
+                                dbConfig: { ...field.dbConfig, default: e.target.value },
+                              })
+                            }
+                            className={errors[`field-${index}-default`] ? "border-red-500" : ""}
+                            placeholder={DEFAULT_PLACEHOLDERS[field.dbConfig.type] ?? "None"}
+                          />
+                          {errors[`field-${index}-default`] && (
+                            <p className="text-red-500 dark:text-red-400 text-sm mt-1">
+                              {errors[`field-${index}-default`]}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Select Options section - only shown for select/multi-select fields */}
                     {!field.dbConfig.references && ["select", "multi-select"].includes(field.inputOptions.type) && (
                       <div className="grid grid-cols-4 items-start gap-4 mt-2">
                         <Label className="text-right pt-2">
-                          Select Options <span className="text-red-500">*</span>
+                          Select Options <span className="text-red-500 dark:text-red-400">*</span>
                         </Label>
                         <div className="col-span-3 space-y-2">
                           {errors[`field-${index}-selectOptions`] && (
-                            <p className="text-red-500 text-sm mb-2">{errors[`field-${index}-selectOptions`]}</p>
+                            <p className="text-red-500 dark:text-red-400 text-sm mb-2">
+                              {errors[`field-${index}-selectOptions`]}
+                            </p>
                           )}
 
                           {field.inputOptions.selectOptions?.map((option, optionIndex) => (
@@ -740,7 +798,10 @@ export default function EntityGeneratorForm() {
           )}
         </Tabs>
         {general.length > 0 && (
-          <div role="alert" className="mt-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-700">
+          <div
+            role="alert"
+            className="mt-4 rounded-md border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950 p-3 text-sm text-red-700 dark:text-red-300"
+          >
             <p className="font-medium">AdminX would refuse this entity:</p>
             <ul className="list-disc pl-5">
               {general.map((message) => (

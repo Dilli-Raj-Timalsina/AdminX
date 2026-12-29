@@ -263,7 +263,7 @@ export const RecordSelect = forwardRef<HTMLButtonElement, RecordSelectProps>(
               !isStatusShown && "sr-only",
             )}
           >
-            <output className={error && "text-destructive"}>{status()}</output>
+            <output className={error && "text-destructive dark:text-red-400"}>{status()}</output>
             {hasMore && (
               <Button
                 type="button"

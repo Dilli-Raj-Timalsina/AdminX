@@ -4,6 +4,7 @@ import { Route, Router, Switch } from "wouter";
 import Layout from "@/components/layout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type AdminConfig, ConfigContext } from "@/lib/config";
+import { useTheme } from "@/lib/theme";
 import { Toaster } from "sonner";
 
 // Each page is its own chunk, so opening a list page doesn't download the designer or the Connect page.
@@ -18,7 +19,7 @@ const RecordPage = lazy(() => import("@/pages/record-page"));
 /** The admin panel's own path, such as "/admin": the server puts it in the page's `<base href>`. */
 const basePath = () => new URL(document.baseURI).pathname.replace(/\/+$/, "");
 
-const NotFound = () => <div className="p-10 text-slate-600">There's no page here.</div>;
+const NotFound = () => <div className="p-10 text-slate-600 dark:text-slate-400">There's no page here.</div>;
 
 const PageLoading = () => (
   <div className="mx-10 my-6 space-y-3" aria-busy="true">
@@ -29,6 +30,7 @@ const PageLoading = () => (
 );
 
 export function App({ config }: { config: AdminConfig }) {
+  const { isDark } = useTheme();
   return (
     <ConfigContext.Provider value={config}>
       <Router base={basePath()}>
@@ -47,7 +49,7 @@ export function App({ config }: { config: AdminConfig }) {
           </Suspense>
         </Layout>
       </Router>
-      <Toaster />
+      <Toaster theme={isDark ? "dark" : "light"} />
     </ConfigContext.Provider>
   );
 }

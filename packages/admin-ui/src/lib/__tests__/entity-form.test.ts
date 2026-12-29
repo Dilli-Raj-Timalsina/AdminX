@@ -167,6 +167,27 @@ describe("initialFormValues", () => {
     expect(initialFormValues(entity, "create")).toEqual({ name: "", active: false, tags: [] });
   });
 
+  it("starts a create form with the defaults, and leaves an edit form's empty values alone", () => {
+    const withDefaults = entityOf(
+      { key: "name", dbConfig: { type: "varchar", default: "New" } },
+      { key: "active", dbConfig: { type: "boolean", default: true } },
+      {
+        key: "tags",
+        dbConfig: { type: "jsonb", default: ["one"] },
+        inputOptions: { type: "multi-select", selectOptions: options },
+      },
+      { key: "stars", dbConfig: { type: "smallint", nullable: true, default: 0 } },
+      { key: "day", dbConfig: { type: "date", nullable: true, default: "2026-01-31" } },
+      { key: "ref", dbConfig: { type: "varchar", default: "r-1" }, inputOptions: { readOnly: true } },
+    );
+    const values = { name: "New", active: true, tags: ["one"], stars: "0", day: "2026-01-31" };
+    expect(initialFormValues(withDefaults, "create")).toEqual(values);
+    // What a new record gets is what the form shows, so the values it sends are the defaults.
+    expect(buildFormSchema(withDefaults).parse(values)).toEqual({ ...values, stars: 0 });
+    const empty = { id: "7", name: "Ada", active: false, tags: [], stars: null, day: null, ref: "r-2" };
+    expect(initialFormValues(withDefaults, "edit", empty)).toEqual({ ...empty, stars: "", day: "" });
+  });
+
   it("starts an edit form from the record, with read-only fields", () => {
     const record = { id: "7", name: "Ada", active: true, tags: ["one"], ref: "r-1" };
     expect(initialFormValues(entity, "edit", record)).toEqual(record);
