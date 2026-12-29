@@ -92,6 +92,7 @@ src/
     app-sidebar.tsx                the sidebar, built from config.json
     edit-dialog.tsx                the edit form, in a dialog
     delete-confirmation-dialog.tsx asks before deleting
+    unsaved-changes.tsx            asks before a form's changes are thrown away
     theme-menu.tsx                 the menu for light and dark, in the top bar
     import-dialog.tsx              imports a CSV file, and shows what to correct in it
     admin/form/form-builder.tsx    the create or edit form for any entity
@@ -110,6 +111,7 @@ src/
     list-state.ts                  a list's page, sort, search and filters as the URL holds them
     format-value.ts                how a stored value is shown, such as a date in the reader's locale
     records.ts                     a record's id and name, and how to look for one in a list
+    leave-guard.ts                 asks before a page with unsaved changes is left
     entity-draft.ts                the designer's draft, its checks, and the code it copies
     theme.ts                       light, dark or the system's setting, and useTheme() to read it
     utils.ts                       cn(), which merges class names, and the paths of record pages
@@ -250,6 +252,8 @@ The create page and the edit dialog both render [`FormBuilder`](src/components/a
 6. After a create, the page goes to the entity's list. After an edit, the dialog closes and the list, or the record's page, loads again.
 
 The Save button stays disabled from the click until the save finishes, so a double click can't save twice.
+
+While a form has changes that aren't saved, [`useUnsavedChanges`](src/components/unsaved-changes.tsx) asks before they're thrown away: when the edit dialog would close, and when a link or the Back button would leave the page. A reload or a closed tab gets the browser's own question. [`leave-guard.ts`](src/lib/leave-guard.ts) watches for these. It needs the browser's Navigation API to notice the Back button; without it, Back leaves at once.
 
 A field with `inputOptions.hidden` never appears. A field with `inputOptions.readOnly` is left out of the create form, and appears disabled in the edit dialog. Neither is ever sent. When the server resolves the entities, it makes a generated id read-only unless the definition says otherwise, and the `created_at` and `updated_at` fields that `dbConfig.timestamps` adds are always read-only.
 

@@ -4,6 +4,7 @@ import { Route, Router, Switch } from "wouter";
 import Layout from "@/components/layout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type AdminConfig, ConfigContext } from "@/lib/config";
+import { aroundNav } from "@/lib/leave-guard";
 import { useTheme } from "@/lib/theme";
 import { Toaster } from "sonner";
 
@@ -33,7 +34,7 @@ export function App({ config }: { config: AdminConfig }) {
   const { isDark } = useTheme();
   return (
     <ConfigContext.Provider value={config}>
-      <Router base={basePath()}>
+      <Router base={basePath()} aroundNav={aroundNav}>
         <Layout>
           <Suspense fallback={<PageLoading />}>
             <Switch>

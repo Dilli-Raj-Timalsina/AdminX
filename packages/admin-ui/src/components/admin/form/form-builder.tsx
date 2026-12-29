@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type IEntity, referencesOf } from "adminxjs/entities";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm, useFormState } from "react-hook-form";
 
 import { FieldInput } from "@/components/admin/form/field-input";
@@ -24,6 +24,8 @@ type FormBuilderProps = {
   onSubmit: (values: Record<string, unknown>) => Promise<ActionResult | void>;
   /** When editing: called instead of `onSubmit` if nothing changed. */
   onUnchanged?: () => void;
+  /** Told whether the form holds changes that aren't saved, and `false` when it's removed. Pass a stable function. */
+  onDirtyChange?: (isDirty: boolean) => void;
   submitLabel?: string;
 };
 
@@ -34,6 +36,7 @@ export function FormBuilder({
   initialData,
   onSubmit,
   onUnchanged,
+  onDirtyChange,
   submitLabel = "Save",
 }: FormBuilderProps) {
   const { entities } = useConfig();
@@ -45,8 +48,14 @@ export function FormBuilder({
     defaultValues: defaults,
   });
   // True from the click until onSubmit settles, validation included, so a second click can't save twice.
-  const { isSubmitting } = useFormState({ control: form.control });
+  const { isSubmitting, isDirty } = useFormState({ control: form.control });
   const [formErrors, setFormErrors] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    onDirtyChange?.(true);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
 
   const handleValid = async (values: Record<string, unknown>) => {
     setFormErrors([]);
